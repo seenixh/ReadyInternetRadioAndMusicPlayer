@@ -13,4 +13,11 @@ public static class PageChrome
 
     public static bool GetInTabs(DependencyObject element) => (bool)element.GetValue(InTabsProperty);
     public static void SetInTabs(DependencyObject element, bool value) => element.SetValue(InTabsProperty, value);
+
+    /// <summary>Set on a tab while it's dragged: it's drawn lifted off the strip, over the other tabs.</summary>
+    public static readonly DependencyProperty LiftedProperty = DependencyProperty.RegisterAttached(
+        "Lifted", typeof(bool), typeof(PageChrome), new PropertyMetadata(false));
+
+    public static bool GetLifted(DependencyObject element) => (bool)element.GetValue(LiftedProperty);
+    public static void SetLifted(DependencyObject element, bool value) => element.SetValue(LiftedProperty, value);
 }

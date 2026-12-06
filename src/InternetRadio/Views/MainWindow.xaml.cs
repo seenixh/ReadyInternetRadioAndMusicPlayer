@@ -3,6 +3,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using InternetRadio.Infrastructure;
 using InternetRadio.Models;
 using InternetRadio.Services;
 using InternetRadio.ViewModels;
@@ -171,10 +173,22 @@ public partial class MainWindow : Window
 
     // ------------------------------------------------------------------ page tabs: click to open, drag to move
 
+    private static readonly Duration TabSlide = new(TimeSpan.FromMilliseconds(170));
+    private static readonly IEasingFunction TabEase = FrozenEase();
+
     private ListBox? _tabStrip;
     private PageTab? _dragTab;
+    private ListBoxItem? _dragItem;
     private Point _tabPress;
+    private double _tabGrab;
     private bool _tabMoved;
+
+    private static IEasingFunction FrozenEase()
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ease.Freeze();
+        return ease;
+    }
 
     private void Tabs_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -186,36 +200,113 @@ public partial class MainWindow : Window
         _tabPress = e.GetPosition(strip);
     }
 
-    /// <summary>Once the mouse has moved a little, the tab follows it: it swaps places with each tab it passes the middle of.</summary>
+    /// <summary>
+    /// Once the mouse has moved a little, the tab is lifted off the strip and follows the mouse, over the other tabs. When
+    /// it's nearer another tab's place than its own, they swap places, and the other tab slides out of its way.
+    /// </summary>
     private void Tabs_PreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (_dragTab == null || _tabStrip == null || !ReferenceEquals(sender, _tabStrip) || _tabStrip.DataContext is not TabGroup group) return;
-        var pos = e.GetPosition(_tabStrip);
+        if (_dragTab == null || _tabStrip is not { DataContext: TabGroup group } strip || !ReferenceEquals(sender, strip)) return;
         if (!_tabMoved)
         {
-            if (Math.Abs(pos.X - _tabPress.X) < SystemParameters.MinimumHorizontalDragDistance) return;
-            _tabMoved = true;
-            if (Mouse.Captured == null) _tabStrip.CaptureMouse();
-            _tabStrip.Cursor = Cursors.SizeWE;
+            if (Math.Abs(e.GetPosition(strip).X - _tabPress.X) < SystemParameters.MinimumHorizontalDragDistance) return;
+            if (!LiftTab(strip)) return;
         }
         // Don't let the list select whatever tab is under the mouse
         e.Handled = true;
+        if (_dragItem is not { } dragged || VisualTreeHelper.GetParent(dragged) is not Panel panel) return;
 
-        int from = group.Tabs.IndexOf(_dragTab), to = from;
-        if (from < 0) return;
-        for (int i = from + 1; i < group.Tabs.Count; i++)
-            if (MiddleOf(_tabStrip, i) is { } middle && pos.X > middle) to = i;
-        if (to == from)
-            for (int i = from - 1; i >= 0; i--)
-                if (MiddleOf(_tabStrip, i) is { } middle && pos.X < middle) to = i;
-        if (to != from) group.Tabs.Move(from, to);
+        var tabs = group.Tabs;
+        var items = tabs.Select(t => strip.ItemContainerGenerator.ContainerFromItem(t) as ListBoxItem).ToList();
+        if (items.Any(i => i == null)) return;
+        var others = items.Where(i => i != dragged).Cast<ListBoxItem>().ToList();
+
+        // Where the tab would sit at each place in the strip, with the other tabs in their order
+        double edge = items.Min(i => SlotLeft(i!) - i!.Margin.Left);
+        var places = new double[items.Count];
+        for (int k = 0; k < places.Length; k++)
+        {
+            places[k] = edge + dragged.Margin.Left;
+            if (k < others.Count) edge += others[k].ActualWidth + others[k].Margin.Left + others[k].Margin.Right;
+        }
+
+        // It goes where the mouse takes it, but not past the ends of the strip
+        double left = Math.Clamp(e.GetPosition(panel).X - _tabGrab, places[0], places[^1]);
+        int from = tabs.IndexOf(_dragTab), to = 0;
+        for (int k = 1; k < places.Length; k++)
+            if (Math.Abs(places[k] - left) < Math.Abs(places[to] - left)) to = k;
+
+        if (from >= 0 && to != from)
+        {
+            var before = others.ToDictionary(i => i, SlotLeft);
+            // The tabs it passed step over it one at a time, so the dragged tab itself stays put in the strip
+            for (int i = from; i < to; i++) tabs.Move(i + 1, i);
+            for (int i = from; i > to; i--) tabs.Move(i - 1, i);
+            panel.UpdateLayout();
+            // ...and they glide from where they were to their new places
+            foreach (var item in others)
+            {
+                double moved = before[item] - SlotLeft(item);
+                if (Math.Abs(moved) < 0.5) continue;
+                var shift = ShiftOf(item);
+                Slide(shift, moved + shift.X, 0);
+            }
+        }
+        ShiftOf(dragged).X = left - SlotLeft(dragged);
     }
 
-    private static double? MiddleOf(ListBox strip, int index)
+    /// <summary>Lifts the tab being dragged off the strip, above the others.</summary>
+    private bool LiftTab(ListBox strip)
     {
-        if (strip.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement item || !item.IsVisible) return null;
-        var box = item.TransformToAncestor(strip).TransformBounds(new Rect(item.RenderSize));
-        return box.Left + box.Width / 2;
+        if (strip.ItemContainerGenerator.ContainerFromItem(_dragTab) is not ListBoxItem item || VisualTreeHelper.GetParent(item) is not Panel panel)
+            return false;
+        _tabMoved = true;
+        _dragItem = item;
+        if (Mouse.Captured == null) strip.CaptureMouse();
+        strip.Cursor = Cursors.SizeWE;
+
+        // It may still be gliding back from the last drag: take it from where it is
+        var shift = ShiftOf(item);
+        double x = shift.X;
+        shift.BeginAnimation(TranslateTransform.XProperty, null);
+        shift.X = x;
+        _tabGrab = strip.TranslatePoint(_tabPress, panel).X - (SlotLeft(item) + x);
+
+        Panel.SetZIndex(item, 1);
+        ToolTipService.SetIsEnabled(item, false);
+        PageChrome.SetLifted(item, true);
+        return true;
+    }
+
+    /// <summary>The dropped tab glides into its place and settles back onto the strip.</summary>
+    private static void SettleTab(ListBoxItem item)
+    {
+        item.ClearValue(PageChrome.LiftedProperty);
+        item.ClearValue(ToolTipService.IsEnabledProperty);
+        var shift = ShiftOf(item);
+        Slide(shift, shift.X, 0, () =>
+        {
+            if (!PageChrome.GetLifted(item)) item.ClearValue(Panel.ZIndexProperty);
+        });
+    }
+
+    /// <summary>Where the tab's place in the strip starts, wherever it's drawn for now.</summary>
+    private static double SlotLeft(UIElement item) => VisualTreeHelper.GetOffset(item).X;
+
+    /// <summary>The shift a tab is drawn with, away from its place in the strip.</summary>
+    private static TranslateTransform ShiftOf(UIElement item)
+    {
+        if (item.RenderTransform is TranslateTransform { IsFrozen: false } shift) return shift;
+        shift = new TranslateTransform();
+        item.RenderTransform = shift;
+        return shift;
+    }
+
+    private static void Slide(TranslateTransform shift, double from, double to, Action? done = null)
+    {
+        var slide = new DoubleAnimation(from, to, TabSlide) { EasingFunction = TabEase };
+        if (done != null) slide.Completed += (_, _) => done();
+        shift.BeginAnimation(TranslateTransform.XProperty, slide);
     }
 
     private void Tabs_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e) => EndTabDrag();
@@ -225,13 +316,16 @@ public partial class MainWindow : Window
     private void EndTabDrag()
     {
         var strip = _tabStrip;
+        var item = _dragItem;
         bool moved = _tabMoved;
         _tabStrip = null;
         _dragTab = null;
+        _dragItem = null;
         _tabMoved = false;
         if (strip == null || !moved) return;
         strip.ClearValue(CursorProperty);
         if (strip.IsMouseCaptured) strip.ReleaseMouseCapture();
+        if (item != null) SettleTab(item);
         if (strip.DataContext is TabGroup group) _vm.SaveTabOrder(group);
     }
 
