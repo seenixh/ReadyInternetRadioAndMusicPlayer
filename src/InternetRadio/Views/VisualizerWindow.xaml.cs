@@ -116,7 +116,7 @@ public partial class VisualizerWindow : Window
         }
         ArtImage.Source = _art.Art;
         Logo.Url = station?.FaviconUrl;
-        Logo.Text = station?.Name ?? "Internet Radio";
+        Logo.Text = station?.Name ?? App.AppName;
         PlayButton.Content = _player.IsActive ? "" : "";
         PlayButton.ToolTip = _player.IsActive ? "Stop (Space)" : "Play (Space)";
     }

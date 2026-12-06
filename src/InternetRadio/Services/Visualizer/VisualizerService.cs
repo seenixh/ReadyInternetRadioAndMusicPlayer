@@ -352,7 +352,7 @@ public sealed unsafe class VisualizerService : ObservableObject, IDisposable
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
             Log.Error("Visualizer library couldn't be loaded", ex);
-            Fail("The visualizer's files are missing or damaged. Reinstall Internet Radio to fix it.");
+            Fail("The visualizer's files are missing or damaged. Reinstall Ready Radio to fix it.");
         }
         catch (Exception ex)
         {

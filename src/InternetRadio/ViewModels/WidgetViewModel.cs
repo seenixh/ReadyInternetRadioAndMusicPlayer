@@ -206,7 +206,7 @@ public sealed class WidgetViewModel : ObservableObject
         ? Art.Title!
         : DisplayStation?.Track is { } song ? song.Title
         : DisplayStation?.Name ?? (_band.Id == "wx" ? "Weather band" : _band.Id == LocalBand ? "Local stations" : _band.Id == MusicBand ? "My music"
-            : _stations.Count == 0 ? "No stations yet" : "Internet Radio");
+            : _stations.Count == 0 ? "No stations yet" : App.AppName);
 
     /// <summary>Second line: the artist, or what the radio is doing.</summary>
     public string ModernSubtitle => ShowSong ? Art.Artist ?? Player.StatusText

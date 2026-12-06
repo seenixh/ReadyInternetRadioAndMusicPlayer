@@ -125,7 +125,7 @@ public static class StreamResolver
 public static class PlaylistIO
 {
     public const string ImportFilter = "Playlists and backups (*.m3u;*.m3u8;*.pls;*.xspf;*.asx;*.json)|*.m3u;*.m3u8;*.pls;*.xspf;*.asx;*.json|All files (*.*)|*.*";
-    public const string ExportFilter = "M3U playlist (*.m3u)|*.m3u|PLS playlist (*.pls)|*.pls|Internet Radio backup (*.json)|*.json";
+    public const string ExportFilter = "M3U playlist (*.m3u)|*.m3u|PLS playlist (*.pls)|*.pls|Ready Radio backup (*.json)|*.json";
 
     public sealed class ImportResult
     {
