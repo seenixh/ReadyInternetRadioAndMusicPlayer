@@ -931,6 +931,26 @@ public sealed class SettingsPageViewModel : ObservableObject
         }
     }
 
+    public IReadOnlyList<FilterOption> WidgetFrameRates { get; } = new[]
+    {
+        new FilterOption("Smooth (30 frames a second)", "30"),
+        new FilterOption("Lighter (20 frames a second)", "20"),
+        new FilterOption("Lightest (15 frames a second)", "15"),
+    };
+
+    /// <summary>How often the radio's meters, analyzer, equalizer and backlight redraw: fewer is lighter on the computer.</summary>
+    public FilterOption? SelectedWidgetFrameRate
+    {
+        get => WidgetFrameRates.FirstOrDefault(o => o.Value == Controls.DrawClock.Valid(S.WidgetFps).ToString()) ?? WidgetFrameRates[0];
+        set
+        {
+            if (value?.Value == null) return;
+            S.WidgetFps = Controls.DrawClock.Valid(int.Parse(value.Value));
+            Controls.DrawClock.Rate = S.WidgetFps;
+            Save();
+        }
+    }
+
     public IReadOnlyList<FilterOption> VisualizerFrameRates { get; } = new[]
     {
         new FilterOption("Smooth (60 frames a second)", "60"), new FilterOption("Light on the computer (30 frames a second)", "30"),

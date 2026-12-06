@@ -133,6 +133,7 @@ public partial class App : Application
         SongProbe = new StationSongProbe(Http, Player);
         Visualizer = new VisualizerService(Settings);
         Visualizer.OutputGain = () => Player.OutputGain;
+        Controls.DrawClock.Rate = Controls.DrawClock.Valid(Settings.Current.WidgetFps);
 
         Tray = new TrayService(this);
         MediaControls = MediaControlsService.TryCreate(Player);

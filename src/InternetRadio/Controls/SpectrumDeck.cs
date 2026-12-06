@@ -603,7 +603,15 @@ internal sealed class SpectrumLayout
 /// <summary>Draws in a steady 30-frames-a-second rhythm that every widget control shares, so they change on the same frames.</summary>
 internal static class DrawClock
 {
-    public const double Rate = 30;
+    /// <summary>
+    /// How many times a second the radio's units redraw (30, or 20 or 15 to save power). Each redraw makes Windows
+    /// redraw the whole see-through radio window, which is most of what the radio costs while it plays. The needles,
+    /// bars and lights move by the time that has passed, so they keep their speed at any rate.
+    /// </summary>
+    public static double Rate { get; set; } = 30;
+
+    /// <summary>The rates the setting offers; anything else is taken as 30.</summary>
+    public static int Valid(int fps) => fps is 15 or 20 or 30 ? fps : 30;
 
     /// <summary>True on the first rendering frame of each 1/30 s.</summary>
     public static bool Tick(EventArgs e, ref long lastSlot)

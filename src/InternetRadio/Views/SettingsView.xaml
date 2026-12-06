@@ -79,6 +79,13 @@
                                   SelectedItem="{Binding SelectedPanelFinish}" DisplayMemberPath="Display"
                                   ToolTip="The metal or wood the radio's units sit in" />
                     </DockPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock Text="Animation" VerticalAlignment="Center" Width="160" />
+                        <ComboBox Width="240" HorizontalAlignment="Left" ItemsSource="{Binding WidgetFrameRates}"
+                                  SelectedItem="{Binding SelectedWidgetFrameRate}" DisplayMemberPath="Display"
+                                  AutomationProperties.Name="Radio animation"
+                                  ToolTip="How often the meters, analyzer, equalizer and backlight move. Fewer frames use less of the computer while the radio plays." />
+                    </DockPanel>
                     <CheckBox Content="Keep the widget on top of other windows" IsChecked="{Binding WidgetTopmost}" Margin="0,4" />
                     <CheckBox Content="Stamp a groove in the metal between the modern radio's units" IsChecked="{Binding WidgetGrooves}" Margin="0,4" />
                     <CheckBox Content="Play a burst of static when turning the tuning knob" IsChecked="{Binding TuningStatic}" Margin="0,4" />

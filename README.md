@@ -124,6 +124,7 @@ Without them the app still builds, but they're left out.
   - **POWER** plays or stops. **BACK** and **NEXT** step through stations.
   - Turn or scroll the tuning knob to move the needle; the station starts when the knob stops. Click the dial to jump. Scroll the volume knob to change volume.
   - **BAND** switches between all stations, favorites, **LOCAL** (the stations near you), **WX** (the local weather stations), **MUSIC** (your own songs) and each of your lists.
+- **Animation** in **Settings** sets how often the meters, analyzer, equalizer and backlight move: **Smooth** (30 frames a second), **Lighter** (20) or **Lightest** (15). While the radio plays, most of what it costs the computer is redrawing its see-through window, so fewer frames use less: on a test PC the radio with its map, meters, analyzer and equalizer took about 19% of one processor core at 30 frames, 15% at 20 and 12% at 15. The needles and lights keep their speed at any setting.
 - Drag either radio to move it. Right-click it for its menu, in three parts:
   - What's playing: play or stop, the band, favorite, like the song, a different cover or one found by name, recording, the sleep timer and the sound (where it plays, leveling and the equalizer per station).
   - **On the radio**: the screen, world map, VU meters, spectrum analyzer, equalizer and visualizer. Each shows whether it's on, and its submenu has its look, its settings and whether it sits above or below the radio.

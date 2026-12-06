@@ -250,6 +250,9 @@ public sealed class AppSettings
     /// <summary>Stamp a groove across the modern radio's metal between its units (map, meters, analyzer, radio, equalizer).</summary>
     public bool WidgetGrooves { get; set; } = true;
 
+    /// <summary>How many times a second the radio's meters, analyzer, equalizer and backlight redraw (30, 20 or 15).</summary>
+    public int WidgetFps { get; set; } = 30;
+
     /// <summary>
     /// What the panel the radio's units sit in is made of: "Match" (the VU meters' metal) or one of the metals and
     /// woods in <see cref="Controls.PanelFinish.All"/>.
