@@ -44,6 +44,7 @@ public sealed class VolumeLeveler : IDisposable
     private double _lastGain;
 
     private string? _key;          // the station being measured
+    private string? _keyName;      // and its name, for the log
     private double _power;         // its smoothed loudness (mean square, before the volume); 0 until measured
     private double _heard;         // seconds of sound measured since it started
     private bool _known;           // its loudness was remembered from before
@@ -104,6 +105,7 @@ public sealed class VolumeLeveler : IDisposable
     {
         var station = _player.CurrentStation;
         _key = Enabled && station != null && station.Track == null ? station.Id : null;
+        _keyName = station?.Name;
         _heard = 0;
         _lastTotal = -1;
         _lastGain = 0;
@@ -212,7 +214,7 @@ public sealed class VolumeLeveler : IDisposable
         var map = _settings.Current.StationLoudness;
         if (map.TryGetValue(_key, out double old) && Math.Abs(old - db) < 0.2) return;
         if (!map.ContainsKey(_key) || Math.Abs(old - db) >= 1)
-            Log.Info($"Loudness of {_player.Lookup(_key)?.Name ?? _key}: {db} dB (turned {_wanted:+0.0;-0.0} dB)");
+            Log.Info($"Loudness of {_keyName ?? _key}: {db} dB (turned {_wanted:+0.0;-0.0} dB)");
         map[_key] = db;
         _target = null;
         _settings.Save();

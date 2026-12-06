@@ -76,11 +76,23 @@ Without them the app still builds, but they're left out.
 - In **Song history**, right-click a song and choose **Add to liked songs**.
 - Search by song, artist, album or station. Double-click a song to find it on YouTube. The buttons and the right-click menu also play the station, find the song on Spotify or the web, copy it, or remove it (**Del**). **Export** saves the list as a text or CSV file.
 
+**Rate your songs.** Give any song from a quarter star to five stars, in quarter-star steps.
+- The stars sit beside the song in the player bar and on the modern radio, and in a **Rating** column in **My music**, **Liked songs** and **Song history**.
+- Each star is split into four: click the left part of a star for a quarter, further right for a half or three quarters, or its right edge for the whole star. The stars light up under the mouse to show what a click gives. Click the same rating again to clear it.
+- A rating belongs to the song (its artist and title), so a song rated on the radio shows the same stars in My music and the other lists. Sort My music by **Rating** to see your favorites first. The ratings are kept by the app; your music files aren't changed.
+
 **Scheduled recordings.** Record a show at a set time. Open **Recordings** and click **Schedule a recording…**.
 - Pick the station, then **Once, on** a date or **Every week** on the days you choose, the start time and how long (15 minutes to 6 hours).
 - Each recording has its own connection to the station, so it runs alongside whatever you're listening to: you can change stations or stop the radio while it records. If the stream drops, it reconnects and carries on in a new file until the show's time is up.
 - A notification says when a recording starts and when it's saved. The list shows when each one records next. Switch a schedule off with its check box, or press **Stop** to end a recording early.
 - The app needs to be running, but it can sit in the notification area. If the PC was asleep or the app was closed at the start time, it records what's left of the show once it's back. A one-off recording that was missed altogether is switched off.
+
+**Local stations.** The radio stations that broadcast near you, in a group of their own. Open **Local stations** in the sidebar.
+- The list fills itself. Set your area once (country and state, a town, or **Use my location**) and the app finds the stations within that distance of you, plus the ones listed in your state or town. It shares the area with **Local weather**.
+- It looks again every 3 days and whenever you change your area, or click **Search again**. The most listened-to stations come first, each with where it is and, when the directory knows its position, how far away.
+- Play a station, add it (or **Add all to library**), make it a favorite, or search the list by name, genre or place. Next and previous step through the list.
+- On the radio, the **LOCAL** band tunes through them.
+- Only your area (rounded to about 10 km when it comes from your location) is sent, to the Radio Browser directory.
 
 **Local weather.** Finds weather stations for your area.
 - Includes NOAA Weather Radio and other weather services, plus stations that carry local weather.
@@ -105,13 +117,13 @@ Without them the app still builds, but they're left out.
   - The picture shows the album art, or the station's logo when there's no cover. Hover over it and choose **Visualizer** to show projectM there instead (or press **V**).
   - While the visualizer plays, hover over it and press the widen button (or **Z**) to spread it across the whole radio. Hover there for the song, the next preset and previous, stop and next. Press the button again, or **Esc**, to bring the controls back. When the radio stops, the controls come back by themselves.
   - To keep the album art and put the visualizer where the controls are, press the visualizer button at the top of the screen, beside the map and equalizer buttons. It works while the radio plays. Hover over the visualizer for the song, the next preset and previous, stop and next. Press its **✕** button, or **Esc**, to bring the controls back. When the radio stops, the controls come back by themselves, and the visualizer returns when it plays again.
-  - Click the tuning bar to jump, or scroll over it to step through stations. The band key at the top switches between all stations, favorites, local weather, My music and your lists.
+  - Click the tuning bar to jump, or scroll over it to step through stations. The band key at the top switches between all stations, favorites, local stations, local weather, My music and your lists.
   - **Panel finish** in **Settings** (or **Panel finish** in the right-click menu) changes what the units sit in: brushed silver, graphite, black, champagne gold, copper, bronze, blue, red or racing-green anodized metal, the light woods maple, birch, light oak and pine, or the dark woods walnut, mahogany, rosewood and ebony. **Match the VU meters** goes back to the metal that suits the meters' look.
   - Double-click the screen, or press **F11**, for the full-screen visualizer.
 - **Vintage**: a wooden table radio.
   - **POWER** plays or stops. **BACK** and **NEXT** step through stations.
   - Turn or scroll the tuning knob to move the needle; the station starts when the knob stops. Click the dial to jump. Scroll the volume knob to change volume.
-  - **BAND** switches between all stations, favorites, **WX** (the local weather stations), **MUSIC** (your own songs) and each of your lists.
+  - **BAND** switches between all stations, favorites, **LOCAL** (the stations near you), **WX** (the local weather stations), **MUSIC** (your own songs) and each of your lists.
 - Drag either radio to move it. Right-click it for its menu, in three parts:
   - What's playing: play or stop, the band, favorite, like the song, a different cover or one found by name, recording, the sleep timer and the sound (where it plays, leveling and the equalizer per station).
   - **On the radio**: the screen, world map, VU meters, spectrum analyzer, equalizer and visualizer. Each shows whether it's on, and its submenu has its look, its settings and whether it sits above or below the radio.
@@ -208,6 +220,8 @@ Keyboard shortcuts are listed in **Settings**.
 | My music (the folders and files you added, and their tags) | `%APPDATA%\InternetRadio\music.json` |
 | Covers you picked with **Find a different cover** or found by name | `%APPDATA%\InternetRadio\covers.json` |
 | Liked songs | `%APPDATA%\InternetRadio\liked.json`, with their covers in `%APPDATA%\InternetRadio\Liked covers` |
+| Song ratings | `%APPDATA%\InternetRadio\ratings.json` |
+| Local stations | `%APPDATA%\InternetRadio\local.json` |
 | Station logo and album art cache | `%LOCALAPPDATA%\InternetRadio\Cache` (album art in `Cache\art`, up to 400 covers) |
 | World map station list | `%LOCALAPPDATA%\InternetRadio\Cache\map-stations.json.gz` (about 2.5 MB, refreshed weekly) |
 | Your own visualizer presets | `%APPDATA%\InternetRadio\Presets` |

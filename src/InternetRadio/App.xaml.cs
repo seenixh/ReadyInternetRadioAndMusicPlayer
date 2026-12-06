@@ -38,6 +38,8 @@ public partial class App : Application
     public AlarmService Alarm { get; private set; } = null!;
     public HealthCheckService Health { get; private set; } = null!;
     public WeatherService Weather { get; private set; } = null!;
+    public LocalStationsService Local { get; private set; } = null!;
+    public SongRatingsService Ratings { get; private set; } = null!;
     public AlbumArtService AlbumArt { get; private set; } = null!;
     public VolumeLeveler Leveler { get; private set; } = null!;
     public LikedSongsService Liked { get; private set; } = null!;
@@ -116,11 +118,16 @@ public partial class App : Application
         Health = new HealthCheckService(Http);
         Weather = new WeatherService(Directory, Library, Settings);
         Weather.Load();
-        Player.FindStation = id => Weather.Find(id) ?? Music.FindStation(id);
+        Local = new LocalStationsService(Directory, Library, Weather, Settings);
+        Local.Load();
+        Player.FindStation = id => Weather.Find(id) ?? Local.Find(id) ?? Music.FindStation(id);
         AlbumArt = new AlbumArtService(Player, Settings, Http) { LocalArt = Music.GetCoverAsync };
         Leveler = new VolumeLeveler(Player, Settings);
         Liked = new LikedSongsService(Player, AlbumArt);
         Liked.Load();
+        Ratings = new SongRatingsService(Player);
+        Ratings.Load();
+        Ratings.Changed += (_, key) => ShowRating(key);
         Scheduler = new RecordingScheduler(Http, Settings, Player);
         StationMap = new StationMapService(Library, Directory);
         SongProbe = new StationSongProbe(Http, Player);
@@ -173,6 +180,9 @@ public partial class App : Application
         if (Music.Folders.Count > 0 || Music.Files.Count > 0)
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _ = Music.ScanAsync());
 
+        // The local stations fill themselves in: look again when the list is a few days old
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _ = Local.EnsureFreshAsync());
+
         _started = true;
         Log.Info("Started");
     }
@@ -202,6 +212,20 @@ public partial class App : Application
     {
         ShowMainWindow();
         MainViewModel?.Navigate(ViewModels.SectionKind.Weather);
+    }
+
+    /// <summary>A song's rating changed: the rows showing that song redraw their stars.</summary>
+    private void ShowRating(string key)
+    {
+        foreach (var t in Music.Tracks) if (t.RatingKey == key) t.RaiseRating();
+        foreach (var s in Liked.Songs) if (s.RatingKey == key) s.RaiseRating();
+        foreach (var h in Library.History) if (h.RatingKey == key) h.RaiseRating();
+    }
+
+    public void ShowLocalStationsPage()
+    {
+        ShowMainWindow();
+        MainViewModel?.Navigate(ViewModels.SectionKind.Local);
     }
 
     /// <summary>Main window was closed by the user.</summary>
@@ -311,6 +335,7 @@ public partial class App : Application
             Library?.SaveNow();
             Music?.SaveNow();
             Liked?.SaveNow();
+            Ratings?.SaveNow();
             (_widget as IRadioWidget)?.CloseFromApp();
             _visualizerWindow?.Close();
             _mainWindow?.Close();
@@ -337,6 +362,7 @@ public partial class App : Application
                 Library?.SaveNow();
                 Music?.SaveNow();
                 Liked?.SaveNow();
+                Ratings?.SaveNow();
                 Tray?.Dispose();
             }
             catch { }

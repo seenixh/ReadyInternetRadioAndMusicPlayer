@@ -1,8 +1,14 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:infra="clr-namespace:InternetRadio.Infrastructure">
+                    xmlns:infra="clr-namespace:InternetRadio.Infrastructure"
+                    xmlns:controls="clr-namespace:InternetRadio.Controls">
 
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <!-- Star ratings: the empty part of the stars in the theme's soft text color -->
+    <Style TargetType="controls:StarRating">
+        <Setter Property="EmptyBrush" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+    </Style>
 
     <!-- Converters -->
     <infra:BoolToVisibilityConverter x:Key="BoolToVis" />

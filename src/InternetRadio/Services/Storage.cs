@@ -18,6 +18,8 @@ public static class AppPaths
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
     public static string WeatherFile => Path.Combine(DataDir, "weather.json");
     public static string LikedFile => Path.Combine(DataDir, "liked.json");
+    public static string LocalStationsFile => Path.Combine(DataDir, "local.json");
+    public static string RatingsFile => Path.Combine(DataDir, "ratings.json");
     /// <summary>The covers of liked songs, kept so they stay when the album art cache is cleared out.</summary>
     public static string LikedCoversDir => Path.Combine(DataDir, "Liked covers");
     public static string LogFile => Path.Combine(DataDir, "app.log");

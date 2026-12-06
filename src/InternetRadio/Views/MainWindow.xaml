@@ -20,6 +20,9 @@
         <DataTemplate DataType="{x:Type vm:DiscoverPageViewModel}">
             <views:DiscoverView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:LocalStationsPageViewModel}">
+            <views:LocalStationsView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:WeatherPageViewModel}">
             <views:WeatherView />
         </DataTemplate>
@@ -267,10 +270,20 @@
                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                         <TextBlock FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                    Text="{Binding Player.CurrentStation.Name, FallbackValue='Nothing playing', TargetNullValue='Nothing playing'}" />
-                        <TextBlock Text="{Binding Art.SongText}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"
-                                   Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                   Visibility="{Binding Art.SongText, Converter={StaticResource NullToVis}}"
-                                   ToolTip="{Binding Art.SongText}" />
+                        <!-- The song, with its rating beside it (the text gives way when it's long) -->
+                        <Grid HorizontalAlignment="Left" Margin="0,1,0,0"
+                              Visibility="{Binding Art.SongText, Converter={StaticResource NullToVis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Art.SongText}" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                       ToolTip="{Binding Art.SongText}" />
+                            <controls:StarRating x:Name="SongRating" Grid.Column="1" Margin="10,0,0,0" StarSize="13" VerticalAlignment="Center"
+                                                 Value="{Binding Ratings.CurrentRating}" AutomationProperties.Name="Rate this song"
+                                                 Visibility="{Binding Ratings.CanRateCurrent, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
                             <Ellipse x:Name="StateDot" Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center" Fill="Gray" />
                             <TextBlock Text="{Binding Player.StatusText}" FontSize="12" TextTrimming="CharacterEllipsis"

@@ -37,6 +37,7 @@ public partial class MusicView : UserControl
 
     private void Grid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is Controls.StarRating) return; // rating the song, not opening it
         if (e.OriginalSource is DependencyObject source &&
             ItemsControl.ContainerFromElement(Grid, source) is DataGridRow row &&
             row.Item is MusicTrack track)

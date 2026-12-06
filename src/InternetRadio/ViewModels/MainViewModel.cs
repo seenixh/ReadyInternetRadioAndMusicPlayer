@@ -8,7 +8,7 @@ using InternetRadio.Views;
 
 namespace InternetRadio.ViewModels;
 
-public enum SectionKind { Discover, Weather, AllStations, Favorites, Recent, MostPlayed, List, History, Recordings, Timers, Settings, Map, Music, Liked }
+public enum SectionKind { Discover, Weather, AllStations, Favorites, Recent, MostPlayed, List, History, Recordings, Timers, Settings, Map, Music, Liked, Local }
 
 public sealed class NavItem : ObservableObject
 {
@@ -55,6 +55,7 @@ public sealed class MainViewModel : ObservableObject
         NavItems = new ObservableCollection<NavItem>
         {
             new(SectionKind.Discover, "Discover", ""),
+            new(SectionKind.Local, "Local stations", "\uEC05"),
             new(SectionKind.Weather, "Local weather", ""),
             new(SectionKind.Map, "World map", ""),
             new(SectionKind.Music, "My music", ""),
@@ -72,6 +73,7 @@ public sealed class MainViewModel : ObservableObject
         LibraryPage = new LibraryPageViewModel(app);
         DiscoverPage = new DiscoverPageViewModel(app);
         WeatherPage = new WeatherPageViewModel(app);
+        LocalPage = new LocalStationsPageViewModel(app, WeatherPage);
         MapPage = new MapPageViewModel(app);
         MusicPage = new MusicPageViewModel(app);
         HistoryPage = new HistoryPageViewModel(app);
@@ -116,6 +118,7 @@ public sealed class MainViewModel : ObservableObject
         LibraryPage.PropertyChanged += OnPageSelectionChanged;
         DiscoverPage.PropertyChanged += OnPageSelectionChanged;
         WeatherPage.PropertyChanged += OnPageSelectionChanged;
+        LocalPage.PropertyChanged += OnPageSelectionChanged;
         MusicPage.PropertyChanged += OnPageSelectionChanged;
 
         Library.Stations.CollectionChanged += (_, _) => ScheduleCounts();
@@ -124,6 +127,7 @@ public sealed class MainViewModel : ObservableObject
         Player.StationChanged += (_, _) => ScheduleCounts();
         Player.PropertyChanged += OnPlayerChanged;
         app.Weather.Changed += (_, _) => ScheduleCounts();
+        app.Local.Changed += (_, _) => ScheduleCounts();
         app.Music.Changed += (_, _) => ScheduleCounts();
         app.Liked.Changed += (_, _) => ScheduleCounts();
         UpdateCounts();
@@ -134,6 +138,7 @@ public sealed class MainViewModel : ObservableObject
     public PlayerService Player { get; }
     public AlbumArtService Art => _app.AlbumArt;
     public LikedSongsService Liked => _app.Liked;
+    public SongRatingsService Ratings => _app.Ratings;
     public LibraryService Library { get; }
     public StreamRecorder Recorder { get; }
     public SleepTimerService SleepTimer { get; }
@@ -142,6 +147,7 @@ public sealed class MainViewModel : ObservableObject
     public LibraryPageViewModel LibraryPage { get; }
     public DiscoverPageViewModel DiscoverPage { get; }
     public WeatherPageViewModel WeatherPage { get; }
+    public LocalStationsPageViewModel LocalPage { get; }
     public MapPageViewModel MapPage { get; }
     public MusicPageViewModel MusicPage { get; }
     public HistoryPageViewModel HistoryPage { get; }
@@ -227,7 +233,7 @@ public sealed class MainViewModel : ObservableObject
     private void OnPageSelectionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(LibraryPageViewModel.SelectedStation) or nameof(DiscoverPageViewModel.SelectedResult)
-            or nameof(WeatherPageViewModel.Selected) or nameof(MusicPageViewModel.SelectedTrack))
+            or nameof(WeatherPageViewModel.Selected) or nameof(LocalStationsPageViewModel.Selected) or nameof(MusicPageViewModel.SelectedTrack))
             _pickedAt = DateTime.UtcNow;
     }
 
@@ -247,6 +253,9 @@ public sealed class MainViewModel : ObservableObject
                     return;
                 case WeatherPageViewModel { Selected: { } w } page when !IsCurrent(w.Station):
                     page.PlayCommand.Execute(w);
+                    return;
+                case LocalStationsPageViewModel { Selected: { } l } page when !IsCurrent(l.Station):
+                    page.PlayCommand.Execute(l);
                     return;
                 case MusicPageViewModel { SelectedTrack: { } t } page when !IsCurrent(t.Station):
                     page.PlayCommand.Execute(t);
@@ -271,6 +280,10 @@ public sealed class MainViewModel : ObservableObject
             case SectionKind.Weather:
                 CurrentPage = WeatherPage;
                 WeatherPage.OnShown();
+                break;
+            case SectionKind.Local:
+                CurrentPage = LocalPage;
+                LocalPage.OnShown();
                 break;
             case SectionKind.Map:
                 CurrentPage = MapPage;
@@ -421,6 +434,7 @@ public sealed class MainViewModel : ObservableObject
                 SectionKind.History => Library.History.Count,
                 SectionKind.Liked => _app.Liked.Songs.Count,
                 SectionKind.Weather => _app.Weather.Visible.Count,
+                SectionKind.Local => _app.Local.Items.Count,
                 SectionKind.Music => _app.Music.Tracks.Count,
                 _ => null,
             };

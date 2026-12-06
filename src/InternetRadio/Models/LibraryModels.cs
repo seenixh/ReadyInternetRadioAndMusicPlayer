@@ -18,14 +18,46 @@ public sealed class StationList : ObservableObject
 }
 
 /// <summary>A song title seen in a stream's metadata.</summary>
-public sealed class TrackHistoryEntry
+public sealed class TrackHistoryEntry : ObservableObject
 {
+    private string? _ratingKey;
+    private bool _keyKnown;
+
     public DateTime Time { get; set; } = DateTime.Now;
     public string? StationId { get; set; }
     public string StationName { get; set; } = "";
     public string Title { get; set; } = "";
 
     [JsonIgnore] public string TimeText => Time.Date == DateTime.Today ? Time.ToString("HH:mm") : Time.ToString("d MMM HH:mm");
+
+    /// <summary>What the song's rating is kept under (the same as when it played).</summary>
+    [JsonIgnore]
+    public string? RatingKey
+    {
+        get
+        {
+            if (!_keyKnown)
+            {
+                _ratingKey = Services.SongKey.ForLine(Title, StationName);
+                _keyKnown = true;
+            }
+            return _ratingKey;
+        }
+    }
+
+    /// <summary>The user's rating, 0 (none) to 5 stars in quarter steps.</summary>
+    [JsonIgnore]
+    public double Rating
+    {
+        get => Services.SongRatingsService.Shared?.Get(RatingKey) ?? 0;
+        set
+        {
+            var parsed = Services.AlbumArtService.Parse(Title, StationName);
+            Services.SongRatingsService.Shared?.Set(RatingKey, value, parsed?.Artist, parsed?.Title ?? Title);
+        }
+    }
+
+    public void RaiseRating() => OnPropertyChanged(nameof(Rating));
 }
 
 public sealed class LibraryData
@@ -102,6 +134,25 @@ public sealed class LikedSong : ObservableObject
     [JsonIgnore] public string SongTitle => string.IsNullOrEmpty(Title) ? Line : Title;
     [JsonIgnore] public string ArtistText => Artist ?? "";
     [JsonIgnore] public string AlbumText => string.IsNullOrEmpty(Album) ? "" : string.IsNullOrEmpty(Year) ? Album : $"{Album} ({Year})";
+
+    /// <summary>
+    /// What the song's rating is kept under: the same key the song had while it played (a station's line, or the
+    /// artist and title of a song from My music).
+    /// </summary>
+    [JsonIgnore]
+    public string? RatingKey => StationName == "My music"
+        ? Services.SongKey.For(Artist, Title, Line)
+        : Services.SongKey.ForLine(Line, StationName);
+
+    /// <summary>The user's rating, 0 (none) to 5 stars in quarter steps.</summary>
+    [JsonIgnore]
+    public double Rating
+    {
+        get => Services.SongRatingsService.Shared?.Get(RatingKey) ?? 0;
+        set => Services.SongRatingsService.Shared?.Set(RatingKey, value, Artist, Title ?? Line);
+    }
+
+    public void RaiseRating() => OnPropertyChanged(nameof(Rating));
 
     /// <summary>The cover, small, read into memory so the file can still be deleted.</summary>
     [JsonIgnore]

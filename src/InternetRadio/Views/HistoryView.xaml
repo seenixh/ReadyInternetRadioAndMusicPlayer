@@ -1,6 +1,7 @@
 <UserControl x:Class="InternetRadio.Views.HistoryView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:InternetRadio.Controls">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -49,6 +50,14 @@
             <DataGrid.Columns>
                 <DataGridTextColumn Header="Time" Width="110" Binding="{Binding TimeText}" SortMemberPath="Time" ElementStyle="{StaticResource CellTextSecondary}" />
                 <DataGridTextColumn Header="Song" Width="2*" Binding="{Binding Title}" ElementStyle="{StaticResource CellText}" />
+                <DataGridTemplateColumn Header="Rating" Width="92" SortMemberPath="Rating">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <controls:StarRating Value="{Binding Rating, BindingGroupName=Rating, UpdateSourceTrigger=PropertyChanged}" StarSize="13" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                 Margin="4,0" AutomationProperties.Name="Rating" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Station" Width="*" Binding="{Binding StationName}" ElementStyle="{StaticResource CellTextSecondary}" />
             </DataGrid.Columns>
         </DataGrid>

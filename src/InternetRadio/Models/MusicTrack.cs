@@ -3,6 +3,8 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
+using InternetRadio.Infrastructure;
+using InternetRadio.Services;
 
 namespace InternetRadio.Models;
 
@@ -10,10 +12,11 @@ namespace InternetRadio.Models;
 /// A song file on this PC, from a folder the user added (or added on its own), with what its tags say. The player
 /// plays it as a <see cref="Models.Station"/> whose <see cref="Station.Track"/> points back here.
 /// </summary>
-public sealed class MusicTrack
+public sealed class MusicTrack : ObservableObject
 {
     private Station? _station;
     private string? _id;
+    private string? _ratingKey, _keyArtist, _keyTitle, _keyPath;
 
     public string Path { get; set; } = "";
     public long Size { get; set; }
@@ -53,6 +56,32 @@ public sealed class MusicTrack
 
     /// <summary>What screen readers say for the song's row.</summary>
     public override string ToString() => SongLine;
+
+    /// <summary>What the song's rating is kept under: its artist and title (or the file, when it has no artist).</summary>
+    [JsonIgnore]
+    public string RatingKey
+    {
+        get
+        {
+            if (_ratingKey == null || !ReferenceEquals(_keyArtist, Artist) || !ReferenceEquals(_keyTitle, Title) || !ReferenceEquals(_keyPath, Path))
+            {
+                (_keyArtist, _keyTitle, _keyPath) = (Artist, Title, Path);
+                _ratingKey = SongKey.For(this);
+            }
+            return _ratingKey;
+        }
+    }
+
+    /// <summary>The user's rating, 0 (none) to 5 stars in quarter steps.</summary>
+    [JsonIgnore]
+    public double Rating
+    {
+        get => SongRatingsService.Shared?.Get(RatingKey) ?? 0;
+        set => SongRatingsService.Shared?.Set(RatingKey, value, Artist, Title);
+    }
+
+    /// <summary>The rating changed somewhere else (the player bar, another page).</summary>
+    public void RaiseRating() => OnPropertyChanged(nameof(Rating));
 
     /// <summary>Who to sort and group by: the album's artist, or the song's.</summary>
     [JsonIgnore] public string SortArtist => AlbumArtist ?? Artist ?? "";

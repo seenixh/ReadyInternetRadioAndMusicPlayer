@@ -77,6 +77,14 @@ public sealed class WidgetViewModel : ObservableObject
             if (_band.Id == "wx" && e.PropertyName == nameof(WeatherService.IsSearching)) RaiseAll();
         };
         if (_band.Id == "wx") _ = app.Weather.EnsureFreshAsync();
+        app.Local.Changed += (_, _) =>
+        {
+            if (_band.Id == LocalBand) RebuildStations();
+        };
+        app.Local.PropertyChanged += (_, e) =>
+        {
+            if (_band.Id == LocalBand && e.PropertyName == nameof(LocalStationsService.IsSearching)) RaiseAll();
+        };
         app.AlbumArt.PropertyChanged += (_, _) => RaiseModern();
     }
 
@@ -95,6 +103,7 @@ public sealed class WidgetViewModel : ObservableObject
             _app.Settings.Save();
             RebuildStations();
             if (value.Id == "wx") _ = _app.Weather.EnsureFreshAsync();
+            if (value.Id == LocalBand) _ = _app.Local.EnsureFreshAsync();
         }
     }
 
@@ -123,6 +132,7 @@ public sealed class WidgetViewModel : ObservableObject
         {
             if (DisplayStation is { } s) return s.Name;
             if (_band.Id == "wx") return "WEATHER BAND";
+            if (_band.Id == LocalBand) return "LOCAL STATIONS";
             return _stations.Count == 0 ? "NO STATIONS" : "INTERNET RADIO";
         }
     }
@@ -146,6 +156,14 @@ public sealed class WidgetViewModel : ObservableObject
                     _ => $"{count} near {(string.IsNullOrWhiteSpace(wx.Area.Town) ? wx.Area.State ?? wx.CountryName : wx.Area.Town)}",
                 };
             }
+            if (_band.Id == LocalBand && Player.CurrentStation == null)
+            {
+                var local = _app.Local;
+                if (local.IsSearching) return "Looking for stations near you…";
+                if (_stations.Count == 0)
+                    return !local.HasArea ? "Press ⏻ to set your area" : local.HasSearched ? "No stations found near you" : "Press ⏻ to find the stations near you";
+                return $"{_stations.Count:N0} station{(_stations.Count == 1 ? "" : "s")} {local.PlaceText}";
+            }
             if (_stations.Count == 0 && Player.CurrentStation == null)
                 return _band.Id == MusicBand ? "Add your music in the library" : "Open the library to add stations";
             if (Player.CurrentStation == null) return "Press ⏻ or turn the tuning knob";
@@ -164,6 +182,7 @@ public sealed class WidgetViewModel : ObservableObject
     public bool IsMusicBand => _band.Id == MusicBand;
 
     private const string MusicBand = "music";
+    private const string LocalBand = "local";
 
     // ------------------------------------------------------------------ modern radio
 
@@ -171,6 +190,9 @@ public sealed class WidgetViewModel : ObservableObject
 
     /// <summary>The liked songs, for the heart on the radio.</summary>
     public LikedSongsService Liked => _app.Liked;
+
+    /// <summary>The song ratings, for the stars on the radio.</summary>
+    public SongRatingsService Ratings => _app.Ratings;
 
     /// <summary>Likes the song that's playing, or unlikes it.</summary>
     public void ToggleLike() => _app.Liked.ToggleCurrent();
@@ -183,7 +205,7 @@ public sealed class WidgetViewModel : ObservableObject
     public string ModernTitle => ShowSong
         ? Art.Title!
         : DisplayStation?.Track is { } song ? song.Title
-        : DisplayStation?.Name ?? (_band.Id == "wx" ? "Weather band" : _band.Id == MusicBand ? "My music"
+        : DisplayStation?.Name ?? (_band.Id == "wx" ? "Weather band" : _band.Id == LocalBand ? "Local stations" : _band.Id == MusicBand ? "My music"
             : _stations.Count == 0 ? "No stations yet" : "Internet Radio");
 
     /// <summary>Second line: the artist, or what the radio is doing.</summary>
@@ -250,6 +272,7 @@ public sealed class WidgetViewModel : ObservableObject
         if (_stations.Count == 0)
         {
             if (_band.Id == "wx") _ = FindWeatherThenPlayAsync();
+            else if (_band.Id == LocalBand) _ = FindLocalThenPlayAsync();
             else _app.ShowMainWindow();
             return;
         }
@@ -306,6 +329,13 @@ public sealed class WidgetViewModel : ObservableObject
     }
 
     public void ChangeVolume(int delta) => Player.Volume += delta;
+
+    private async Task FindLocalThenPlayAsync()
+    {
+        if (_app.Local.HasArea) await _app.Local.RefreshAsync();
+        if (_band.Id == LocalBand && _stations.Count > 0 && !Player.IsActive) Player.Play(_stations[0], _stations);
+        else if (_stations.Count == 0) _app.ShowLocalStationsPage();
+    }
 
     private async Task FindWeatherThenPlayAsync()
     {
@@ -403,6 +433,7 @@ public sealed class WidgetViewModel : ObservableObject
         Bands.Clear();
         Bands.Add(new BandOption("all", "All stations", "ALL"));
         Bands.Add(new BandOption("fav", "Favorites", "FAV"));
+        Bands.Add(new BandOption(LocalBand, "Local stations", "LOCAL"));
         Bands.Add(new BandOption("wx", "Local weather", "WX"));
         if (_app.Music.Tracks.Count > 0) Bands.Add(new BandOption(MusicBand, "My music", "MUSIC"));
         foreach (var list in _app.Library.Lists)
@@ -422,6 +453,7 @@ public sealed class WidgetViewModel : ObservableObject
             "all" => lib.Stations.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase),
             "fav" => lib.Stations.Where(s => s.IsFavorite).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase),
             "wx" => _app.Weather.BandStations,
+            LocalBand => _app.Local.BandStations,
             MusicBand => _app.Music.Tracks.Select(t => t.Station),
             _ => lib.Lists.FirstOrDefault(l => l.Id == _band.Id) is { } list ? lib.GetListStations(list) : Enumerable.Empty<Station>(),
         };

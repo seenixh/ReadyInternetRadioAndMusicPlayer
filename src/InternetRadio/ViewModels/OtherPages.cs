@@ -189,12 +189,14 @@ public sealed class LikedPageViewModel : ObservableObject
         var csv = dialog.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
         static string Q(string? v) => $"\"{(v ?? "").Replace("\"", "\"\"")}\"";
         var sb = new StringBuilder();
-        if (csv) sb.AppendLine("Liked,Artist,Title,Album,Year,Station,As announced");
+        if (csv) sb.AppendLine("Liked,Artist,Title,Album,Year,Station,As announced,Rating");
         foreach (var s in _app.Liked.Songs)
         {
+            double stars = s.Rating;
             sb.AppendLine(csv
-                ? $"{s.Time:yyyy-MM-dd HH:mm},{Q(s.Artist)},{Q(s.Title)},{Q(s.Album)},{Q(s.Year)},{Q(s.StationName)},{Q(s.Line)}"
-                : $"{s.Time:yyyy-MM-dd HH:mm}  {SongText(s)}{(string.IsNullOrEmpty(s.AlbumText) ? "" : $"  ({s.AlbumText})")}  —  {s.StationName}");
+                ? $"{s.Time:yyyy-MM-dd HH:mm},{Q(s.Artist)},{Q(s.Title)},{Q(s.Album)},{Q(s.Year)},{Q(s.StationName)},{Q(s.Line)},{(stars > 0 ? stars.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}"
+                : $"{s.Time:yyyy-MM-dd HH:mm}  {SongText(s)}{(string.IsNullOrEmpty(s.AlbumText) ? "" : $"  ({s.AlbumText})")}  —  {s.StationName}" +
+                  (stars > 0 ? $"  ·  {Controls.StarRating.Describe(stars)}" : ""));
         }
         File.WriteAllText(dialog.FileName, sb.ToString(), Encoding.UTF8);
     }

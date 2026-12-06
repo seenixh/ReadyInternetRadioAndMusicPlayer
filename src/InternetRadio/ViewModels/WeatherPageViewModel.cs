@@ -164,6 +164,12 @@ public sealed class WeatherPageViewModel : ObservableObject
         _shownOnce = true;
     }
 
+    /// <summary>Opens the area editor if it isn't open (for a page that needs the area set).</summary>
+    public void OpenAreaEditor()
+    {
+        if (!ShowAreaEditor) OpenEditor();
+    }
+
     // ------------------------------------------------------------------ actions
 
     private void Play(WeatherStation? item)

@@ -13,6 +13,7 @@ public partial class LikedView : UserControl
 
     private void Grid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is Controls.StarRating) return; // rating the song, not opening it
         if (DataContext is LikedPageViewModel vm && vm.Selected != null) vm.SearchWebCommand.Execute("youtube");
     }
 
