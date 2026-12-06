@@ -4,10 +4,34 @@
         xmlns:vm="clr-namespace:InternetRadio.ViewModels"
         xmlns:views="clr-namespace:InternetRadio.Views"
         xmlns:controls="clr-namespace:InternetRadio.Controls"
+        xmlns:infra="clr-namespace:InternetRadio.Infrastructure"
         Title="Ready Internet Radio and Music Player" Width="1320" Height="900" MinWidth="980" MinHeight="620"
         Icon="pack://application:,,,/Assets/radio.ico" WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
+        <ContextMenu x:Key="TabContextMenu" x:Shared="False" Opened="TabMenu_Opened">
+            <MenuItem Header="Move left" Icon="&#xE72B;" InputGestureText="Ctrl+Shift+Left" Click="TabMenu_MoveLeft" />
+            <MenuItem Header="Move right" Icon="&#xE72A;" InputGestureText="Ctrl+Shift+Right" Click="TabMenu_MoveRight" />
+        </ContextMenu>
+
+        <!-- A page's tabs: click one to open it, drag one to move it -->
+        <Style x:Key="WindowTabs" TargetType="ListBox" BasedOn="{StaticResource PageTabStrip}">
+            <Setter Property="DockPanel.Dock" Value="Top" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource PageTabItem}">
+                        <Setter Property="ContextMenu" Value="{StaticResource TabContextMenu}" />
+                    </Style>
+                </Setter.Value>
+            </Setter>
+            <EventSetter Event="PreviewMouseLeftButtonDown" Handler="Tabs_PreviewMouseLeftButtonDown" />
+            <EventSetter Event="PreviewMouseMove" Handler="Tabs_PreviewMouseMove" />
+            <EventSetter Event="PreviewMouseLeftButtonUp" Handler="Tabs_PreviewMouseLeftButtonUp" />
+            <EventSetter Event="LostMouseCapture" Handler="Tabs_LostMouseCapture" />
+            <EventSetter Event="PreviewKeyDown" Handler="Tabs_PreviewKeyDown" />
+        </Style>
+
         <ContextMenu x:Key="ListContextMenu" x:Shared="False">
             <MenuItem Header="Play this list" Icon="&#xE768;" Click="ListMenu_Play" FontWeight="SemiBold" />
             <MenuItem Header="Rename…" Icon="&#xE8AC;" Click="ListMenu_Rename" />
@@ -146,7 +170,15 @@
         <Border Grid.Column="1" Margin="4,4,10,8" CornerRadius="8" Padding="24,18,24,12"
                 Background="{DynamicResource LayerFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <ContentControl Content="{Binding CurrentPage}" Focusable="False" />
+            <DockPanel>
+                <ListBox Style="{StaticResource WindowTabs}" DataContext="{Binding StationsTabs}" ItemsSource="{Binding Tabs}"
+                         SelectedItem="{Binding SelectedTab}" AutomationProperties.Name="Stations tabs"
+                         Visibility="{Binding DataContext.ShowStationsTabs, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                <ListBox Style="{StaticResource WindowTabs}" DataContext="{Binding HistoryTabs}" ItemsSource="{Binding Tabs}"
+                         SelectedItem="{Binding SelectedTab}" AutomationProperties.Name="History tabs"
+                         Visibility="{Binding DataContext.ShowHistoryTabs, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}" />
+                <ContentControl Content="{Binding CurrentPage}" Focusable="False" infra:PageChrome.InTabs="{Binding IsTabbed}" />
+            </DockPanel>
         </Border>
 
         <!-- ============================== Now playing bar ============================== -->

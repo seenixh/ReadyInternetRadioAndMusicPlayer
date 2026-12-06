@@ -198,6 +198,9 @@ public sealed class AppSettings
 
     /// <summary>Ratings can be given in quarter stars (¼, ½, ¾), not just whole stars.</summary>
     public bool PartialStars { get; set; }
+
+    /// <summary>The order the user dragged the tabs of a tabbed page into ("stations", "history"), by page name.</summary>
+    public Dictionary<string, List<string>> TabOrder { get; set; } = new();
     public int NetworkCachingMs { get; set; } = 1500;
     /// <summary>The LibVLC preset the equalizer's faders came from; -1 once they've been moved (or never set).</summary>
     public int EqualizerPreset { get; set; } = -1;

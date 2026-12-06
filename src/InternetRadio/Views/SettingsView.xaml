@@ -299,6 +299,7 @@
                     <TextBlock Style="{StaticResource Caption}" FontSize="13" LineHeight="22">
                         Ctrl+Space play / stop · Ctrl+← / → previous / next station · Ctrl+↑ / ↓ volume · Ctrl+M mute<LineBreak />
                         Ctrl+D favorite · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio widget · F11 visualizer · Enter play · Del remove<LineBreak />
+                        Page tabs (Stations, History): drag a tab to move it, or Ctrl+Shift+← / → on the selected tab<LineBreak />
                         Radio widget: Space play / stop · ← / → station · ↑ / ↓ volume · B band · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight<LineBreak />
                         Modern radio: W world map · V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover<LineBreak />
                         Visualizer: ← / → change preset · L keep this preset · Space play / stop · Esc close<LineBreak />

@@ -25,6 +25,12 @@ public sealed class NavItem : ObservableObject
     public string Title { get; }
     public string Glyph { get; }
 
+    /// <summary>The pages this item shows as tabs, or null for a page of its own.</summary>
+    public TabGroup? Group { get; init; }
+
+    /// <summary>Whether this item is where a page lives (itself, or one of its tabs).</summary>
+    public bool Shows(SectionKind kind) => Group?.Find(kind) != null || (Group == null && Kind == kind);
+
     public int? Count
     {
         get => _count;
@@ -36,6 +42,75 @@ public sealed class NavItem : ObservableObject
     public override string ToString() => Title;
 }
 
+/// <summary>A page shown as a tab of a sidebar item (Stations, History).</summary>
+public sealed class PageTab : ObservableObject
+{
+    private int? _count;
+
+    public PageTab(SectionKind kind, string title)
+    {
+        Kind = kind;
+        Title = title;
+    }
+
+    public SectionKind Kind { get; }
+    public string Title { get; }
+
+    public int? Count
+    {
+        get => _count;
+        set { if (Set(ref _count, value)) OnPropertyChanged(nameof(CountText)); }
+    }
+
+    public string CountText => _count is > 0 ? _count.Value.ToString("N0") : "";
+
+    public override string ToString() => Title;
+}
+
+/// <summary>
+/// Pages shown as tabs under one sidebar item. The tabs can be dragged into another order, which is kept, and the
+/// first one is the page the sidebar item opens.
+/// </summary>
+public sealed class TabGroup : ObservableObject
+{
+    private PageTab? _selectedTab;
+
+    public TabGroup(string key, params PageTab[] tabs)
+    {
+        Key = key;
+        Tabs = new ObservableCollection<PageTab>(tabs);
+    }
+
+    /// <summary>The name its order is kept under in the settings.</summary>
+    public string Key { get; }
+
+    public ObservableCollection<PageTab> Tabs { get; }
+
+    public PageTab? SelectedTab
+    {
+        get => _selectedTab;
+        // The tab strip clears its selection for a moment when it's rebuilt; the page stays the same
+        set { if (value != null) Set(ref _selectedTab, value); }
+    }
+
+    public PageTab? Find(SectionKind kind) => Tabs.FirstOrDefault(t => t.Kind == kind);
+
+    /// <summary>The tabs' order, by page name, for the settings.</summary>
+    public List<string> Order => Tabs.Select(t => t.Kind.ToString()).ToList();
+
+    /// <summary>Puts the tabs in a saved order; a tab it doesn't name keeps its place after the ones it does.</summary>
+    public void ApplyOrder(List<string>? order)
+    {
+        if (order == null || order.Count == 0) return;
+        var sorted = Tabs.OrderBy(t => order.IndexOf(t.Kind.ToString()) is var i and >= 0 ? i : int.MaxValue).ToList();
+        for (int i = 0; i < sorted.Count; i++)
+        {
+            int from = Tabs.IndexOf(sorted[i]);
+            if (from != i) Tabs.Move(from, i);
+        }
+    }
+}
+
 public sealed class MainViewModel : ObservableObject
 {
     private readonly App _app;
@@ -43,6 +118,9 @@ public sealed class MainViewModel : ObservableObject
     private StationList? _selectedList;
     private object? _currentPage;
     private bool _countsPending;
+    private TabGroup? _currentTabs;
+    private PageTab? _pendingTab;
+    private bool _switchingTab;
 
     public MainViewModel(App app)
     {
@@ -52,22 +130,36 @@ public sealed class MainViewModel : ObservableObject
         Recorder = app.Recorder;
         SleepTimer = app.SleepTimer;
 
+        // Pages that share a sidebar item, as tabs (in the order the user dragged them into)
+        StationsTabs = new TabGroup("stations",
+            new PageTab(SectionKind.AllStations, "All stations"),
+            new PageTab(SectionKind.Local, "Local stations"));
+        HistoryTabs = new TabGroup("history",
+            new PageTab(SectionKind.History, "Song history"),
+            new PageTab(SectionKind.Recent, "Recently played"),
+            new PageTab(SectionKind.MostPlayed, "Most played"));
+        foreach (var group in new[] { StationsTabs, HistoryTabs })
+        {
+            group.ApplyOrder(app.Settings.Current.TabOrder.TryGetValue(group.Key, out var order) ? order : null);
+            group.PropertyChanged += (s, e) =>
+            {
+                if (e.PropertyName == nameof(TabGroup.SelectedTab)) OnTabPicked((TabGroup)s!);
+            };
+        }
+
         NavItems = new ObservableCollection<NavItem>
         {
-            new(SectionKind.Discover, "Discover", ""),
-            new(SectionKind.Local, "Local stations", "\uEC05"),
-            new(SectionKind.Weather, "Local weather", ""),
-            new(SectionKind.Map, "World map", ""),
-            new(SectionKind.Music, "My music", ""),
-            new(SectionKind.AllStations, "All stations", ""),
-            new(SectionKind.Favorites, "Favorites", ""),
-            new(SectionKind.Recent, "Recently played", ""),
-            new(SectionKind.MostPlayed, "Most played", ""),
+            new(SectionKind.Discover, "Discover", "\uE774"),
+            new(SectionKind.AllStations, "Stations", "\uE8F1") { Group = StationsTabs },
+            new(SectionKind.Weather, "Local weather", "\uE753"),
+            new(SectionKind.Map, "World map", "\uE909"),
+            new(SectionKind.Music, "My music", "\uEC4F"),
+            new(SectionKind.Favorites, "Favorites", "\uE734"),
             new(SectionKind.Liked, "Liked songs", "\uEB51"),
-            new(SectionKind.History, "Song history", ""),
-            new(SectionKind.Recordings, "Recordings", ""),
-            new(SectionKind.Timers, "Sleep & alarm", ""),
-            new(SectionKind.Settings, "Settings", ""),
+            new(SectionKind.History, "History", "\uE823") { Group = HistoryTabs },
+            new(SectionKind.Recordings, "Recordings", "\uE7C8"),
+            new(SectionKind.Timers, "Sleep & alarm", "\uE708"),
+            new(SectionKind.Settings, "Settings", "\uE713"),
         };
 
         LibraryPage = new LibraryPageViewModel(app);
@@ -132,7 +224,8 @@ public sealed class MainViewModel : ObservableObject
         app.Liked.Changed += (_, _) => ScheduleCounts();
         UpdateCounts();
 
-        Navigate(Library.Stations.Count == 0 ? SectionKind.Discover : SectionKind.AllStations);
+        // Open on the first of the Stations tabs (the user may have put Local stations first)
+        Navigate(Library.Stations.Count == 0 ? SectionKind.Discover : StationsTabs.Tabs[0].Kind);
     }
 
     public PlayerService Player { get; }
@@ -143,6 +236,29 @@ public sealed class MainViewModel : ObservableObject
     public StreamRecorder Recorder { get; }
     public SleepTimerService SleepTimer { get; }
     public ObservableCollection<NavItem> NavItems { get; }
+
+    /// <summary>All stations and Local stations, as tabs of "Stations".</summary>
+    public TabGroup StationsTabs { get; }
+
+    /// <summary>Song history, Recently played and Most played, as tabs of "History".</summary>
+    public TabGroup HistoryTabs { get; }
+
+    /// <summary>The tabs of the page that's open, or null when it has none.</summary>
+    public TabGroup? CurrentTabs
+    {
+        get => _currentTabs;
+        private set
+        {
+            if (!Set(ref _currentTabs, value)) return;
+            OnPropertyChanged(nameof(IsTabbed));
+            OnPropertyChanged(nameof(ShowStationsTabs));
+            OnPropertyChanged(nameof(ShowHistoryTabs));
+        }
+    }
+
+    public bool IsTabbed => _currentTabs != null;
+    public bool ShowStationsTabs => ReferenceEquals(_currentTabs, StationsTabs);
+    public bool ShowHistoryTabs => ReferenceEquals(_currentTabs, HistoryTabs);
 
     public LibraryPageViewModel LibraryPage { get; }
     public DiscoverPageViewModel DiscoverPage { get; }
@@ -203,7 +319,7 @@ public sealed class MainViewModel : ObservableObject
                 _selectedList = null;
                 OnPropertyChanged(nameof(SelectedList));
             }
-            ShowSection(value.Kind, null);
+            ShowNav(value);
         }
     }
 
@@ -218,13 +334,64 @@ public sealed class MainViewModel : ObservableObject
                 _selectedNav = null;
                 OnPropertyChanged(nameof(SelectedNav));
             }
+            CurrentTabs = null;
             ShowSection(SectionKind.List, value);
         }
     }
 
     public object? CurrentPage { get => _currentPage; private set => Set(ref _currentPage, value); }
 
-    public void Navigate(SectionKind kind) => SelectedNav = NavItems.First(n => n.Kind == kind);
+    /// <summary>Opens a page: its sidebar item, and its tab when it's one of several.</summary>
+    public void Navigate(SectionKind kind)
+    {
+        var nav = NavItems.First(n => n.Shows(kind));
+        _pendingTab = nav.Group?.Find(kind);
+        if (ReferenceEquals(SelectedNav, nav)) ShowNav(nav);
+        else SelectedNav = nav;
+        _pendingTab = null;
+    }
+
+    /// <summary>Shows a sidebar item's page; for one with tabs, its first tab (or the one asked for).</summary>
+    private void ShowNav(NavItem nav)
+    {
+        if (nav.Group is not { } group)
+        {
+            CurrentTabs = null;
+            ShowSection(nav.Kind, null);
+            return;
+        }
+        var tab = _pendingTab ?? group.Tabs[0];
+        _switchingTab = true;
+        group.SelectedTab = tab;
+        _switchingTab = false;
+        CurrentTabs = group;
+        ShowSection(tab.Kind, null);
+    }
+
+    /// <summary>A tab was clicked.</summary>
+    private void OnTabPicked(TabGroup group)
+    {
+        if (_switchingTab || !ReferenceEquals(group, CurrentTabs) || group.SelectedTab is not { } tab) return;
+        ShowSection(tab.Kind, null);
+    }
+
+    /// <summary>Moves a tab one place left (-1) or right (+1), and keeps the new order.</summary>
+    public void MoveTab(PageTab tab, int by)
+    {
+        var group = new[] { StationsTabs, HistoryTabs }.FirstOrDefault(g => g.Tabs.Contains(tab));
+        if (group == null) return;
+        int from = group.Tabs.IndexOf(tab), to = from + by;
+        if (to < 0 || to >= group.Tabs.Count) return;
+        group.Tabs.Move(from, to);
+        SaveTabOrder(group);
+    }
+
+    /// <summary>Keeps the tabs' order (after they were dragged or moved).</summary>
+    public void SaveTabOrder(TabGroup group)
+    {
+        _app.Settings.Current.TabOrder[group.Key] = group.Order;
+        _app.Settings.Save();
+    }
 
     // ------------------------------------------------------------------ play button
 
@@ -423,21 +590,22 @@ public sealed class MainViewModel : ObservableObject
             if (s.LastPlayed != null) recent++;
             if (s.PlayCount > 0) most++;
         }
-        foreach (var item in NavItems)
+        int? CountOf(SectionKind kind) => kind switch
         {
-            item.Count = item.Kind switch
-            {
-                SectionKind.AllStations => Library.Stations.Count,
-                SectionKind.Favorites => fav,
-                SectionKind.Recent => recent,
-                SectionKind.MostPlayed => most,
-                SectionKind.History => Library.History.Count,
-                SectionKind.Liked => _app.Liked.Songs.Count,
-                SectionKind.Weather => _app.Weather.Visible.Count,
-                SectionKind.Local => _app.Local.Items.Count,
-                SectionKind.Music => _app.Music.Tracks.Count,
-                _ => null,
-            };
-        }
+            SectionKind.AllStations => Library.Stations.Count,
+            SectionKind.Favorites => fav,
+            SectionKind.Recent => recent,
+            SectionKind.MostPlayed => most,
+            SectionKind.History => Library.History.Count,
+            SectionKind.Liked => _app.Liked.Songs.Count,
+            SectionKind.Weather => _app.Weather.Visible.Count,
+            SectionKind.Local => _app.Local.Items.Count,
+            SectionKind.Music => _app.Music.Tracks.Count,
+            _ => null,
+        };
+        // A sidebar item with tabs has no count of its own: each tab shows its own
+        foreach (var item in NavItems) item.Count = item.Group == null ? CountOf(item.Kind) : null;
+        foreach (var group in new[] { StationsTabs, HistoryTabs })
+            foreach (var tab in group.Tabs) tab.Count = CountOf(tab.Kind);
     }
 }

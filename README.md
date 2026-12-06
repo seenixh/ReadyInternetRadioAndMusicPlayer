@@ -44,7 +44,8 @@ Without them the app still builds, but they're left out.
 - **Add 100 popular stations** fills an empty library in one click.
 
 **Organize (library).**
-- Views: all stations, favorites, recently played and most played.
+- **Stations** in the sidebar has two tabs: **All stations** (your library) and **Local stations**. **History** has three: **Song history**, **Recently played** and **Most played**. **Favorites** has a page of its own.
+- Drag a tab left or right to put the tabs in the order you like; the first tab is the one the sidebar item opens, so put the one you use most first. You can also right-click a tab and choose **Move left** or **Move right**, or press **Ctrl+Shift+Left/Right** on the selected tab. The order is kept.
 - Your own lists: drag stations onto a list in the sidebar.
 - Search, filter, edit, and add a stream by URL.
 - **Check status** finds dead stations; remove them in one click.
@@ -73,7 +74,7 @@ Without them the app still builds, but they're left out.
 **Liked songs.** Keep the songs you like. Open **Liked songs** in the sidebar.
 - Click the heart in the player bar or on the modern radio, press **LIKE** on the vintage radio, or press **Ctrl+L** (or **H** on the radio, or right-click it and choose **Like this song**). The heart fills in while a liked song plays; click it again to take the song back out.
 - Each song is kept with its artist, title, album, year, cover, station and when you liked it. The cover is saved with the song, so it stays after the album art cache drops it. Unlike the song history, nothing drops off.
-- In **Song history**, right-click a song and choose **Add to liked songs**.
+- In **History > Song history**, right-click a song and choose **Add to liked songs**.
 - Search by song, artist, album or station. Double-click a song to find it on YouTube. The buttons and the right-click menu also play the station, find the song on Spotify or the web, copy it, or remove it (**Del**). **Export** saves the list as a text or CSV file.
 
 **Rate your songs.** Give any song one to five stars, or from a quarter star up in quarter-star steps if you turn on partial stars.
@@ -89,7 +90,7 @@ Without them the app still builds, but they're left out.
 - A notification says when a recording starts and when it's saved. The list shows when each one records next. Switch a schedule off with its check box, or press **Stop** to end a recording early.
 - The app needs to be running, but it can sit in the notification area. If the PC was asleep or the app was closed at the start time, it records what's left of the show once it's back. A one-off recording that was missed altogether is switched off.
 
-**Local stations.** The radio stations that broadcast near you, in a group of their own. Open **Local stations** in the sidebar.
+**Local stations.** The radio stations that broadcast near you, in a group of their own. Open **Stations** in the sidebar and choose the **Local stations** tab.
 - The list fills itself. Set your area once with **Change area**: type your **ZIP code** (or postal code, in about 70 countries), click **Use my location**, or pick your country and state, and a town if you like. Then choose how far to look, from 20 to 150 miles (30 to 240 km). The area is shared with **Local weather**.
 - The app finds the stations within that distance of you, plus the ones listed in your state or town. Many stations have no map position in the directory, only a state, so the ones listed in a neighbouring state count too when most of that state's stations are within your distance. Near New York City, for example, that takes in New Jersey and Connecticut but not Pennsylvania.
 - It looks again every 3 days and whenever you change your area, or click **Search again**. The most listened-to stations come first, each with where it is and, when the directory knows its position, how far away.

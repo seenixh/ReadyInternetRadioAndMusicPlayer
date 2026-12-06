@@ -271,22 +271,36 @@ public sealed class LibraryPageViewModel : ObservableObject
         }).ToList();
 
         _suppressFilter = true;
-        CountryOptions.Clear();
-        CountryOptions.Add(AnyCountry);
-        foreach (var c in relevant.Select(s => s.Country).Where(c => !string.IsNullOrWhiteSpace(c))
-                                  .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c, StringComparer.CurrentCultureIgnoreCase))
-            CountryOptions.Add(c!);
-
-        GenreOptions.Clear();
-        GenreOptions.Add(AnyGenre);
-        foreach (var g in relevant.SelectMany(s => Station.SplitTags(s.Tags))
-                                  .GroupBy(t => t.ToLowerInvariant())
-                                  .OrderByDescending(g => g.Count()).Take(80)
-                                  .Select(g => g.Key).OrderBy(g => g))
-            GenreOptions.Add(g);
+        // Back to "All countries" and "All genres" first: they stay in the lists, so the filter boxes keep showing them
         SelectedCountry = AnyCountry;
         SelectedGenre = AnyGenre;
+        var countries = relevant.Select(s => s.Country ?? "").Where(c => !string.IsNullOrWhiteSpace(c))
+                                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c, StringComparer.CurrentCultureIgnoreCase);
+        Fill(CountryOptions, new[] { AnyCountry }.Concat(countries).ToList());
+        var genres = relevant.SelectMany(s => Station.SplitTags(s.Tags))
+                             .GroupBy(t => t.ToLowerInvariant())
+                             .OrderByDescending(g => g.Count()).Take(80)
+                             .Select(g => g.Key).OrderBy(g => g);
+        Fill(GenreOptions, new[] { AnyGenre }.Concat(genres).ToList());
         _suppressFilter = false;
+    }
+
+    /// <summary>
+    /// Changes a filter box's list in place to the given items. Clearing it instead would take away the item the box
+    /// shows, and the box would go blank.
+    /// </summary>
+    private static void Fill(ObservableCollection<string> list, IReadOnlyList<string> items)
+    {
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (i < list.Count && list[i] == items[i]) continue;
+            int at = -1;
+            for (int j = i + 1; j < list.Count; j++)
+                if (list[j] == items[i]) { at = j; break; }
+            if (at >= 0) list.Move(at, i);
+            else list.Insert(i, items[i]);
+        }
+        while (list.Count > items.Count) list.RemoveAt(list.Count - 1);
     }
 
     private bool Filter(object o)
