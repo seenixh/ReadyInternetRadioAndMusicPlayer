@@ -118,7 +118,7 @@
                     <DockPanel Margin="0,14,0,0">
                         <Button DockPanel.Dock="Right" Style="{StaticResource SoftButton}" Tag="&#xE768;" Content="Test alarm now" Command="{Binding TestAlarmCommand}" />
                         <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,16,0"
-                                   Text="Ready Internet Radio and Music Player must be running (it can sit in the notification area) and your PC must be awake for the alarm to sound." />
+                                   Text="Ready Radio must be running (it can sit in the notification area) and your PC must be awake for the alarm to sound." />
                     </DockPanel>
                 </StackPanel>
             </Border>

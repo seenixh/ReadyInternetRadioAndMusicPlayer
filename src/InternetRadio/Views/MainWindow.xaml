@@ -5,7 +5,7 @@
         xmlns:views="clr-namespace:InternetRadio.Views"
         xmlns:controls="clr-namespace:InternetRadio.Controls"
         xmlns:infra="clr-namespace:InternetRadio.Infrastructure"
-        Title="Ready Internet Radio and Music Player" Width="1320" Height="900" MinWidth="980" MinHeight="620"
+        Title="Ready Radio" Width="1320" Height="900" MinWidth="980" MinHeight="620"
         Icon="pack://application:,,,/Assets/radio.ico" WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
@@ -100,9 +100,9 @@
         <!-- ============================== Sidebar ============================== -->
         <DockPanel Margin="10,4,4,8">
             <DockPanel DockPanel.Dock="Top" Margin="8,4,0,14">
-                <Image DockPanel.Dock="Left" Source="pack://application:,,,/Assets/radio.png" Width="30" Height="30" VerticalAlignment="Center"
+                <Image DockPanel.Dock="Left" Source="pack://application:,,,/Assets/radio-small.png" Width="30" Height="30" VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality" />
-                <TextBlock Text="Ready Internet Radio and Music Player" TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,0"
+                <TextBlock Text="Ready Radio" TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,0"
                            VerticalAlignment="Center" />
             </DockPanel>
 

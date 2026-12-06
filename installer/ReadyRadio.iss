@@ -1,7 +1,8 @@
-; Inno Setup script for Ready Internet Radio and Music Player.
-; Built by tools\publish.ps1, which passes the version:  ISCC.exe /DAppVersion=1.2.3 installer\ReadyInternetRadioAndMusicPlayer.iss
+; Inno Setup script for Ready Radio (called Ready Internet Radio and Music Player before 1.1.0).
+; Built by tools\publish.ps1, which passes the version:  ISCC.exe /DAppVersion=1.2.3 installer\ReadyRadio.iss
 ;
-; Installs per user (no administrator prompt) into %LOCALAPPDATA%\Programs\Ready Internet Radio and Music Player.
+; Installs per user (no administrator prompt) into %LOCALAPPDATA%\Programs\Ready Radio. An update keeps the folder the
+; app is already in, even one named for its old name.
 ; The app includes .NET, so nothing else needs installing. Stations, settings and covers live in
 ; %APPDATA%\InternetRadio and %LOCALAPPDATA%\InternetRadio, and recordings in Music\Internet Radio Recordings;
 ; installing, updating and uninstalling never touch them.
@@ -9,8 +10,9 @@
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
-#define AppName "Ready Internet Radio and Music Player"
-#define AppExe "ReadyInternetRadioAndMusicPlayer.exe"
+#define AppName "Ready Radio"
+#define AppExe "ReadyRadio.exe"
+#define OldName "Ready Internet Radio and Music Player"
 #define RepoUrl "https://github.com/seenixh/ReadyInternetRadioAndMusicPlayer"
 
 [Setup]
@@ -28,7 +30,7 @@ DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=ReadyInternetRadioAndMusicPlayer-Setup-{#AppVersion}
+OutputBaseFilename=ReadyRadio-Setup-{#AppVersion}
 SetupIconFile=..\src\InternetRadio\Assets\radio.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
@@ -54,9 +56,13 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; The audio engine's plugins and the visualizer's files are replaced whole, so none from an older version linger
 Type: filesandordirs; Name: "{app}\libvlc"
 Type: filesandordirs; Name: "{app}\visualizer"
+; The program and shortcuts from before the app was renamed
+Type: files; Name: "{app}\ReadyInternetRadioAndMusicPlayer.*"
+Type: files; Name: "{autoprograms}\{#OldName}.lnk"
+Type: files; Name: "{autodesktop}\{#OldName}.lnk"
 
 [Files]
-Source: "..\dist\ReadyInternetRadioAndMusicPlayer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\ReadyRadio\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -65,9 +71,30 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Registry]
 ; The app adds its own "Start with Windows" entry when you turn that on in Settings. Remove it on uninstall.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "InternetRadio"; Flags: uninsdeletevalue dontcreatekey
+; If it's on but points at a program that's gone (the old name's), point it at this one
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "InternetRadio"; ValueData: """{app}\{#AppExe}"" --autostart"; Flags: dontcreatekey; Check: StartupIsStale
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM {#AppExe}"; Flags: runhidden; RunOnceId: "StopReadyInternetRadio"
+
+[Code]
+// "Start with Windows" is on, but the program it starts is gone
+function StartupIsStale: Boolean;
+var
+  Command, Path: String;
+  Quote: Integer;
+begin
+  Result := False;
+  if not RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'InternetRadio', Command) then Exit;
+  Path := Command;
+  if Copy(Path, 1, 1) = '"' then
+  begin
+    Delete(Path, 1, 1);
+    Quote := Pos('"', Path);
+    if Quote > 0 then Path := Copy(Path, 1, Quote - 1);
+  end;
+  Result := not FileExists(Path);
+end;

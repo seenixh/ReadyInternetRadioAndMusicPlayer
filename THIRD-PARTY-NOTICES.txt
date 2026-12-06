@@ -1,4 +1,4 @@
-Ready Internet Radio and Music Player includes the following third-party components.
+Ready Radio includes the following third-party components.
 
 ------------------------------------------------------------------------------
 projectM 4.1.8 (projectM-4.dll, projectM-4-playlist.dll)

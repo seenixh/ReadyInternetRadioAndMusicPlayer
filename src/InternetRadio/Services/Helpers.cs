@@ -31,6 +31,27 @@ public static class StartupRegistration
         }
     }
 
+    /// <summary>
+    /// When "Start with Windows" is on but points at a program file that's gone (the app was renamed, moved or
+    /// reinstalled elsewhere), points it at this one. One that still exists is left alone.
+    /// </summary>
+    public static void Repair()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+            if (key?.GetValue(ValueName) is not string command) return;
+            string path = command.StartsWith('"') ? command[1..Math.Max(1, command.IndexOf('"', 1))] : command.Split(' ')[0];
+            if (File.Exists(path)) return;
+            key.SetValue(ValueName, $"\"{Environment.ProcessPath}\" --autostart");
+            Log.Info($"Start with Windows pointed at a missing program ({path}); now points at this one");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Repairing startup registration failed", ex);
+        }
+    }
+
     public static bool IsEnabled()
     {
         try

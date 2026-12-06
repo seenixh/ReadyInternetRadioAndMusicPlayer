@@ -14,7 +14,7 @@ namespace InternetRadio;
 public partial class App : Application
 {
     /// <summary>The app's name, as shown in titles, messages and the notification area.</summary>
-    public const string AppName = "Ready Internet Radio and Music Player";
+    public const string AppName = "Ready Radio";
 
     private Mutex? _singleInstance;
     private EventWaitHandle? _activateSignal;
@@ -169,13 +169,14 @@ public partial class App : Application
         };
 
         MainViewModel = new MainViewModel(this);
+        StartupRegistration.Repair();
 
         bool autostart = e.Args.Contains("--autostart", StringComparer.OrdinalIgnoreCase);
         bool startHidden = (autostart && Settings.Current.StartMinimized) || e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
         if (!startHidden) ShowMainWindow();
         if (Settings.Current.WidgetVisible || e.Args.Contains("--widget", StringComparer.OrdinalIgnoreCase)) ShowWidget();
         if (startHidden && !IsWidgetVisible)
-            Tray.Notify(AppName, "Running in the notification area. Click the radio icon to open it.");
+            Tray.Notify(AppName, $"Running in the notification area. Click the {AppName} icon to open it.");
 
         if (Settings.Current.ResumeOnStartup && Library.Get(Settings.Current.LastStationId) is { } last)
             Player.Play(last);
@@ -255,7 +256,7 @@ public partial class App : Application
             {
                 Settings.Current.TrayHintShown = true;
                 Settings.Save();
-                Tray?.Notify("Still playing", $"{AppName} keeps running in the notification area. Right-click the radio icon to exit.");
+                Tray?.Notify("Still playing", $"{AppName} keeps running in the notification area. Right-click its icon there to exit.");
             }
             return;
         }

@@ -1,15 +1,15 @@
 # Builds a release: publishes the app with .NET included, then builds the Inno Setup installer and its SHA-256
 # checksum.
 # Output (in .\dist):
-#   ReadyInternetRadioAndMusicPlayer\                              the app's files, which the installer installs
-#   ReadyInternetRadioAndMusicPlayer-Setup-<version>.exe           installer
-#   ReadyInternetRadioAndMusicPlayer-Setup-<version>.exe.sha256    checksum
+#   ReadyRadio\                              the app's files, which the installer installs
+#   ReadyRadio-Setup-<version>.exe           installer
+#   ReadyRadio-Setup-<version>.exe.sha256    checksum
 # Usage:  powershell -ExecutionPolicy Bypass -File tools\publish.ps1
 # Needs the .NET 10 SDK and Inno Setup 6. Close the app first: .\dist is emptied before publishing.
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $dist = Join-Path $root "dist"
-$app = Join-Path $dist "ReadyInternetRadioAndMusicPlayer"
+$app = Join-Path $dist "ReadyRadio"
 $project = Join-Path $root "src\InternetRadio\InternetRadio.csproj"
 
 [xml]$csproj = Get-Content $project
@@ -36,10 +36,10 @@ $iscc = @(
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found. Install it from https://jrsoftware.org/isdl.php" }
 
-& $iscc "/DAppVersion=$version" (Join-Path $root "installer\ReadyInternetRadioAndMusicPlayer.iss") | Out-Host
+& $iscc "/DAppVersion=$version" (Join-Path $root "installer\ReadyRadio.iss") | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Building the installer failed." }
 
-$setup = Join-Path $dist "ReadyInternetRadioAndMusicPlayer-Setup-$version.exe"
+$setup = Join-Path $dist "ReadyRadio-Setup-$version.exe"
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 Set-Content -Path "$setup.sha256" -Value "$hash  $(Split-Path $setup -Leaf)" -Encoding ascii -NoNewline
 

@@ -9,10 +9,10 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <RootNamespace>InternetRadio</RootNamespace>
-    <AssemblyName>ReadyInternetRadioAndMusicPlayer</AssemblyName>
+    <AssemblyName>ReadyRadio</AssemblyName>
     <ApplicationIcon>Assets\radio.ico</ApplicationIcon>
-    <Product>Ready Internet Radio and Music Player</Product>
-    <AssemblyTitle>Ready Internet Radio and Music Player</AssemblyTitle>
+    <Product>Ready Radio</Product>
+    <AssemblyTitle>Ready Radio</AssemblyTitle>
     <Company>seenixh</Company>
     <Authors>seenixh</Authors>
     <Version>1.1.0</Version>
@@ -42,6 +42,7 @@
   <ItemGroup>
     <Resource Include="Assets\radio.ico" />
     <Resource Include="Assets\radio.png" />
+    <Resource Include="Assets\radio-small.png" />
     <!-- World map outlines (Natural Earth, public domain), gzipped JSON -->
     <EmbeddedResource Include="Assets\Map\*.json.gz" LogicalName="InternetRadio.Assets.Map.%(Filename)%(Extension)" />
   </ItemGroup>

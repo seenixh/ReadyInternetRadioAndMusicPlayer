@@ -1,10 +1,12 @@
-# Ready Internet Radio and Music Player
+# Ready Radio
+
+Called Ready Internet Radio and Music Player before version 1.1.0. Installing 1.1.0 or later over it updates it in place, under the new name; your stations, settings and recordings carry over.
 
 A Windows desktop app for finding, collecting and playing internet radio stations, and the music on your PC. It has a desktop radio in two styles: a modern one that shows the song's album art or a projectM music visualizer, and a vintage table radio.
 
 ## Install it
 
-Download **`ReadyInternetRadioAndMusicPlayer-Setup-<version>.exe`** from [Releases](https://github.com/seenixh/ReadyInternetRadioAndMusicPlayer/releases) and run it. It installs for your Windows account only (no administrator needed), with a Start menu shortcut. Uninstall from Windows Settings › Apps; your stations, settings and recordings are kept.
+Download **`ReadyRadio-Setup-<version>.exe`** from [Releases](https://github.com/seenixh/ReadyInternetRadioAndMusicPlayer/releases) and run it. It installs for your Windows account only (no administrator needed), with a Start menu shortcut. Uninstall from Windows Settings › Apps; your stations, settings and recordings are kept.
 
 It includes .NET, so nothing else needs installing. Windows 10 (version 1809 or later) or 11, 64-bit. The installer isn't code-signed, so SmartScreen may say "Windows protected your PC" the first time: choose **More info › Run anyway**.
 
@@ -24,7 +26,7 @@ To build the installer (also needs [Inno Setup 6](https://jrsoftware.org/isdl.ph
 powershell -ExecutionPolicy Bypass -File tools\publish.ps1
 ```
 
-This publishes the app with .NET included to `dist\ReadyInternetRadioAndMusicPlayer` and builds `dist\ReadyInternetRadioAndMusicPlayer-Setup-<version>.exe`, with its SHA-256 checksum. The version comes from `<Version>` in `src\InternetRadio\InternetRadio.csproj`.
+This publishes the app with .NET included to `dist\ReadyRadio` and builds `dist\ReadyRadio-Setup-<version>.exe`, with its SHA-256 checksum. The version comes from `<Version>` in `src\InternetRadio\InternetRadio.csproj`.
 
 The visualizer uses [projectM](https://github.com/projectM-visualizer/projectm) 4.1.8. Its DLLs are already built into `src\InternetRadio\native\x64`. To rebuild them from source, run `tools\build-projectm.cmd`. It needs CMake, Ninja and the Visual Studio C++ build tools.
 
