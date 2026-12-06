@@ -1,0 +1,417 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using InternetRadio.Controls;
+using InternetRadio.Services;
+using InternetRadio.ViewModels;
+
+namespace InternetRadio.Views;
+
+/// <summary>A vintage table-radio desktop widget that plays every station in the library.</summary>
+public partial class RadioWidget : Window, IRadioWidget
+{
+    private static readonly Brush LampOn = MakeLamp(Color.FromRgb(0xFF, 0xB0, 0x60), Color.FromRgb(0xE0, 0x40, 0x10));
+    private static readonly Brush LampOff = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x16, 0x0C)));
+    private static readonly Brush RecOn = MakeLamp(Color.FromRgb(0xFF, 0x80, 0x80), Color.FromRgb(0xE0, 0x10, 0x10));
+    private static readonly Brush RecOff = Frozen(new SolidColorBrush(Color.FromRgb(0x3A, 0x0C, 0x0C)));
+    private static readonly Brush ScaleInkOn = Frozen(new SolidColorBrush(Color.FromRgb(0x5A, 0x34, 0x12)));
+    private static readonly Brush ScaleInkOff = Frozen(new SolidColorBrush(Color.FromRgb(0x9C, 0x8A, 0x6C)));
+
+    private readonly WidgetViewModel _vm;
+    private readonly DispatcherTimer _eyeTimer;
+    private readonly DispatcherTimer _saveTimer;
+    private readonly ToolTip _dialTip = new();
+    private readonly Random _rng = new();
+    private bool _allowClose;
+    private Backlight? _backlight;
+    private bool _positioned;
+    private double _eyeOpen = 1, _eyeGlow = 0.2, _flicker;
+    private double _phase;
+
+    private FrameworkElement? _dragKnob;
+    private double _lastAngle;
+    private double _knobAccum;
+
+    public RadioWidget(WidgetViewModel vm)
+    {
+        InitializeComponent();
+        _vm = vm;
+        _backlight = new Backlight(this, vm);
+        DataContext = vm;
+
+        Dial.ToolTip = _dialTip;
+        Dial.PositionClicked += (_, f) => _vm.TuneTo(f);
+        Dial.PositionHovered += (_, f) => _dialTip.Content = _vm.StationTooltip(f);
+        Dial.SetValue(Controls.TuningDial.NeedlePositionProperty, _vm.NeedlePosition);
+
+        _eyeTimer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(45) };
+        _eyeTimer.Tick += (_, _) => AnimateEye();
+        _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        _saveTimer.Tick += (_, _) =>
+        {
+            _saveTimer.Stop();
+            SavePosition();
+        };
+
+        vm.PropertyChanged += OnVmChanged;
+        vm.Recorder.PropertyChanged += OnRecorderChanged;
+
+        Meters.GainSource = () => _vm.Player.OutputGain;
+        Meters.PowerClicked += (_, _) => _vm.Power();
+        Meters.ModeClicked += (_, _) => WidgetMenu.ToggleMeterMode();
+        Meters.IsActive = vm.Player.IsActive;
+        Meters.AlbumColor = vm.Art.Accent;
+        Spectrum.GainSource = () => _vm.Player.OutputGain;
+        Spectrum.LookClicked += (_, _) => WidgetMenu.NextSpectrumLook();
+        Spectrum.PatternClicked += (_, _) => WidgetMenu.NextSpectrumPattern();
+        Spectrum.IsActive = vm.Player.IsActive;
+        Spectrum.AlbumColor = vm.Art.Accent;
+        Equalizer.State = vm.Player.Equalizer;
+        Equalizer.GainSource = () => _vm.Player.OutputGain;
+        Equalizer.PresetClicked += (_, _) => _vm.Player.NextEqualizerPreset();
+        Equalizer.IsActive = vm.Player.IsActive;
+        WidgetMap.Attach(WorldMapDeck);
+        vm.Art.PropertyChanged += OnArtChanged;
+
+        ApplyLayoutSettings();
+        UpdateOnState(animate: false);
+        UpdateRecLamp();
+
+        Loaded += (_, _) =>
+        {
+            PlaceWindow();
+            UpdateMarquee();
+            _eyeTimer.Start();
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) _eyeTimer.Start();
+            else _eyeTimer.Stop();
+        };
+        LocationChanged += (_, _) =>
+        {
+            if (!_positioned) return;
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        };
+        MouseEnter += (_, _) => FadeHoverBar(1);
+        MouseLeave += (_, _) => FadeHoverBar(0);
+        KeyDown += OnKeyDown;
+    }
+
+    // ------------------------------------------------------------------ window management
+
+    public void ApplyLayoutSettings()
+    {
+        var s = App.Instance.Settings.Current;
+        double scale = Math.Clamp(s.WidgetScale, 0.5, 2.0);
+        Scale.ScaleX = scale;
+        Scale.ScaleY = scale;
+        Topmost = s.WidgetTopmost;
+        PinButton.Content = s.WidgetTopmost ? "" : "";
+        PinButton.ToolTip = s.WidgetTopmost ? "Stop keeping on top" : "Keep on top of other windows";
+        MetersButton.ToolTip = s.VuMeters ? "Hide the VU meters (M)" : "Show VU meters (M)";
+        SpectrumButton.ToolTip = s.SpectrumAnalyzer ? "Hide the spectrum analyzer (S)" : "Show the spectrum analyzer (S)";
+        MeterPlate.ThemeKey = s.VuMeterTheme;
+        EqualizerButton.ToolTip = s.EqualizerUnit ? "Hide the equalizer (E)" : "Show the equalizer (E)";
+        SpectrumPlate.ThemeKey = s.VuMeterTheme;
+        EqualizerPlate.ThemeKey = s.VuMeterTheme;
+        MapPlate.ThemeKey = s.VuMeterTheme;
+        MapButton.ToolTip = s.WidgetMap ? "Hide the world map (W)" : "Show the world map (W)";
+        WidgetUnits.Apply(this, RadioPart, MeterHost, Meters, SpectrumHost, Spectrum, EqualizerHost, Equalizer, MapHost, WorldMapDeck,
+            above: new Thickness(0, 0, 0, 14), below: new Thickness(0, 14, 0, 0));
+        _backlight?.Refresh();
+    }
+
+    private void PlaceWindow()
+    {
+        WidgetPlacement.Place(this, 640, 370);
+        _positioned = true;
+    }
+
+    private void SavePosition() => WidgetPlacement.Save(this);
+
+    public void CloseFromApp()
+    {
+        _allowClose = true;
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_allowClose)
+        {
+            // Alt+F4 and friends: treat like the hide button.
+            e.Cancel = true;
+            Dispatcher.InvokeAsync(() => App.Instance.HideWidget());
+            return;
+        }
+        if (_positioned) SavePosition();
+        base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _eyeTimer.Stop();
+        _vm.PropertyChanged -= OnVmChanged;
+        _vm.Recorder.PropertyChanged -= OnRecorderChanged;
+        _vm.Art.PropertyChanged -= OnArtChanged;
+        base.OnClosed(e);
+    }
+
+    private void FadeHoverBar(double to) =>
+        HoverBar.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(180)));
+
+    // ------------------------------------------------------------------ view-model sync
+
+    private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(WidgetViewModel.NeedlePosition):
+                var anim = new DoubleAnimation(_vm.NeedlePosition, TimeSpan.FromMilliseconds(_vm.IsTuning ? 180 : 420))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                };
+                Dial.BeginAnimation(Controls.TuningDial.NeedlePositionProperty, anim);
+                break;
+            case nameof(WidgetViewModel.IsOn):
+                UpdateOnState(animate: true);
+                Meters.IsActive = _vm.Player.IsActive;
+                Spectrum.IsActive = _vm.Player.IsActive;
+                Equalizer.IsActive = _vm.Player.IsActive;
+                break;
+            case nameof(WidgetViewModel.DisplayLine):
+                UpdateMarquee();
+                break;
+        }
+    }
+
+    private void OnArtChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(Services.AlbumArtService.Accent)) return;
+        Meters.AlbumColor = _vm.Art.Accent;
+        Spectrum.AlbumColor = _vm.Art.Accent;
+    }
+
+    private void UpdateOnState(bool animate)
+    {
+        bool on = _vm.IsOn;
+        double target = on ? 1 : 0;
+        if (animate) DialGlow.BeginAnimation(OpacityProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(on ? 700 : 400)));
+        else DialGlow.Opacity = target;
+        OnLamp.Fill = on ? LampOn : LampOff;
+        PowerKey.Tag = _vm.Player.IsActive ? "Down" : null;
+        BandText.Foreground = on ? ScaleInkOn : ScaleInkOff;
+        PositionTextBlock.Foreground = on ? ScaleInkOn : ScaleInkOff;
+    }
+
+    private void OnRecorderChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(StreamRecorder.IsRecording)) UpdateRecLamp();
+    }
+
+    private void UpdateRecLamp()
+    {
+        bool rec = _vm.Recorder.IsRecording;
+        RecLamp.Fill = rec ? RecOn : RecOff;
+        RecLamp.BeginAnimation(OpacityProperty, rec
+            ? new DoubleAnimation(1, 0.35, TimeSpan.FromSeconds(0.8)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever }
+            : null);
+        if (!rec) RecLamp.Opacity = 1;
+    }
+
+    /// <summary>The magic eye flickers with "signal" while playing and sweeps while tuning or buffering.</summary>
+    private void AnimateEye()
+    {
+        _phase += 0.045;
+        var player = _vm.Player;
+        double target;
+        if (_vm.IsTuning) target = 0.55 + 0.4 * Math.Sin(_phase * 9);
+        else if (player.State == PlaybackState.Playing)
+        {
+            _flicker += (_rng.NextDouble() - 0.5) * 0.08;
+            _flicker = Math.Clamp(_flicker * 0.9, -0.06, 0.12);
+            target = 0.1 + _flicker;
+        }
+        else if (player.IsBusy) target = 0.55 + 0.3 * Math.Sin(_phase * 4);
+        else target = 1;
+
+        double glowTarget = _vm.IsOn ? 1 : 0.18;
+        _eyeOpen += (target - _eyeOpen) * 0.25;
+        _eyeGlow += (glowTarget - _eyeGlow) * 0.08;
+        if (Math.Abs(Eye.Openness - _eyeOpen) > 0.002) Eye.Openness = _eyeOpen;
+        if (Math.Abs(Eye.Glow - _eyeGlow) > 0.002) Eye.Glow = _eyeGlow;
+    }
+
+    private void MarqueeHost_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateMarquee();
+
+    /// <summary>Scrolls the second display line back and forth when it's too long to fit.</summary>
+    private void UpdateMarquee()
+    {
+        LineText.BeginAnimation(Canvas.LeftProperty, null);
+        Canvas.SetLeft(LineText, 0);
+        LineText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double overflow = LineText.DesiredSize.Width - MarqueeHost.ActualWidth;
+        if (overflow <= 2 || MarqueeHost.ActualWidth <= 0) return;
+
+        double scroll = overflow / 30.0;
+        var frames = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
+        frames.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        frames.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.5))));
+        frames.KeyFrames.Add(new LinearDoubleKeyFrame(-overflow, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(2.5 + scroll))));
+        frames.KeyFrames.Add(new LinearDoubleKeyFrame(-overflow, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.5 + scroll))));
+        frames.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(4.5 + scroll + overflow / 120.0))));
+        LineText.BeginAnimation(Canvas.LeftProperty, frames);
+    }
+
+    // ------------------------------------------------------------------ input
+
+    private void Cabinet_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState != MouseButtonState.Pressed) return;
+        try { DragMove(); } catch (InvalidOperationException) { }
+    }
+
+    private void Display_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            App.Instance.ShowMainWindow();
+            e.Handled = true;
+        }
+    }
+
+    private void Dial_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        _vm.Step(e.Delta > 0 ? 1 : -1);
+        e.Handled = true;
+    }
+
+    private void Knob_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        int dir = e.Delta > 0 ? 1 : -1;
+        if (ReferenceEquals(sender, VolumeKnob)) _vm.ChangeVolume(3 * dir);
+        else _vm.Step(dir);
+        e.Handled = true;
+    }
+
+    private static double AngleAt(FrameworkElement el, Point p) =>
+        Math.Atan2(p.Y - el.ActualHeight / 2, p.X - el.ActualWidth / 2) * 180 / Math.PI;
+
+    private void Knob_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _dragKnob = (FrameworkElement)sender;
+        _lastAngle = AngleAt(_dragKnob, e.GetPosition(_dragKnob));
+        _knobAccum = 0;
+        _dragKnob.LostMouseCapture -= Knob_LostMouseCapture;
+        _dragKnob.LostMouseCapture += Knob_LostMouseCapture;
+        _dragKnob.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void Knob_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (ReferenceEquals(sender, _dragKnob)) _dragKnob = null;
+    }
+
+    private void Knob_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragKnob == null || !ReferenceEquals(sender, _dragKnob) || e.LeftButton != MouseButtonState.Pressed) return;
+        double angle = AngleAt(_dragKnob, e.GetPosition(_dragKnob));
+        double delta = angle - _lastAngle;
+        if (delta > 180) delta -= 360;
+        if (delta < -180) delta += 360;
+        _lastAngle = angle;
+        _knobAccum += delta;
+
+        if (ReferenceEquals(_dragKnob, VolumeKnob))
+        {
+            int steps = (int)(_knobAccum / 2.7);
+            if (steps != 0)
+            {
+                _vm.ChangeVolume(steps);
+                _knobAccum -= steps * 2.7;
+            }
+        }
+        else
+        {
+            _vm.TurnTuningKnob(delta);
+            while (_knobAccum >= 30) { _vm.Step(1, spinKnob: false); _knobAccum -= 30; }
+            while (_knobAccum <= -30) { _vm.Step(-1, spinKnob: false); _knobAccum += 30; }
+        }
+    }
+
+    private void Knob_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _dragKnob?.ReleaseMouseCapture();
+        _dragKnob = null;
+    }
+
+    private void OnKeyDown(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Space: _vm.Power(); break;
+            case Key.Right: _vm.Step(1); break;
+            case Key.Left: _vm.Step(-1); break;
+            case Key.Up: _vm.ChangeVolume(5); break;
+            case Key.Down: _vm.ChangeVolume(-5); break;
+            case Key.B: _vm.NextBand(); break;
+            case Key.F: _vm.ToggleFavorite(); break;
+            case Key.M: WidgetMenu.ToggleMeters(); break;
+            case Key.S: WidgetMenu.ToggleSpectrum(); break;
+            case Key.E: WidgetMenu.ToggleEqualizer(); break;
+            case Key.W: WidgetMenu.ToggleMap(); break;
+            case Key.L: Backlight.Toggle(); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    private void Band_Click(object sender, RoutedEventArgs e) => _vm.NextBand();
+    private void Prev_Click(object sender, RoutedEventArgs e) => _vm.Step(-1);
+    private void Next_Click(object sender, RoutedEventArgs e) => _vm.Step(1);
+    private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
+    private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
+    private void Library_Click(object sender, RoutedEventArgs e) => App.Instance.ShowMainWindow();
+    private void Meters_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleMeters();
+    private void Spectrum_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleSpectrum();
+    private void Equalizer_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleEqualizer();
+
+    private void Map_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleMap();
+    private void Close_Click(object sender, RoutedEventArgs e) => App.Instance.HideWidget();
+
+    private void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        var s = App.Instance.Settings.Current;
+        s.WidgetTopmost = !s.WidgetTopmost;
+        App.Instance.Settings.Save();
+        ApplyLayoutSettings();
+    }
+
+    // ------------------------------------------------------------------ right-click menu
+
+    private void Menu_Opening(object sender, ContextMenuEventArgs e)
+    {
+        var host = (FrameworkElement)sender;
+        var menu = host.ContextMenu ?? new ContextMenu();
+        host.ContextMenu = menu;
+        WidgetMenu.Populate(menu, _vm, ApplyLayoutSettings, modern: false);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private static Brush Frozen(Brush b)
+    {
+        b.Freeze();
+        return b;
+    }
+
+    private static Brush MakeLamp(Color center, Color edge) =>
+        Frozen(new RadialGradientBrush(center, edge) { GradientOrigin = new Point(0.4, 0.35) });
+}

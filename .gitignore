@@ -1,0 +1,8 @@
+bin/
+obj/
+dist/
+.vs/
+*.user
+# Downloaded sources, builds and the visualizer's presets and textures (see README, Build it)
+third_party/
+*_wpftmp.csproj

@@ -1,0 +1,794 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using InternetRadio.Controls;
+using InternetRadio.Services;
+using InternetRadio.Services.Visualizer;
+using InternetRadio.ViewModels;
+
+namespace InternetRadio.Views;
+
+/// <summary>
+/// The modern radio: a brushed-metal panel with a square screen that shows the song's album art (or the projectM
+/// visualizer), the song details, a tuning bar and the transport controls. The VU meters, when shown, sit on the
+/// same panel; the panel's metal follows the meters' look, and the play button and tuner follow the cover's color.
+/// </summary>
+public partial class ModernRadio : Window, IRadioWidget
+{
+    /// <summary>
+    /// The album color, for the templates in the window's resources (the play button and the volume bar). WPF freezes a
+    /// brush that a template looks up with DynamicResource, and a frozen brush can't fade to the next color, so the
+    /// templates bind to this instead. Everything else uses the "Accent" resource; both hold the same brush.
+    /// </summary>
+    public static readonly DependencyProperty AccentBrushProperty = DependencyProperty.Register(
+        nameof(AccentBrush), typeof(Brush), typeof(ModernRadio));
+
+    public Brush AccentBrush
+    {
+        get => (Brush)GetValue(AccentBrushProperty);
+        private set => SetValue(AccentBrushProperty, value);
+    }
+
+    private readonly WidgetViewModel _vm;
+    private readonly AlbumArtService _art;
+    private readonly VisualizerService _vis;
+    private SolidColorBrush _accent = new(AlbumArtService.DefaultAccent);
+    private readonly DispatcherTimer _saveTimer;
+    private readonly ToolTip _tunerTip = new();
+    private bool _allowClose;
+    private bool _positioned;
+    private bool _syncingMode;
+    private Backlight? _backlight;
+
+    public ModernRadio(WidgetViewModel vm)
+    {
+        InitializeComponent();
+        _vm = vm;
+        _backlight = new Backlight(this, vm);
+        Back.Light = _backlight;
+        _art = vm.Art;
+        _vis = vm.Visualizer;
+        DataContext = vm;
+        Resources["Accent"] = _accent;
+        AccentBrush = _accent;
+
+        Tuner.ToolTip = _tunerTip;
+        Tuner.Position = vm.NeedlePosition;
+        Tuner.PositionClicked += (_, f) => _vm.TuneTo(f);
+        Tuner.PositionHovered += (_, f) => _tunerTip.Content = _vm.StationTooltip(f);
+        // The picture's corners stay rounded as it grows across the screen
+        Picture.SizeChanged += (_, _) => UpdatePictureClip();
+        // The grooves in the plate follow the units as they're shown, hidden or moved (cheap when nothing moved)
+        Body.LayoutUpdated += (_, _) => UpdateSeams();
+
+        _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        _saveTimer.Tick += (_, _) =>
+        {
+            _saveTimer.Stop();
+            WidgetPlacement.Save(this);
+        };
+
+        vm.PropertyChanged += OnVmChanged;
+        _art.PropertyChanged += OnArtChanged;
+        _vis.PropertyChanged += OnVisualizerChanged;
+        vm.Player.PropertyChanged += OnPlayerChanged;
+
+        Meters.GainSource = () => _vm.Player.OutputGain;
+        Meters.PowerClicked += (_, _) => _vm.Power();
+        Meters.ModeClicked += (_, _) => WidgetMenu.ToggleMeterMode();
+        Meters.IsActive = vm.Player.IsActive;
+        Meters.AlbumColor = _art.Accent;
+        Spectrum.GainSource = () => _vm.Player.OutputGain;
+        Spectrum.LookClicked += (_, _) => WidgetMenu.NextSpectrumLook();
+        Spectrum.PatternClicked += (_, _) => WidgetMenu.NextSpectrumPattern();
+        Spectrum.IsActive = vm.Player.IsActive;
+        Spectrum.AlbumColor = _art.Accent;
+        Equalizer.State = vm.Player.Equalizer;
+        Equalizer.GainSource = () => _vm.Player.OutputGain;
+        Equalizer.PresetClicked += (_, _) => _vm.Player.NextEqualizerPreset();
+        Equalizer.IsActive = vm.Player.IsActive;
+        WidgetMap.Attach(WorldMapDeck);
+
+        ApplyLayoutSettings();
+        ShowArt(_art.Art, animate: false);
+        SetAccent(_art.Accent, animate: false);
+        UpdateLogo();
+        UpdateLive();
+
+        Loaded += (_, _) =>
+        {
+            WidgetPlacement.Place(this, 676, 330);
+            _positioned = true;
+        };
+        LocationChanged += (_, _) =>
+        {
+            if (!_positioned) return;
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        };
+        KeyDown += OnKeyDown;
+
+        Back.PowerCut += (_, _) => CutPower();
+        Back.Finished += (_, _) => TurnAround(toBack: false);
+        Back.MouseLeftButtonDown += Back_MouseLeftButtonDown;
+        Back.ContextMenu = new ContextMenu();
+        Back.ContextMenu.Items.Add(WidgetMenu.Command("Turn the radio back around", "\uE7AD", TurnFrontAgain, "Esc"));
+        // Hidden while turned around, it comes back facing you
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible && (_turned || _turning)) FaceFrontNow();
+        };
+    }
+
+    // ------------------------------------------------------------------ window management
+
+    public void ApplyLayoutSettings()
+    {
+        var s = App.Instance.Settings.Current;
+        double scale = Math.Clamp(s.WidgetScale, 0.5, 2.0);
+        Scale.ScaleX = scale;
+        Scale.ScaleY = scale;
+        Topmost = s.WidgetTopmost;
+        PinButton.Content = s.WidgetTopmost ? "" : "";
+        PinButton.ToolTip = s.WidgetTopmost ? "Stop keeping on top" : "Keep on top of other windows";
+        MetersButton.ToolTip = s.VuMeters ? "Hide the VU meters (M)" : "Show VU meters (M)";
+        MetersButton.Opacity = s.VuMeters ? 1 : 0.7;
+        SpectrumButton.ToolTip = s.SpectrumAnalyzer ? "Hide the spectrum analyzer (S)" : "Show the spectrum analyzer (S)";
+        SpectrumButton.Opacity = s.SpectrumAnalyzer ? 1 : 0.7;
+        EqualizerButton.ToolTip = s.EqualizerUnit ? "Hide the equalizer (E)" : "Show the equalizer (E)";
+        EqualizerButton.Opacity = s.EqualizerUnit ? 1 : 0.7;
+        MapButton.ToolTip = s.WidgetMap ? "Hide the world map (W)" : "Show the world map (W)";
+        MapButton.Opacity = s.WidgetMap ? 1 : 0.7;
+        ApplyPlate();
+        WidgetUnits.Apply(this, RadioPart, Meters, Meters, Spectrum, Spectrum, Equalizer, Equalizer, WorldMapDeck, WorldMapDeck,
+            above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20));
+        UpdateScreenMode();
+        _backlight?.Refresh();
+    }
+
+    /// <summary>
+    /// The panel takes the meters' metal. The radio itself is an LCD screen set into it, always dark, so its text and
+    /// controls stay light on every metal.
+    /// </summary>
+    private void ApplyPlate()
+    {
+        Plate.ThemeKey = App.Instance.Settings.Current.VuMeterTheme;
+        Plate.Grooves = App.Instance.Settings.Current.WidgetGrooves;
+        Tuner.Ink = Colors.White;
+    }
+
+    /// <summary>Tells the plate where each unit sits, so it can stamp the grooves between them.</summary>
+    private void UpdateSeams()
+    {
+        var units = new List<Rect>();
+        foreach (var unit in new FrameworkElement[] { WorldMapDeck, Meters, Spectrum, Equalizer, RadioPart })
+        {
+            if (unit.Visibility != Visibility.Visible || unit.ActualHeight < 1) continue;
+            units.Add(new Rect(unit.TranslatePoint(new Point(), Plate), new Size(unit.ActualWidth, unit.ActualHeight)));
+        }
+        Plate.Units = units;
+    }
+
+    public void CloseFromApp()
+    {
+        _allowClose = true;
+        Close();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!_allowClose)
+        {
+            e.Cancel = true;
+            Dispatcher.InvokeAsync(() => App.Instance.HideWidget());
+            return;
+        }
+        if (_positioned) WidgetPlacement.Save(this);
+        base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _saveTimer.Stop();
+        _vm.PropertyChanged -= OnVmChanged;
+        _art.PropertyChanged -= OnArtChanged;
+        _vis.PropertyChanged -= OnVisualizerChanged;
+        _vm.Player.PropertyChanged -= OnPlayerChanged;
+        base.OnClosed(e);
+    }
+
+    // ------------------------------------------------------------------ screen: album art or visualizer
+
+    /// <summary>The picture's size beside the controls: square, the screen's height.</summary>
+    private const double PictureSize = 242;
+
+    /// <summary>The screen's width, which the visualizer takes when it fills the radio.</summary>
+    private const double ScreenWidth = 588;
+
+    private static readonly Geometry WidenIcon = Frozen(Geometry.Parse("M4,3 L1,6 L4,9 M1,6 H6 M12,3 L15,6 L12,9 M15,6 H10"));
+    private static readonly Geometry NarrowIcon = Frozen(Geometry.Parse("M3,3 L6,6 L3,9 M1,6 H6 M13,3 L10,6 L13,9 M15,6 H10"));
+
+    private static string ScreenSetting => App.Instance.Settings.Current.WidgetScreen;
+
+    /// <summary>The <see cref="Models.AppSettings.WidgetScreen"/> value for the visualizer on the whole radio.</summary>
+    private const string WholeRadio = "VisualizerFill";
+
+    /// <summary>
+    /// The <see cref="Models.AppSettings.WidgetScreen"/> value for the album art with the visualizer beside it, in the
+    /// controls' place.
+    /// </summary>
+    private const string BesideArt = "VisualizerPanel";
+
+    /// <summary>The picture shows the visualizer, beside the controls or on the whole radio.</summary>
+    private static bool VisualizerMode => ScreenSetting is "Visualizer" or WholeRadio;
+
+    /// <summary>What fills the screen beside the picture: the controls, or the visualizer in their place.</summary>
+    private enum Face { Controls, WholeRadio, BesideArt }
+
+    private Face _face;
+    private bool _faceShown;
+
+    /// <summary>The visualizer can run: the radio is playing and projectM is there.</summary>
+    private bool VisualizerRuns => _vm.Player.IsActive && _vis.IsAvailable;
+
+    private void UpdateScreenMode()
+    {
+        bool vis = VisualizerMode;
+        _syncingMode = true;
+        ArtMode.IsChecked = !vis;
+        VisMode.IsChecked = vis;
+        _syncingMode = false;
+        // The visualizer only runs while there's something to listen to; otherwise the screen shows the station.
+        bool show = vis && _vm.Player.IsActive;
+        Vis.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        NextPresetButton.Visibility = vis && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+        FillButton.Visibility = show && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+        PanelButton.IsEnabled = VisualizerRuns;
+        UpdateCoverButton();
+        UpdatePresetText();
+        UpdateFace(animate: IsVisible);
+    }
+
+    /// <summary>
+    /// Shows the controls, or the visualizer in their place: across the whole screen (the picture grows over them), or
+    /// beside the album art. The visualizer only takes their place while it runs: when the radio stops, the controls
+    /// come back so you can start it again.
+    /// </summary>
+    private void UpdateFace(bool animate)
+    {
+        var face = !VisualizerRuns ? Face.Controls
+            : ScreenSetting == WholeRadio && Vis.Visibility == Visibility.Visible ? Face.WholeRadio
+            : ScreenSetting == BesideArt ? Face.BesideArt
+            : Face.Controls;
+        FillIcon.Data = face == Face.WholeRadio ? NarrowIcon : WidenIcon;
+        FillButton.ToolTip = face == Face.WholeRadio ? "Bring back the radio's controls (Z or Esc)" : "Show the visualizer on the whole radio (Z)";
+        if (face == _face && _faceShown) return;
+        var was = _face;
+        _face = face;
+        _faceShown = true;
+        UpdatePictureClip();
+
+        // For the whole radio the picture grows across the screen; otherwise it draws back to its square
+        var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+        Picture.BeginAnimation(WidthProperty, new DoubleAnimation(face == Face.WholeRadio ? ScreenWidth : PictureSize,
+            TimeSpan.FromMilliseconds(animate ? 380 : 0)) { EasingFunction = ease });
+        var fillExtras = face == Face.WholeRadio ? Visibility.Visible : Visibility.Collapsed;
+        FillInfo.Visibility = fillExtras;
+        FillTransport.Visibility = fillExtras;
+
+        // The controls fade out as the visualizer takes their place, and back in once it has gone
+        bool controls = face == Face.Controls;
+        InfoPanel.IsHitTestVisible = controls;
+        InfoPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(controls ? 1 : 0, TimeSpan.FromMilliseconds(animate ? 220 : 0))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(animate && controls && was == Face.WholeRadio ? 200 : 0),
+        });
+
+        // Beside the album art, the visualizer fades in where the controls were
+        if (face == Face.BesideArt)
+        {
+            PanelPane.Visibility = Visibility.Visible;
+            PanelPane.BeginAnimation(OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(animate ? 260 : 0)));
+        }
+        else
+        {
+            PanelPane.BeginAnimation(OpacityProperty, null);
+            PanelPane.Opacity = 0;
+            PanelPane.Visibility = Visibility.Collapsed;
+            PanelOverlay.BeginAnimation(OpacityProperty, null);
+            PanelOverlay.Opacity = 0;
+        }
+    }
+
+    /// <summary>
+    /// Rounds the picture's corners, except beside the visualizer: there the two meet edge to edge with no seam, and
+    /// the screen's own rounded corners clip the outside ones.
+    /// </summary>
+    private void UpdatePictureClip()
+    {
+        double radius = _face == Face.BesideArt ? 0 : 4;
+        Picture.Clip = new RectangleGeometry(new Rect(Picture.RenderSize), radius, radius);
+    }
+
+    /// <summary>Puts the visualizer on the whole radio, or back beside the controls.</summary>
+    private static void ToggleFill() => WidgetMenu.SetScreen(ScreenSetting == WholeRadio ? "Visualizer" : WholeRadio);
+
+    /// <summary>Puts the visualizer in the controls' place beside the album art, or brings the controls back.</summary>
+    private static void ToggleBesideArt() => WidgetMenu.SetScreen(ScreenSetting == BesideArt ? "Art" : BesideArt);
+
+    private static T Frozen<T>(T freezable) where T : Freezable
+    {
+        freezable.Freeze();
+        return freezable;
+    }
+
+    private void UpdatePresetText()
+    {
+        string preset = !_vis.IsAvailable ? "Visualizer unavailable"
+            : !_vm.Player.IsActive ? "Starts when the radio plays"
+            : _vis.PresetName ?? "Starting…";
+        object? presetTip = _vis.IsAvailable && _vis.PresetName != null
+            ? $"{_vis.PresetName}\n{_vis.PresetCategory}\nListening to {_vis.AudioSource}"
+            : _vis.Error;
+        PanelPresetText.Text = preset;
+        PanelPresetText.ToolTip = presetTip;
+        if (VisualizerMode)
+        {
+            PresetText.Text = preset;
+            PresetText.ToolTip = presetTip;
+        }
+        else
+        {
+            PresetText.Text = _art.CoverNote ?? (_art.IsLooking ? "Looking for the cover…" : "");
+            PresetText.ToolTip = _art.CoverNote;
+        }
+    }
+
+    /// <summary>
+    /// The cover button shows on the album art while the song is known. The question mark in the middle, to find the
+    /// cover by name, shows on hover whenever something plays: there's no cover, or it may be the wrong one.
+    /// </summary>
+    private void UpdateCoverButton()
+    {
+        CoverButton.Visibility = !VisualizerMode && _art.CanFindAnother ? Visibility.Visible : Visibility.Collapsed;
+        CoverButton.ToolTip = _art.CoverNote is { } note ? $"{note}\nFind a different cover (C)" : "Find a different cover (C)";
+        SearchCoverButton.Visibility = !VisualizerMode && (_art.NeedsCover || (_art.HasArt && _art.CanSearchByName))
+            ? Visibility.Visible : Visibility.Collapsed;
+        SearchCoverButton.ToolTip = _art.HasArt
+            ? "Wrong cover? Type the band and song to find the right one"
+            : "No cover found. Type the band and song to find one";
+    }
+
+    private void ShowArt(ImageSource? art, bool animate)
+    {
+        var duration = TimeSpan.FromMilliseconds(animate ? 450 : 0);
+        if (art != null)
+        {
+            if (ReferenceEquals(ArtImage.Source, art) && ArtImage.Opacity > 0.99) return;
+            // The old cover sits on top and fades away to reveal the new one.
+            ArtImageOld.BeginAnimation(OpacityProperty, null);
+            ArtImageOld.Source = ArtImage.Source;
+            ArtImageOld.Opacity = ArtImage.Source != null ? ArtImage.Opacity : 0;
+            ArtImage.BeginAnimation(OpacityProperty, null);
+            ArtImage.Source = art;
+            ArtImage.Opacity = 1;
+            ArtImageOld.BeginAnimation(OpacityProperty, new DoubleAnimation(0, duration));
+        }
+        else
+        {
+            ArtImageOld.BeginAnimation(OpacityProperty, null);
+            ArtImageOld.Opacity = 0;
+            ArtImage.BeginAnimation(OpacityProperty, new DoubleAnimation(0, duration));
+        }
+    }
+
+    private void UpdateLogo()
+    {
+        bool hasStation = _vm.DisplayStation != null;
+        BigLogo.Visibility = hasStation ? Visibility.Visible : Visibility.Collapsed;
+        IdleIcon.Visibility = hasStation ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void SetAccent(Color color, bool animate)
+    {
+        if (_accent.IsFrozen)
+        {
+            // In case something froze it after all (see AccentBrush): a frozen brush can't be animated, so swap in a
+            // fresh copy. Everything finds it through the resource or the property and picks up the new one.
+            _accent = new SolidColorBrush(_accent.Color);
+            Resources["Accent"] = _accent;
+            AccentBrush = _accent;
+            Tuner.InvalidateVisual();
+        }
+        var glow = Color.FromArgb(0x66, color.R, color.G, color.B);
+        if (!animate)
+        {
+            _accent.BeginAnimation(SolidColorBrush.ColorProperty, null);
+            _accent.Color = color;
+            LogoGlow.BeginAnimation(GradientStop.ColorProperty, null);
+            LogoGlow.Color = glow;
+            Tuner.InvalidateVisual();
+            return;
+        }
+        var anim = new ColorAnimation(color, TimeSpan.FromMilliseconds(700)) { EasingFunction = new QuadraticEase() };
+        anim.Completed += (_, _) => Tuner.InvalidateVisual();
+        _accent.BeginAnimation(SolidColorBrush.ColorProperty, anim);
+        LogoGlow.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(glow, TimeSpan.FromMilliseconds(700)));
+    }
+
+    private void UpdateLive()
+    {
+        LiveBadge.Visibility = _vm.Player.State == PlaybackState.Playing && !_vm.IsTuning ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void FadeOverlay(double to) => Fade(ScreenOverlay, to);
+
+    private static void Fade(UIElement element, double to) =>
+        element.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(160)));
+
+    // ------------------------------------------------------------------ change notifications
+
+    private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(WidgetViewModel.NeedlePosition):
+                Tuner.BeginAnimation(Controls.ModernTuner.PositionProperty,
+                    new DoubleAnimation(_vm.NeedlePosition, TimeSpan.FromMilliseconds(_vm.IsTuning ? 160 : 380))
+                    {
+                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                    });
+                break;
+            case nameof(WidgetViewModel.DisplayStation):
+                UpdateLogo();
+                break;
+            case nameof(WidgetViewModel.IsTuning):
+            case nameof(WidgetViewModel.IsOn):
+                UpdateLive();
+                break;
+        }
+    }
+
+    private void OnArtChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(AlbumArtService.Art):
+                ShowArt(_art.Art, animate: IsVisible);
+                break;
+            case nameof(AlbumArtService.Accent):
+                SetAccent(_art.Accent, animate: IsVisible);
+                Meters.AlbumColor = _art.Accent;
+                Spectrum.AlbumColor = _art.Accent;
+                break;
+            case nameof(AlbumArtService.IsLooking):
+            case nameof(AlbumArtService.CoverNote):
+                UpdatePresetText();
+                UpdateCoverButton();
+                break;
+            case nameof(AlbumArtService.CanFindAnother):
+            case nameof(AlbumArtService.NeedsCover):
+            case nameof(AlbumArtService.HasArt):
+            case nameof(AlbumArtService.CanSearchByName):
+                UpdateCoverButton();
+                break;
+        }
+    }
+
+    private void OnVisualizerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(VisualizerService.PresetName) or nameof(VisualizerService.Error)
+            or nameof(VisualizerService.IsAvailable) or nameof(VisualizerService.AudioSource))
+        {
+            if (e.PropertyName == nameof(VisualizerService.PresetName)) UpdatePresetText();
+            else UpdateScreenMode();
+        }
+    }
+
+    private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PlayerService.State))
+        {
+            UpdateLive();
+            UpdateScreenMode();
+            Meters.IsActive = _vm.Player.IsActive;
+            Spectrum.IsActive = _vm.Player.IsActive;
+            Equalizer.IsActive = _vm.Player.IsActive;
+        }
+    }
+
+    // ------------------------------------------------------------------ input
+
+    private void Body_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState != MouseButtonState.Pressed || e.Handled) return;
+        if (Knock(e))
+        {
+            e.Handled = true;
+            return;
+        }
+        try { DragMove(); } catch (InvalidOperationException) { }
+    }
+
+    private void Back_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState != MouseButtonState.Pressed || e.Handled || _turning) return;
+        try { DragMove(); } catch (InvalidOperationException) { }
+    }
+
+    private void Info_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            App.Instance.ShowMainWindow();
+            e.Handled = true;
+        }
+    }
+
+    private void Screen_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2)
+        {
+            App.Instance.ShowVisualizer();
+            e.Handled = true;
+        }
+    }
+
+    private void Screen_MouseEnter(object sender, MouseEventArgs e)
+    {
+        FadeOverlay(1);
+    }
+
+    private void Screen_MouseLeave(object sender, MouseEventArgs e)
+    {
+        FadeOverlay(0);
+    }
+
+    private void ArtMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!_syncingMode && VisualizerMode) WidgetMenu.SetScreen("Art");
+    }
+
+    private void VisMode_Checked(object sender, RoutedEventArgs e)
+    {
+        if (!_syncingMode && !VisualizerMode) WidgetMenu.SetScreen("Visualizer");
+    }
+    private void FullScreen_Click(object sender, RoutedEventArgs e) => App.Instance.ShowVisualizer();
+    private void Fill_Click(object sender, RoutedEventArgs e) => ToggleFill();
+    private void Panel_Click(object sender, RoutedEventArgs e) => ToggleBesideArt();
+    private void PanelBack_Click(object sender, RoutedEventArgs e) => WidgetMenu.SetScreen("Art");
+    private void PanelPane_MouseEnter(object sender, MouseEventArgs e) => Fade(PanelOverlay, 1);
+    private void PanelPane_MouseLeave(object sender, MouseEventArgs e) => Fade(PanelOverlay, 0);
+    private void NextPreset_Click(object sender, RoutedEventArgs e) => _vis.NextPreset();
+    private void Cover_Click(object sender, RoutedEventArgs e) => _art.FindAnother();
+    private void SearchCover_Click(object sender, RoutedEventArgs e) => CoverSearchWindow.Open(this);
+
+    private void Tuner_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        _vm.Step(e.Delta > 0 ? 1 : -1);
+        e.Handled = true;
+    }
+
+    private void Volume_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        _vm.ChangeVolume(e.Delta > 0 ? 3 : -3);
+        e.Handled = true;
+    }
+
+    private void OnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_turned || _turning)
+        {
+            // Turned around, the radio's controls are out of reach
+            if (e.Key == Key.Escape) TurnFrontAgain();
+            e.Handled = true;
+            return;
+        }
+        switch (e.Key)
+        {
+            case Key.Space: _vm.Power(); break;
+            case Key.Right: _vm.Step(1); break;
+            case Key.Left: _vm.Step(-1); break;
+            case Key.Up: _vm.ChangeVolume(5); break;
+            case Key.Down: _vm.ChangeVolume(-5); break;
+            case Key.B: _vm.NextBand(); break;
+            case Key.F: _vm.ToggleFavorite(); break;
+            case Key.V: WidgetMenu.SetScreen(VisualizerMode ? "Art" : "Visualizer"); break;
+            case Key.M: WidgetMenu.ToggleMeters(); break;
+            case Key.S: WidgetMenu.ToggleSpectrum(); break;
+            case Key.E: WidgetMenu.ToggleEqualizer(); break;
+            case Key.W: WidgetMenu.ToggleMap(); break;
+            case Key.N when VisualizerMode: _vis.NextPreset(); break;
+            case Key.Z: ToggleFill(); break;
+            case Key.C: _art.FindAnother(); break;
+            case Key.L: Backlight.Toggle(); break;
+            case Key.Escape when ScreenSetting == WholeRadio: WidgetMenu.SetScreen("Visualizer"); break;
+            case Key.Escape when ScreenSetting == BesideArt: WidgetMenu.SetScreen("Art"); break;
+            case Key.F11: App.Instance.ShowVisualizer(); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    // ------------------------------------------------------------------ easter egg: new batteries
+
+    /// <summary>Clicks on the bare plate on each side of the radio that it takes to turn it around.</summary>
+    private const int KnocksToTurn = 10;
+
+    /// <summary>A longer pause than this between clicks starts the count again.</summary>
+    private static readonly TimeSpan KnockGap = TimeSpan.FromSeconds(3);
+
+    /// <summary>Half a turn: from facing you to edge-on.</summary>
+    private static readonly Duration HalfTurn = TimeSpan.FromMilliseconds(260);
+
+    private int _leftKnocks, _rightKnocks;
+    private DateTime _lastKnock;
+    private bool _turned, _turning, _resumeAfterBatteries;
+    private int _turn;
+
+    /// <summary>
+    /// Counts clicks on the empty plate to the left and right of the radio. Ten on each side, in any order and
+    /// without a long pause, turns the radio around to show its back.
+    /// </summary>
+    private bool Knock(MouseButtonEventArgs e)
+    {
+        if (_turned || _turning) return false;
+        var p = e.GetPosition(RadioPart);
+        bool left = p.X < 0, right = p.X > RadioPart.ActualWidth;
+        if (p.Y < 0 || p.Y > RadioPart.ActualHeight || !(left || right)) return false;
+        var now = DateTime.UtcNow;
+        if (now - _lastKnock > KnockGap) _leftKnocks = _rightKnocks = 0;
+        _lastKnock = now;
+        if (left) _leftKnocks++;
+        else _rightKnocks++;
+        if (_leftKnocks < KnocksToTurn || _rightKnocks < KnocksToTurn) return false;
+        _leftKnocks = _rightKnocks = 0;
+        TurnAround(toBack: true);
+        return true;
+    }
+
+    /// <summary>
+    /// Spins the radio about its upright axis: it narrows to its edge and darkens, the other side takes its place, and
+    /// it widens again. Back at the front, it plays again if new batteries cut the music.
+    /// </summary>
+    private void TurnAround(bool toBack)
+    {
+        if (_turning || _turned == toBack) return;
+        _turning = true;
+        int turn = ++_turn;
+        _backlight?.Dim(true);
+        if (toBack) PrepareBack();
+        var away = new DoubleAnimation(1, 0, HalfTurn) { EasingFunction = new SineEase { EasingMode = EasingMode.EaseIn } };
+        away.Completed += (_, _) =>
+        {
+            if (turn != _turn) return;
+            ShowSide(toBack);
+            var toward = new DoubleAnimation(0, 1, HalfTurn) { EasingFunction = new SineEase { EasingMode = EasingMode.EaseOut } };
+            toward.Completed += (_, _) =>
+            {
+                if (turn != _turn) return;
+                StopTurning();
+                _backlight?.Dim(false);
+                _turned = toBack;
+                if (!toBack) ResumeAfterBatteries();
+            };
+            Turn.BeginAnimation(ScaleTransform.ScaleXProperty, toward);
+            TurnShade.BeginAnimation(OpacityProperty, new DoubleAnimation(0.6, 0, HalfTurn));
+        };
+        Turn.BeginAnimation(ScaleTransform.ScaleXProperty, away);
+        // It lifts a little as it turns
+        Turn.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(1, 0.95, HalfTurn) { AutoReverse = true, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        TurnShade.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 0.6, HalfTurn));
+    }
+
+    private void StopTurning()
+    {
+        Turn.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        Turn.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        TurnShade.BeginAnimation(OpacityProperty, null);
+        Turn.ScaleX = Turn.ScaleY = 1;
+        TurnShade.Opacity = 0;
+        _turning = false;
+    }
+
+    private void ShowSide(bool back)
+    {
+        // The front keeps its place in the layout, so the back is exactly the same size
+        Body.Visibility = back ? Visibility.Hidden : Visibility.Visible;
+        Back.Visibility = back ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>Gives the back the units on the radio now, where they sit, in the plate's own finish.</summary>
+    private void PrepareBack()
+    {
+        var parts = new List<(BackUnit, Rect)>();
+        foreach (var (unit, kind) in new (FrameworkElement, BackUnit)[]
+                 {
+                     (WorldMapDeck, BackUnit.Map), (Meters, BackUnit.Meters), (Spectrum, BackUnit.Spectrum),
+                     (Equalizer, BackUnit.Equalizer), (RadioPart, BackUnit.Radio),
+                 })
+        {
+            if (unit.Visibility != Visibility.Visible || unit.ActualHeight < 1) continue;
+            parts.Add((kind, new Rect(unit.TranslatePoint(new Point(), Body), new Size(unit.ActualWidth, unit.ActualHeight))));
+        }
+        var s = App.Instance.Settings.Current;
+        Back.Show(parts, new Size(Body.ActualWidth, Body.ActualHeight), s.VuMeterTheme, s.WidgetGrooves);
+    }
+
+    /// <summary>The first old battery came out: the music stops until the radio is turned back around.</summary>
+    private void CutPower()
+    {
+        _backlight?.Dim(true); // no batteries, no light
+
+        _resumeAfterBatteries = _vm.Player.IsActive;
+        if (_resumeAfterBatteries) _vm.Player.Stop();
+    }
+
+    private void ResumeAfterBatteries()
+    {
+        if (!_resumeAfterBatteries) return;
+        _resumeAfterBatteries = false;
+        if (!_vm.Player.IsActive) _vm.Power();
+    }
+
+    /// <summary>Esc, or the back's menu: the radio turns back around, whatever state its batteries are in.</summary>
+    private void TurnFrontAgain()
+    {
+        if (_turned && !_turning) TurnAround(toBack: false);
+    }
+
+    /// <summary>Facing front again at once, with no turn: for when the radio is hidden while it's turned around.</summary>
+    private void FaceFrontNow()
+    {
+        _turn++;
+        StopTurning();
+        _backlight?.Dim(false);
+        ShowSide(false);
+        Back.Reset();
+        _turned = false;
+        ResumeAfterBatteries();
+    }
+
+    private void Band_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = BandButton, Placement = PlacementMode.Bottom };
+        menu.Items.Add(WidgetMenu.Heading("Tune through"));
+        foreach (var item in WidgetMenu.BandChoices(_vm)) menu.Items.Add(item);
+        menu.IsOpen = true;
+    }
+
+    private void Prev_Click(object sender, RoutedEventArgs e) => _vm.Step(-1);
+    private void Next_Click(object sender, RoutedEventArgs e) => _vm.Step(1);
+    private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
+    private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
+    private void Mute_Click(object sender, RoutedEventArgs e) => _vm.Player.IsMuted = !_vm.Player.IsMuted;
+    private void Library_Click(object sender, RoutedEventArgs e) => App.Instance.ShowMainWindow();
+    private void Meters_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleMeters();
+    private void Spectrum_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleSpectrum();
+    private void Equalizer_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleEqualizer();
+
+    private void Map_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleMap();
+    private void Close_Click(object sender, RoutedEventArgs e) => App.Instance.HideWidget();
+
+    private void Pin_Click(object sender, RoutedEventArgs e)
+    {
+        var s = App.Instance.Settings.Current;
+        s.WidgetTopmost = !s.WidgetTopmost;
+        App.Instance.Settings.Save();
+        ApplyLayoutSettings();
+    }
+
+    private void Menu_Opening(object sender, ContextMenuEventArgs e)
+    {
+        var host = (FrameworkElement)sender;
+        var menu = host.ContextMenu ?? new ContextMenu();
+        host.ContextMenu = menu;
+        WidgetMenu.Populate(menu, _vm, ApplyLayoutSettings, modern: true);
+    }
+}

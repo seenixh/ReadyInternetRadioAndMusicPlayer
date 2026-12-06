@@ -1,0 +1,39 @@
+Ready Internet Radio and Music Player includes the following third-party components.
+
+------------------------------------------------------------------------------
+projectM 4.1.8 (projectM-4.dll, projectM-4-playlist.dll)
+https://github.com/projectM-visualizer/projectm
+Copyright (C) 2003-2025 projectM Team
+Licensed under the GNU Lesser General Public License, version 2.1.
+
+projectM is used as an unmodified, dynamically linked library. You may replace
+projectM-4.dll with your own build of the library; the source code is available
+at the address above, and tools\build-projectm.cmd in this project's source
+shows how the bundled copy was built.
+
+------------------------------------------------------------------------------
+GLEW 2.2.0 (glew32.dll) - The OpenGL Extension Wrangler Library
+https://github.com/nigels-com/glew
+Copyright (C) 2008-2019, Nigel Stewart
+Copyright (C) 2002-2008, Milan Ikits, Marcelo E. Magallon
+Copyright (C) 2002, Lev Povalahev
+Licensed under the Modified BSD License; parts under the MIT License
+(Mesa 3-D graphics library) and the Khronos License.
+
+------------------------------------------------------------------------------
+"Cream of the Crop" Milkdrop preset pack (visualizer\presets.zip)
+https://github.com/projectM-visualizer/presets-cream-of-the-crop
+Curated by the projectM team from presets written by the Milkdrop community.
+The presets were released freely by their authors without a specific license
+and are generally treated as public domain.
+
+Milkdrop texture pack (visualizer\textures)
+https://github.com/projectM-visualizer/presets-milkdrop-texture-pack
+
+------------------------------------------------------------------------------
+Natural Earth (world map outlines, 1:110m and 1:50m admin 0 countries)
+Public domain. Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.
+
+------------------------------------------------------------------------------
+LibVLC / LibVLCSharp (audio playback) - LGPL-2.1, https://www.videolan.org
+NAudio (system sound capture fallback) - MIT, https://github.com/naudio/NAudio

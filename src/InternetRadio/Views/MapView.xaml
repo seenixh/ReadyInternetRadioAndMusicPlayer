@@ -1,0 +1,125 @@
+<UserControl x:Class="InternetRadio.Views.MapView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:InternetRadio.Controls">
+    <UserControl.Resources>
+        <!-- Round button floating on the map -->
+        <Style x:Key="MapButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="17">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="LegendText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="5,0,12,0" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel>
+            <TextBlock Text="World map" Style="{StaticResource PageTitle}" />
+            <TextBlock Text="{Binding Status}" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+        </StackPanel>
+
+        <!-- Which stations, and a search -->
+        <DockPanel Grid.Row="1" Margin="0,12,0,6">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                <RadioButton Style="{StaticResource ChipToggle}" Tag="&#xE8F1;" Content="Your stations" GroupName="MapSource"
+                             IsChecked="{Binding ShowsLibrary}" Margin="0,0,6,0"
+                             ToolTip="Show the stations in your library" />
+                <RadioButton Style="{StaticResource ChipToggle}" Tag="&#xE774;" Content="Every station" GroupName="MapSource"
+                             IsChecked="{Binding ShowsDirectory}" Margin="0,0,6,0"
+                             ToolTip="Show every station in the Radio Browser directory that has a location (downloaded once, then kept for a week)" />
+            </StackPanel>
+            <Button DockPanel.Dock="Right" Style="{StaticResource SoftButton}" Tag="&#xE72C;" Content="Update list" Margin="8,0,0,0"
+                    Command="{Binding RefreshCommand}"
+                    Visibility="{Binding ShowsDirectory, Converter={StaticResource BoolToVis}}"
+                    ToolTip="Download the directory's station list again" />
+            <Grid MaxWidth="420" HorizontalAlignment="Right">
+                <TextBox Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center"
+                         Padding="32,0,30,0" MinHeight="32" MinWidth="260" KeyDown="FilterBox_KeyDown" />
+                <TextBlock Text="&#xE721;" Style="{StaticResource Glyph}" Margin="11,0,0,0" IsHitTestVisible="False"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="Find on the map — name, genre, country…" Margin="33,0,0,0" VerticalAlignment="Center"
+                           IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                           Visibility="{Binding Filter, Converter={StaticResource InverseNullToVis}}" />
+                <Button Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="10" Width="28" Height="28"
+                        HorizontalAlignment="Right" Margin="0,0,2,0" Command="{Binding ClearFilterCommand}" ToolTip="Clear"
+                        Visibility="{Binding Filter, Converter={StaticResource NullToVis}}" />
+            </Grid>
+        </DockPanel>
+
+        <!-- The map -->
+        <Border x:Name="MapFrame" Grid.Row="2" Style="{StaticResource Card}" Padding="0" ClipToBounds="True">
+            <Grid>
+                <controls:WorldMap x:Name="Map" Stations="{Binding Stations}"
+                                   Ink="{DynamicResource TextFillColorPrimaryBrush}" Accent="{DynamicResource AccentFillColorDefaultBrush}" />
+
+                <!-- Zoom -->
+                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,12,12,0">
+                    <Button Style="{StaticResource MapButton}" Content="&#xE710;" Click="ZoomIn_Click" ToolTip="Zoom in (or scroll the mouse wheel)" />
+                    <Button Style="{StaticResource MapButton}" Content="&#xE738;" Click="ZoomOut_Click" ToolTip="Zoom out" />
+                    <Button Style="{StaticResource MapButton}" Content="&#xE909;" Click="Fit_Click" ToolTip="Show the whole world" />
+                </StackPanel>
+
+                <!-- Busy -->
+                <ProgressBar Height="3" VerticalAlignment="Top" IsIndeterminate="True" Margin="1,1,1,0"
+                             Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+
+                <!-- Legend and credits -->
+                <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="10,5" CornerRadius="6"
+                        Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" Opacity="0.92" IsHitTestVisible="False">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="Yours" Style="{StaticResource LegendText}" />
+                        <Ellipse Width="8" Height="8" Fill="#2BB3A4" VerticalAlignment="Center"
+                                 Visibility="{Binding ShowsDirectory, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="Directory" Style="{StaticResource LegendText}"
+                                   Visibility="{Binding ShowsDirectory, Converter={StaticResource BoolToVis}}" />
+                        <Ellipse Width="8" Height="8" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="1.5" VerticalAlignment="Center" />
+                        <TextBlock Text="Country only" Style="{StaticResource LegendText}" />
+                        <TextBlock Text="Hover over a dot to see what's on · click to play · scroll to zoom · drag to move · right-click for more"
+                                   Style="{StaticResource LegendText}" Margin="4,0,0,0"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                    </StackPanel>
+                </Border>
+                <TextBlock HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,6" FontSize="10.5" IsHitTestVisible="False"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="Map: Natural Earth · Stations: Radio Browser" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

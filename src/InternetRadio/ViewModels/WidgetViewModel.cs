@@ -1,0 +1,445 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Windows.Threading;
+using InternetRadio.Infrastructure;
+using InternetRadio.Models;
+using InternetRadio.Services;
+
+namespace InternetRadio.ViewModels;
+
+public sealed class BandOption
+{
+    public BandOption(string id, string name, string shortName)
+    {
+        Id = id;
+        Name = name;
+        ShortName = shortName;
+    }
+
+    public string Id { get; }
+    public string Name { get; }
+    public string ShortName { get; }
+    public override string ToString() => Name;
+}
+
+/// <summary>
+/// State for the vintage radio widget. "Bands" are station sets: all stations, favorites, or one of the user's lists.
+/// Turning the tuning knob moves the needle immediately; the station starts once the knob rests.
+/// </summary>
+public sealed class WidgetViewModel : ObservableObject
+{
+    private readonly App _app;
+    private readonly DispatcherTimer _tuneDelay;
+    private readonly DispatcherTimer _rebuildDelay;
+    private IReadOnlyList<Station> _stations = Array.Empty<Station>();
+    private BandOption _band;
+    private int _tunedIndex = -1;
+    private bool _isTuning;
+    private double _tuningAngle;
+
+    public WidgetViewModel(App app)
+    {
+        _app = app;
+        Player = app.Player;
+        Recorder = app.Recorder;
+        SleepTimer = app.SleepTimer;
+
+        _tuneDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
+        _tuneDelay.Tick += (_, _) =>
+        {
+            _tuneDelay.Stop();
+            CommitTuning();
+        };
+        _rebuildDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _rebuildDelay.Tick += (_, _) =>
+        {
+            _rebuildDelay.Stop();
+            RebuildBands();
+            RebuildStations();
+        };
+
+        RebuildBands();
+        _band = Bands.FirstOrDefault(b => b.Id == app.Settings.Current.WidgetBand) ?? Bands[0];
+        RebuildStations();
+
+        Player.PropertyChanged += OnPlayerChanged;
+        app.Library.StationsChanged += (_, _) => ScheduleRebuild();
+        app.Library.ListsChanged += (_, _) => ScheduleRebuild();
+        app.Library.FavoriteChanged += (_, _) => { if (_band.Id == "fav") ScheduleRebuild(); };
+        app.Music.Changed += (_, _) => ScheduleRebuild();
+        app.Weather.Changed += (_, _) =>
+        {
+            if (_band.Id != "wx") return;
+            RebuildStations();
+        };
+        app.Weather.PropertyChanged += (_, e) =>
+        {
+            if (_band.Id == "wx" && e.PropertyName == nameof(WeatherService.IsSearching)) RaiseAll();
+        };
+        if (_band.Id == "wx") _ = app.Weather.EnsureFreshAsync();
+        app.AlbumArt.PropertyChanged += (_, _) => RaiseModern();
+    }
+
+    public PlayerService Player { get; }
+    public StreamRecorder Recorder { get; }
+    public SleepTimerService SleepTimer { get; }
+    public ObservableCollection<BandOption> Bands { get; } = new();
+
+    public BandOption Band
+    {
+        get => _band;
+        set
+        {
+            if (value == null || !Set(ref _band, value)) return;
+            _app.Settings.Current.WidgetBand = value.Id;
+            _app.Settings.Save();
+            RebuildStations();
+            if (value.Id == "wx") _ = _app.Weather.EnsureFreshAsync();
+        }
+    }
+
+    public IReadOnlyList<Station> Stations => _stations;
+    public int StationCount => _stations.Count;
+
+    /// <summary>Index of the station under the needle (the playing one, or the one being tuned to).</summary>
+    public int TunedIndex => _tunedIndex;
+
+    public double NeedlePosition => _tunedIndex < 0
+        ? (_stations.Count == 0 ? 0.5 : 0.04)
+        : Controls.TuningDial.PositionFor(_tunedIndex, _stations.Count);
+
+    public bool IsTuning => _isTuning;
+    public bool IsOn => Player.IsActive || _isTuning;
+    public double VolumeAngle => -135 + 2.7 * Player.Volume;
+    public double TuningAngle => _tuningAngle;
+
+    public Station? DisplayStation => _isTuning && _tunedIndex >= 0 && _tunedIndex < _stations.Count
+        ? _stations[_tunedIndex]
+        : Player.CurrentStation;
+
+    public string DisplayName
+    {
+        get
+        {
+            if (DisplayStation is { } s) return s.Name;
+            if (_band.Id == "wx") return "WEATHER BAND";
+            return _stations.Count == 0 ? "NO STATIONS" : "INTERNET RADIO";
+        }
+    }
+
+    public string DisplayLine
+    {
+        get
+        {
+            if (_isTuning) return "Tuning…";
+            if (_band.Id == "wx" && Player.CurrentStation == null)
+            {
+                var wx = _app.Weather;
+                if (wx.IsSearching) return "Searching for local weather stations…";
+                if (_stations.Count == 0) return wx.HasSearched ? "No weather stations found for your area" : "Press ⏻ to find local weather stations";
+                if (wx.IsFallback) return $"Nothing local found · showing all of {wx.CountryName}";
+                string count = $"{_stations.Count:N0} weather station{(_stations.Count == 1 ? "" : "s")}";
+                return wx.EffectiveScope switch
+                {
+                    "all" => count + " worldwide",
+                    "country" => $"{count} in {wx.CountryName}",
+                    _ => $"{count} near {(string.IsNullOrWhiteSpace(wx.Area.Town) ? wx.Area.State ?? wx.CountryName : wx.Area.Town)}",
+                };
+            }
+            if (_stations.Count == 0 && Player.CurrentStation == null)
+                return _band.Id == MusicBand ? "Add your music in the library" : "Open the library to add stations";
+            if (Player.CurrentStation == null) return "Press ⏻ or turn the tuning knob";
+            if (Player.State == PlaybackState.Playing && Art.SongText is { } song) return song;
+            return Player.StatusText;
+        }
+    }
+
+    public string BandLabel => $"{_band.ShortName} · {_stations.Count:N0}";
+
+    public string PositionText => _tunedIndex >= 0 ? $"{_tunedIndex + 1:N0} / {_stations.Count:N0}" : $"— / {_stations.Count:N0}";
+
+    public bool IsFavorite => Player.CurrentStation is { } s && _app.Library.IsInLibrary(s) && s.IsFavorite;
+
+    /// <summary>The band is the user's own music rather than stations.</summary>
+    public bool IsMusicBand => _band.Id == MusicBand;
+
+    private const string MusicBand = "music";
+
+    // ------------------------------------------------------------------ modern radio
+
+    public AlbumArtService Art => _app.AlbumArt;
+    public Services.Visualizer.VisualizerService Visualizer => _app.Visualizer;
+
+    /// <summary>A song is playing and we know its title.</summary>
+    public bool ShowSong => !_isTuning && Player.CurrentStation != null && Player.State == PlaybackState.Playing && Art.HasSong;
+
+    /// <summary>Big line: the song, or the station when there's no song information.</summary>
+    public string ModernTitle => ShowSong
+        ? Art.Title!
+        : DisplayStation?.Track is { } song ? song.Title
+        : DisplayStation?.Name ?? (_band.Id == "wx" ? "Weather band" : _band.Id == MusicBand ? "My music"
+            : _stations.Count == 0 ? "No stations yet" : "Internet Radio");
+
+    /// <summary>Second line: the artist, or what the radio is doing.</summary>
+    public string ModernSubtitle => ShowSong ? Art.Artist ?? Player.StatusText
+        : DisplayLine.Replace("Press ⏻ or turn the tuning knob", "Press play, or pick a spot on the dial")
+                     .Replace("Press ⏻", "Press play");
+
+    /// <summary>Third line: album and year, when known.</summary>
+    public string? ModernDetail => ShowSong ? Art.AlbumLine : null;
+
+    /// <summary>Small line above the title: the station while a song shows, otherwise where the station is from.</summary>
+    public string ModernContext
+    {
+        get
+        {
+            if (ShowSong) return Player.CurrentStation!.IsLocal ? "My music" : Player.CurrentStation!.Name;
+            if (DisplayStation is { } s)
+            {
+                var parts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(s.Country)) parts.Add(s.Country!);
+                var tags = Station.SplitTags(s.Tags).Take(2).ToList();
+                if (tags.Count > 0) parts.Add(string.Join(", ", tags));
+                return parts.Count > 0 ? string.Join(" · ", parts) : _band.Name;
+            }
+            return _band.Name;
+        }
+    }
+
+    public string BandName => _band.Name;
+
+    private void RaiseModern()
+    {
+        OnPropertyChanged(nameof(DisplayLine));
+        OnPropertyChanged(nameof(ShowSong));
+        OnPropertyChanged(nameof(ModernTitle));
+        OnPropertyChanged(nameof(ModernSubtitle));
+        OnPropertyChanged(nameof(ModernDetail));
+        OnPropertyChanged(nameof(ModernContext));
+        OnPropertyChanged(nameof(BandName));
+    }
+
+    public string StationTooltip(double fraction)
+    {
+        if (_stations.Count == 0) return _band.Id == MusicBand ? "No songs yet" : "No stations in this band";
+        int i = IndexAt(fraction);
+        if (_stations[i].Track is { } t) return $"{t.Title}\n{t.Artist}".Trim();
+        return $"{_stations[i].Name}\n{_stations[i].TagsDisplay}".Trim();
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    public void Power()
+    {
+        if (Player.IsActive)
+        {
+            Player.Stop();
+            return;
+        }
+        if (Player.CurrentStation != null)
+        {
+            Player.Play(Player.CurrentStation, _stations.Count > 0 ? _stations : null);
+            return;
+        }
+        if (_stations.Count == 0)
+        {
+            if (_band.Id == "wx") _ = FindWeatherThenPlayAsync();
+            else _app.ShowMainWindow();
+            return;
+        }
+        var lastId = _app.Settings.Current.LastStationId;
+        var station = _stations.FirstOrDefault(s => s.Id == lastId) ?? _stations[0];
+        Player.Play(station, _stations);
+    }
+
+    /// <summary>Move the needle by a number of stations; playback follows when the knob stops.</summary>
+    public void Step(int delta, bool spinKnob = true)
+    {
+        if (_stations.Count == 0) return;
+        int start = _tunedIndex < 0 ? (delta > 0 ? -1 : _stations.Count) : _tunedIndex;
+        int next = ((start + delta) % _stations.Count + _stations.Count) % _stations.Count;
+        if (spinKnob) _tuningAngle += 24 * Math.Sign(delta);
+        BeginTuning(next);
+    }
+
+    public void TuneTo(double fraction)
+    {
+        if (_stations.Count == 0) return;
+        int target = IndexAt(fraction);
+        _tuningAngle += (target - Math.Max(0, _tunedIndex)) * 8;
+        BeginTuning(target);
+    }
+
+    public void TurnTuningKnob(double degrees)
+    {
+        _tuningAngle += degrees;
+        OnPropertyChanged(nameof(TuningAngle));
+    }
+
+    public void NextBand()
+    {
+        int i = Bands.IndexOf(_band);
+        Band = Bands[(i + 1) % Bands.Count];
+    }
+
+    public void ToggleFavorite()
+    {
+        var s = Player.CurrentStation;
+        if (s == null || s.IsLocal) return;
+        if (!_app.Library.IsInLibrary(s))
+        {
+            var saved = _app.Library.AddOrGet(s);
+            saved.IsFavorite = true;
+            Player.ReplaceCurrentStation(saved);
+        }
+        else
+        {
+            s.IsFavorite = !s.IsFavorite;
+        }
+        OnPropertyChanged(nameof(IsFavorite));
+    }
+
+    public void ChangeVolume(int delta) => Player.Volume += delta;
+
+    private async Task FindWeatherThenPlayAsync()
+    {
+        await _app.Weather.RefreshAsync();
+        if (_band.Id == "wx" && _stations.Count > 0 && !Player.IsActive) Player.Play(_stations[0], _stations);
+        else if (_stations.Count == 0) _app.ShowWeatherPage();
+    }
+
+    // ------------------------------------------------------------------ internals
+
+    private int IndexAt(double fraction) =>
+        _stations.Count <= 1 ? 0 : (int)Math.Round(Math.Clamp(fraction, 0, 1) * (_stations.Count - 1));
+
+    private void BeginTuning(int index)
+    {
+        _tunedIndex = index;
+        _isTuning = true;
+        if (_app.Settings.Current.TuningStatic) TuningNoise.Play(Player.IsMuted ? 0 : Player.Volume);
+        _tuneDelay.Stop();
+        _tuneDelay.Start();
+        RaiseAll();
+    }
+
+    private void CommitTuning()
+    {
+        _isTuning = false;
+        if (_tunedIndex >= 0 && _tunedIndex < _stations.Count)
+        {
+            var station = _stations[_tunedIndex];
+            if (!ReferenceEquals(station, Player.CurrentStation) || !Player.IsActive)
+                Player.Play(station, _stations);
+        }
+        RaiseAll();
+    }
+
+    private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(PlayerService.CurrentStation):
+                if (!_isTuning) SyncIndex();
+                if (Player.CurrentStation != null)
+                {
+                    Player.CurrentStation.PropertyChanged -= OnStationChanged;
+                    Player.CurrentStation.PropertyChanged += OnStationChanged;
+                }
+                RaiseAll();
+                break;
+            case nameof(PlayerService.State):
+            case nameof(PlayerService.NowPlaying):
+            case nameof(PlayerService.StatusText):
+                RaiseAll();
+                break;
+            case nameof(PlayerService.Volume):
+            case nameof(PlayerService.IsMuted):
+                OnPropertyChanged(nameof(VolumeAngle));
+                break;
+        }
+    }
+
+    private void OnStationChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (!ReferenceEquals(sender, Player.CurrentStation))
+        {
+            if (sender is Station old) old.PropertyChanged -= OnStationChanged;
+            return;
+        }
+        if (e.PropertyName == nameof(Station.IsFavorite)) OnPropertyChanged(nameof(IsFavorite));
+    }
+
+    private void SyncIndex()
+    {
+        var current = Player.CurrentStation;
+        _tunedIndex = -1;
+        if (current == null) return;
+        for (int i = 0; i < _stations.Count; i++)
+        {
+            if (ReferenceEquals(_stations[i], current) || _stations[i].Id == current.Id)
+            {
+                _tunedIndex = i;
+                return;
+            }
+        }
+    }
+
+    private void ScheduleRebuild()
+    {
+        _rebuildDelay.Stop();
+        _rebuildDelay.Start();
+    }
+
+    private void RebuildBands()
+    {
+        var keep = _band?.Id;
+        Bands.Clear();
+        Bands.Add(new BandOption("all", "All stations", "ALL"));
+        Bands.Add(new BandOption("fav", "Favorites", "FAV"));
+        Bands.Add(new BandOption("wx", "Local weather", "WX"));
+        if (_app.Music.Tracks.Count > 0) Bands.Add(new BandOption(MusicBand, "My music", "MUSIC"));
+        foreach (var list in _app.Library.Lists)
+            Bands.Add(new BandOption(list.Id, list.Name, list.Name.ToUpperInvariant()));
+        if (keep != null)
+        {
+            _band = Bands.FirstOrDefault(b => b.Id == keep) ?? Bands[0];
+            OnPropertyChanged(nameof(Band));
+        }
+    }
+
+    private void RebuildStations()
+    {
+        var lib = _app.Library;
+        IEnumerable<Station> source = _band.Id switch
+        {
+            "all" => lib.Stations.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase),
+            "fav" => lib.Stations.Where(s => s.IsFavorite).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase),
+            "wx" => _app.Weather.BandStations,
+            MusicBand => _app.Music.Tracks.Select(t => t.Station),
+            _ => lib.Lists.FirstOrDefault(l => l.Id == _band.Id) is { } list ? lib.GetListStations(list) : Enumerable.Empty<Station>(),
+        };
+        _stations = source.ToList();
+        if (!_isTuning) SyncIndex();
+        else if (_tunedIndex >= _stations.Count) _tunedIndex = _stations.Count - 1;
+        OnPropertyChanged(nameof(Stations));
+        OnPropertyChanged(nameof(StationCount));
+        RaiseAll();
+    }
+
+    private void RaiseAll()
+    {
+        OnPropertyChanged(nameof(TunedIndex));
+        OnPropertyChanged(nameof(NeedlePosition));
+        OnPropertyChanged(nameof(IsTuning));
+        OnPropertyChanged(nameof(IsOn));
+        OnPropertyChanged(nameof(TuningAngle));
+        OnPropertyChanged(nameof(DisplayStation));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(DisplayLine));
+        OnPropertyChanged(nameof(BandLabel));
+        OnPropertyChanged(nameof(PositionText));
+        OnPropertyChanged(nameof(IsFavorite));
+        RaiseModern();
+    }
+}

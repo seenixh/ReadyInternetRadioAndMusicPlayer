@@ -1,0 +1,77 @@
+<Window x:Class="InternetRadio.Views.StationEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:InternetRadio.Controls"
+        Title="Station" Width="560" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <Grid Margin="24,20,24,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Margin="0,0,0,16">
+            <controls:StationLogo x:Name="Logo" Width="52" Height="52" CornerRadius="8" DockPanel.Dock="Left"
+                                  Url="{Binding FaviconUrl}" Text="{Binding Name}" />
+            <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                <TextBlock x:Name="Heading" Text="Edit station" FontSize="20" FontWeight="SemiBold" />
+                <TextBlock Text="Paste a stream address (MP3, AAC, Ogg, HLS) or a .pls / .m3u playlist link."
+                           Style="{StaticResource Caption}" />
+            </StackPanel>
+        </DockPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="110" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock Text="Name" VerticalAlignment="Center" />
+            <TextBox x:Name="NameBox" Grid.Column="1" Margin="0,4" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" />
+
+            <TextBlock Grid.Row="1" Text="Stream URL" VerticalAlignment="Center" />
+            <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,4">
+                <Button x:Name="TestButton" DockPanel.Dock="Right" Content="Test" Margin="8,0,0,0" MinWidth="70" Click="Test_Click" />
+                <TextBox x:Name="UrlBox" Text="{Binding StreamUrl, UpdateSourceTrigger=PropertyChanged}" />
+            </DockPanel>
+
+            <TextBlock Grid.Row="2" Text="Genres" VerticalAlignment="Center" />
+            <TextBox Grid.Row="2" Grid.Column="1" Margin="0,4" Text="{Binding Tags, UpdateSourceTrigger=PropertyChanged}"
+                     ToolTip="Comma separated, e.g. jazz, smooth jazz, lounge" />
+
+            <TextBlock Grid.Row="3" Text="Country" VerticalAlignment="Center" />
+            <TextBox Grid.Row="3" Grid.Column="1" Margin="0,4" Text="{Binding Country, UpdateSourceTrigger=PropertyChanged}" />
+
+            <TextBlock Grid.Row="4" Text="Language" VerticalAlignment="Center" />
+            <TextBox Grid.Row="4" Grid.Column="1" Margin="0,4" Text="{Binding Language, UpdateSourceTrigger=PropertyChanged}" />
+
+            <TextBlock Grid.Row="5" Text="Homepage" VerticalAlignment="Center" />
+            <TextBox Grid.Row="5" Grid.Column="1" Margin="0,4" Text="{Binding Homepage, UpdateSourceTrigger=PropertyChanged}" />
+
+            <TextBlock Grid.Row="6" Text="Logo URL" VerticalAlignment="Center" />
+            <TextBox Grid.Row="6" Grid.Column="1" Margin="0,4" Text="{Binding FaviconUrl, UpdateSourceTrigger=LostFocus}" />
+
+            <TextBlock Grid.Row="7" Text="Notes" VerticalAlignment="Top" Margin="0,10,0,0" />
+            <TextBox Grid.Row="7" Grid.Column="1" Margin="0,4" Height="64" TextWrapping="Wrap" AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto" Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" />
+        </Grid>
+
+        <DockPanel Grid.Row="2" Margin="0,18,0,0" LastChildFill="False">
+            <CheckBox Content="Favorite" IsChecked="{Binding IsFavorite}" VerticalAlignment="Center" DockPanel.Dock="Left" />
+            <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" MinWidth="96" />
+            <Button DockPanel.Dock="Right" Content="Save" IsDefault="True" MinWidth="96" Margin="0,0,8,0"
+                    Style="{StaticResource AccentButton}" Click="Save_Click" />
+        </DockPanel>
+    </Grid>
+</Window>

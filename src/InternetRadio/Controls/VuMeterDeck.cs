@@ -1,0 +1,950 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using InternetRadio.Services.Visualizer;
+
+namespace InternetRadio.Controls;
+
+public enum VuPlate { Black, Silver, Violet }
+
+public enum VuFace { Dark, Amber, White, Cream }
+
+/// <summary>A look for the VU meters: the faceplate, the meter faces, and the lamp and display colors.</summary>
+public sealed record VuTheme(string Key, string Name, VuPlate Plate, VuFace Face, Color Glow, Color Lcd)
+{
+    /// <summary>The theme that takes its colors from the album cover.</summary>
+    public const string AlbumKey = "Album";
+
+    public static IReadOnlyList<VuTheme> All { get; } = new VuTheme[]
+    {
+        new("Emerald", "Emerald", VuPlate.Black, VuFace.Dark, Rgb(0x22, 0xE0, 0x6B), Rgb(0x3C, 0xFF, 0x83)),
+        new("Amber", "Vintage amber", VuPlate.Black, VuFace.Amber, Rgb(0xFF, 0xB4, 0x3C), Rgb(0xFF, 0xB0, 0x28)),
+        new("Ruby", "Ruby", VuPlate.Black, VuFace.Dark, Rgb(0xFF, 0x2D, 0x45), Rgb(0xFF, 0x3B, 0x4E)),
+        new("Synthwave", "Synthwave", VuPlate.Violet, VuFace.Dark, Rgb(0x2D, 0x8C, 0xFF), Rgb(0xFF, 0x45, 0xD2)),
+        new("SilverEmerald", "Silver emerald", VuPlate.Silver, VuFace.Dark, Rgb(0x22, 0xE0, 0x6B), Rgb(0x3C, 0xFF, 0x83)),
+        new("SilverRuby", "Silver ruby", VuPlate.Silver, VuFace.White, Rgb(0xFF, 0x4F, 0x6A), Rgb(0xFF, 0x3B, 0x4E)),
+        new("Classic", "Classic", VuPlate.Silver, VuFace.Cream, Rgb(0xFF, 0xC2, 0x3C), Rgb(0xFF, 0xB0, 0x28)),
+        new(AlbumKey, "Album colors", VuPlate.Black, VuFace.Dark, Rgb(0xFF, 0x7A, 0x45), Rgb(0xFF, 0x7A, 0x45)),
+    };
+
+    public static VuTheme Find(string? key) => All.FirstOrDefault(t => t.Key == key) ?? All[0];
+
+    private static Color Rgb(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
+}
+
+/// <summary>
+/// A pair of analog VU meters with the power and mode buttons between them. It draws only the meter windows and the
+/// buttons; the brushed metal around them is a <see cref="BrushedPlate"/> the radio puts behind it. The needles
+/// follow what the radio is playing (left and right, or bass and treble) with the slow, slightly springy swing of a
+/// real VU meter. Everything that doesn't move is drawn once; each frame only turns the needles and dims the lamps.
+/// </summary>
+public sealed class VuMeterDeck : FrameworkElement
+{
+    public const double DeckWidth = 600;
+    public const double DeckHeight = 152;
+
+    /// <summary>Corner radius of a meter window's frame; the radio's screen and the plate match it.</summary>
+    public const double WindowRadius = 8;
+
+    // Layout, in the deck's own units: two meter windows with a column for the buttons between them
+    private static readonly Rect[] MeterWindows = { new(0, 0, 270, 152), new(330, 0, 270, 152) };
+    private const double BezelWidth = 6;
+    private const double ScaleRadius = 116;
+    private const double SweepDegrees = 94;
+    private static readonly Rect PowerButton = new(283, 30, 34, 24);
+    private static readonly Rect ModeButton = new(283, 88, 34, 24);
+
+    // Ballistics: a damped spring that settles in about 300 ms with a little overshoot, like a real VU meter.
+    private const double Omega = 17;
+    private const double Damping = 0.8;
+    private const double RestPosition = -0.035;
+    private const double MaxPosition = 1.07;
+
+    // Calibration: the level (RMS, dB below full scale) that reads 0 VU.
+    private const double StereoReference = -14;
+    private const double BassReference = -15;
+    private const double TrebleReference = -28.5;
+    private const double PeakVu = 2.2;
+
+    private readonly VisualCollection _children;
+    private readonly DrawingVisual _background = new();
+    private readonly DrawingVisual[] _glow = { new(), new() };
+    private readonly DrawingVisual[] _shade = { new(), new() };
+    private readonly ContainerVisual[] _needleClip = { new(), new() };
+    private readonly DrawingVisual[] _needle = { new(), new() };
+    private readonly RotateTransform[] _needleAngle = { new(), new() };
+    private readonly DrawingVisual _domes = new();
+    private readonly DrawingVisual[] _domeLit = { new(), new() };
+    private readonly DrawingVisual _front = new();
+    private readonly DrawingVisual[] _peak = { new(), new() };
+    private readonly DrawingVisual _powerLight = new();
+
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly double[] _pos = { RestPosition, RestPosition };
+    private readonly double[] _vel = new double[2];
+    private readonly double[] _target = { RestPosition, RestPosition };
+    private readonly double[] _peakHold = new double[2];
+    private double _lamp;
+    private double _lastFrame, _lastAudio = -10, _lastDrawn = -1;
+    private long _drawSlot = -1;
+    private bool _rendering;
+    private IDisposable? _lease;
+    private double _pixelsPerDip = 1;
+
+    private string _themeKey = VuTheme.All[0].Key;
+    private bool _toneMode;
+    private bool _isActive;
+    private Color _albumColor = Color.FromRgb(0xFF, 0x7A, 0x45);
+
+    public VuMeterDeck()
+    {
+        _children = new VisualCollection(this);
+        _children.Add(_background);
+        for (int i = 0; i < 2; i++) _children.Add(_glow[i]);
+        for (int i = 0; i < 2; i++) _children.Add(_shade[i]);
+        for (int i = 0; i < 2; i++)
+        {
+            var pivot = Pivot(i);
+            _needle[i].Transform = new TransformGroup
+            {
+                Children = { _needleAngle[i], new TranslateTransform(pivot.X, pivot.Y) },
+            };
+            _needleClip[i].Clip = Frozen(new RectangleGeometry(Face(i), 4, 4));
+            _needleClip[i].Children.Add(_needle[i]);
+            _children.Add(_needleClip[i]);
+        }
+        _children.Add(_domes);
+        for (int i = 0; i < 2; i++) _children.Add(_domeLit[i]);
+        _children.Add(_front);
+        for (int i = 0; i < 2; i++) _children.Add(_peak[i]);
+        _children.Add(_powerLight);
+
+        // The parts that never move are kept as bitmaps, so a moving needle only redraws itself.
+        foreach (var still in new ContainerVisual[] { _background, _domes, _front, _glow[0], _glow[1], _shade[0], _shade[1], _domeLit[0], _domeLit[1] })
+            still.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
+
+        Loaded += (_, _) =>
+        {
+            PanelFinish.Changed -= OnFinishChanged;
+            PanelFinish.Changed += OnFinishChanged;
+            RenderAll();
+            UpdateRunning();
+        };
+        Unloaded += (_, _) =>
+        {
+            PanelFinish.Changed -= OnFinishChanged;
+            UpdateRunning();
+        };
+        IsVisibleChanged += (_, _) => UpdateRunning();
+        RenderAll();
+    }
+
+    private void OnFinishChanged(object? sender, EventArgs e) => RenderAll();
+
+    /// <summary>Someone clicked the power button.</summary>
+    public event EventHandler? PowerClicked;
+
+    /// <summary>Someone clicked the mode switch (left/right or bass/treble).</summary>
+    public event EventHandler? ModeClicked;
+
+    /// <summary>How much the volume setting has scaled the sound being measured; the meters divide it back out.</summary>
+    public Func<double>? GainSource { get; set; }
+
+    public string ThemeKey
+    {
+        get => _themeKey;
+        set
+        {
+            value = VuTheme.Find(value).Key;
+            if (value == _themeKey) return;
+            _themeKey = value;
+            RenderAll();
+        }
+    }
+
+    /// <summary>Show bass and treble instead of the left and right channels.</summary>
+    public bool ToneMode
+    {
+        get => _toneMode;
+        set
+        {
+            if (value == _toneMode) return;
+            _toneMode = value;
+            RenderAll();
+        }
+    }
+
+    /// <summary>The radio is on: the lamps light and the needles follow the sound.</summary>
+    public bool IsActive
+    {
+        get => _isActive;
+        set
+        {
+            if (value == _isActive) return;
+            _isActive = value;
+            UpdateRunning();
+        }
+    }
+
+    /// <summary>The album cover's color, used by the "Album colors" theme.</summary>
+    public Color AlbumColor
+    {
+        get => _albumColor;
+        set
+        {
+            if (value == _albumColor) return;
+            _albumColor = value;
+            if (_themeKey == VuTheme.AlbumKey) RenderAll();
+        }
+    }
+
+    private VuTheme Theme
+    {
+        get
+        {
+            var theme = VuTheme.Find(_themeKey);
+            if (theme.Key != VuTheme.AlbumKey) return theme;
+            var vivid = Vivid(_albumColor);
+            return theme with { Glow = vivid, Lcd = Mix(vivid, Colors.White, 0.25) };
+        }
+    }
+
+    // ------------------------------------------------------------------ element plumbing
+
+    protected override int VisualChildrenCount => _children.Count;
+    protected override Visual GetVisualChild(int index) => _children[index];
+    protected override Size MeasureOverride(Size availableSize) => new(DeckWidth, DeckHeight);
+    protected override Size ArrangeOverride(Size finalSize) => new(DeckWidth, DeckHeight);
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        RenderAll();
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        var p = e.GetPosition(this);
+        if (Inflated(PowerButton, 6).Contains(p))
+        {
+            PowerClicked?.Invoke(this, EventArgs.Empty);
+            e.Handled = true;
+        }
+        else if (Inflated(ModeButton, 6).Contains(p))
+        {
+            ModeClicked?.Invoke(this, EventArgs.Empty);
+            e.Handled = true;
+        }
+        base.OnMouseLeftButtonDown(e);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var p = e.GetPosition(this);
+        string? tip = Inflated(PowerButton, 6).Contains(p) ? (_isActive ? "Stop the radio" : "Play the radio")
+            : Inflated(ModeButton, 6).Contains(p) ? (_toneMode ? "Show the left and right channels" : "Show bass and treble")
+            : null;
+        Cursor = tip != null ? Cursors.Hand : null;
+        if (!Equals(ToolTip, tip)) ToolTip = tip;
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        Cursor = null;
+    }
+
+    // ------------------------------------------------------------------ running
+
+    private void UpdateRunning()
+    {
+        bool shown = IsLoaded && IsVisible;
+        bool listen = shown && _isActive;
+        if (listen && _lease == null)
+        {
+            _lease = AudioTap.Shared.Acquire();
+            AudioTap.Shared.ReadLevels(); // throw away anything stale
+        }
+        else if (!listen && _lease != null)
+        {
+            var lease = _lease;
+            _lease = null;
+            Task.Run(lease.Dispose); // stopping the capture can take a moment
+        }
+
+        if (shown && !_rendering)
+        {
+            _rendering = true;
+            _lastFrame = _clock.Elapsed.TotalSeconds;
+            CompositionTarget.Rendering += OnFrame;
+        }
+        else if (!shown) StopRendering();
+    }
+
+    private void StopRendering()
+    {
+        if (!_rendering) return;
+        _rendering = false;
+        CompositionTarget.Rendering -= OnFrame;
+    }
+
+    private void OnFrame(object? sender, EventArgs e)
+    {
+        double now = _clock.Elapsed.TotalSeconds;
+        double dt = Math.Clamp(now - _lastFrame, 0, 0.05);
+        _lastFrame = now;
+
+        if (_lease != null && AudioTap.Shared.ReadLevels() is { } levels)
+        {
+            _lastAudio = now;
+            SetTargets(levels);
+        }
+        if (!_isActive || now - _lastAudio > 0.2) _target[0] = _target[1] = RestPosition;
+
+        // Move the needles in small steps so the spring stays stable at any frame rate.
+        int steps = Math.Max(1, (int)Math.Ceiling(dt / 0.004));
+        double h = dt / steps;
+        for (int s = 0; s < steps; s++)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                double acc = Omega * Omega * (_target[i] - _pos[i]) - 2 * Damping * Omega * _vel[i];
+                _vel[i] += acc * h;
+                _pos[i] += _vel[i] * h;
+                // the end stops
+                if (_pos[i] < RestPosition - 0.01 && _vel[i] < 0)
+                {
+                    _pos[i] = RestPosition - 0.01;
+                    _vel[i] *= -0.25;
+                }
+                else if (_pos[i] > MaxPosition && _vel[i] > 0)
+                {
+                    _pos[i] = MaxPosition;
+                    _vel[i] *= -0.25;
+                }
+            }
+        }
+        _lamp += ((_isActive ? 1 : 0) - _lamp) * Math.Min(1, dt * 4.5);
+
+        // Every change makes Windows redraw the whole see-through radio window, so only draw 30 times a second
+        // (the needles are slow, so that's smooth), on the same frames as the spectrum analyzer.
+        if (DrawClock.Tick(e, ref _drawSlot))
+        {
+            Apply(now - Math.Max(_lastDrawn, now - 0.1), now);
+            _lastDrawn = now;
+        }
+
+        bool settled = !_isActive && _lamp < 0.004 &&
+                       Math.Abs(_pos[0] - RestPosition) < 0.002 && Math.Abs(_pos[1] - RestPosition) < 0.002 &&
+                       Math.Abs(_vel[0]) < 0.002 && Math.Abs(_vel[1]) < 0.002 &&
+                       _peak[0].Opacity <= 0 && _peak[1].Opacity <= 0;
+        if (settled)
+        {
+            _lamp = 0;
+            _pos[0] = _pos[1] = RestPosition;
+            _vel[0] = _vel[1] = 0;
+            Apply(0, now);
+            StopRendering();
+        }
+    }
+
+    private void SetTargets(AudioLevels levels)
+    {
+        double gain = GainSource?.Invoke() ?? 1;
+        if (gain <= 1e-6)
+        {
+            _target[0] = _target[1] = RestPosition;
+            return;
+        }
+        for (int i = 0; i < 2; i++)
+        {
+            double rms, reference;
+            if (_toneMode) (rms, reference) = i == 0 ? (levels.Bass, BassReference) : (levels.Treble, TrebleReference);
+            else (rms, reference) = (i == 0 ? levels.Left : levels.Right, StereoReference);
+            double vu = 20 * Math.Log10(Math.Max(rms / gain, 1e-7)) - reference;
+            _target[i] = Math.Clamp(PositionFor(vu), RestPosition, MaxPosition + 0.05);
+            if (vu > PeakVu) _peakHold[i] = 0.25;
+        }
+    }
+
+    private void Apply(double dt, double now)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            Update(_needleAngle[i], AngleFor(_pos[i]));
+            double level = Math.Clamp(_pos[i], 0, 1);
+            Update(_glow[i], _lamp * (0.68 + 0.32 * level));
+            Update(_shade[i], (1 - _lamp) * 0.55);
+            Update(_domeLit[i], _lamp);
+            if (_peakHold[i] > 0)
+            {
+                _peakHold[i] -= dt;
+                Update(_peak[i], 1);
+            }
+            else if (_peak[i].Opacity > 0) Update(_peak[i], Math.Max(0, _peak[i].Opacity - dt * 5));
+        }
+        Update(_powerLight, _lamp);
+    }
+
+    /// <summary>Changes only what visibly moved, so a still meter costs nothing to draw.</summary>
+    private static void Update(RotateTransform rotate, double angle)
+    {
+        if (Math.Abs(rotate.Angle - angle) > 0.04) rotate.Angle = angle;
+    }
+
+    private static void Update(ContainerVisual visual, double opacity)
+    {
+        if (Math.Abs(visual.Opacity - opacity) > 0.004 || (opacity is 0 or 1 && visual.Opacity != opacity)) visual.Opacity = opacity;
+    }
+
+    // ------------------------------------------------------------------ geometry
+
+    /// <summary>VU meters move in proportion to voltage, so the decibel marks bunch up at the low end.</summary>
+    public static double PositionFor(double vu)
+    {
+        double v = Math.Pow(10, vu / 20);
+        return (v - 0.1) / (Math.Pow(10, 3 / 20.0) - 0.1);
+    }
+
+    private static double AngleFor(double position) => (position - 0.5) * SweepDegrees;
+
+    private static Rect Face(int i)
+    {
+        var w = MeterWindows[i];
+        return new Rect(w.X + BezelWidth, w.Y + BezelWidth, w.Width - 2 * BezelWidth, w.Height - 2 * BezelWidth);
+    }
+
+    private static Point Pivot(int i)
+    {
+        var f = Face(i);
+        return new Point(f.X + f.Width / 2, f.Bottom + 6);
+    }
+
+    private static Point PeakLed(int i)
+    {
+        var f = Face(i);
+        return new Point(f.Right - 15, f.Bottom - 15);
+    }
+
+    private static Point OnArc(Point pivot, double radius, double degrees)
+    {
+        double a = degrees * Math.PI / 180;
+        return new Point(pivot.X + radius * Math.Sin(a), pivot.Y - radius * Math.Cos(a));
+    }
+
+    private static Geometry Arc(Point pivot, double radius, double fromDegrees, double toDegrees)
+    {
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(OnArc(pivot, radius, fromDegrees), false, false);
+            ctx.ArcTo(OnArc(pivot, radius, toDegrees), new Size(radius, radius), 0, false, SweepDirection.Clockwise, true, false);
+        }
+        g.Freeze();
+        return g;
+    }
+
+    private static Rect Inflated(Rect r, double by) => new(r.X - by, r.Y - by, r.Width + 2 * by, r.Height + 2 * by);
+    private static Point Center(Rect r) => new(r.X + r.Width / 2, r.Y + r.Height / 2);
+
+    // ------------------------------------------------------------------ drawing
+
+    internal sealed record PlateColors(Color Top, Color Middle, Color Bottom, Color Label, Color ButtonTop, Color ButtonBottom, bool Light);
+
+    private sealed record FaceColors(Brush Background, Color Scale, Color Red, Color Dim, Color Needle, double GlowAlpha, double NeedleShadow);
+
+    /// <summary>The panel's colors: the chosen <see cref="PanelFinish"/>, or else the VU meter look's own metal.</summary>
+    internal static PlateColors PlateFor(VuPlate plate) => PanelFinish.Current?.Plate ?? ThemePlate(plate);
+
+    internal static PlateColors ThemePlate(VuPlate plate) => plate switch
+    {
+        VuPlate.Silver => new(Hex(0xF2F2F2), Hex(0xD9D9D9), Hex(0xC0C0C0), Hex(0x4A4A50), Hex(0xFFFFFF), Hex(0xCBCBCB), true),
+        VuPlate.Violet => new(Hex(0x2D1A40), Hex(0x1D1029), Hex(0x120A1B), Hex(0xA98AC6), Hex(0x3E2A57), Hex(0x211530), false),
+        _ => new(Hex(0x2E2E31), Hex(0x1D1D20), Hex(0x131315), Hex(0x8E8E95), Hex(0x3B3B40), Hex(0x1E1E22), false),
+    };
+
+    private static FaceColors FaceFor(VuTheme t) => t.Face switch
+    {
+        VuFace.Amber => new(
+            Frozen(new RadialGradientBrush
+            {
+                Center = new Point(0.5, 1.0), GradientOrigin = new Point(0.5, 1.0), RadiusX = 0.75, RadiusY = 1.25,
+                GradientStops =
+                {
+                    new GradientStop(Hex(0xFFF6CF), 0), new GradientStop(Hex(0xFFCB62), 0.35),
+                    new GradientStop(Hex(0xEF8F2C), 0.72), new GradientStop(Hex(0xA9521B), 1),
+                },
+            }),
+            Hex(0x2A1404), Hex(0xB3170B), Hex(0x5C300E), Hex(0x1D1006), 0.4, 0.3),
+        VuFace.White => new(Vertical(Hex(0xFBFBF9), Hex(0xE1E1DD)), Hex(0x1B1B1D), Hex(0xD3202E), Hex(0x5C5C60), Hex(0x141414), 0.42, 0.25),
+        VuFace.Cream => new(Vertical(Hex(0xFBF2D8), Hex(0xE6D6AE)), Hex(0x22180B), Hex(0xBE2716), Hex(0x6D5A3A), Hex(0x17110A), 0.42, 0.25),
+        _ => new(Vertical(Mix(Hex(0x27282B), t.Glow, 0.05), Mix(Hex(0x0B0C0E), t.Glow, 0.04)),
+            Hex(0xEDEDED), Hex(0xFF4D4D), Hex(0x9C9C9C), Hex(0xF4F4F4), 0.55, 0),
+    };
+
+    private void RenderAll()
+    {
+        _pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var theme = Theme;
+        var plate = PlateFor(theme.Plate);
+        var face = FaceFor(theme);
+
+        using (var dc = _background.RenderOpen()) DrawBackground(dc, plate, face);
+        for (int i = 0; i < 2; i++)
+        {
+            using (var dc = _glow[i].RenderOpen()) DrawGlow(dc, i, theme.Glow, face.GlowAlpha);
+            using (var dc = _shade[i].RenderOpen()) dc.DrawRoundedRectangle(Brushes.Black, null, Face(i), 4, 4);
+            using (var dc = _needle[i].RenderOpen()) DrawNeedle(dc, face);
+            using (var dc = _domeLit[i].RenderOpen()) DrawDome(dc, i, theme.Glow, lit: true);
+            using (var dc = _peak[i].RenderOpen()) DrawLight(dc, PeakLed(i), Hex(0xFF3B30), 3.2);
+        }
+        using (var dc = _domes.RenderOpen())
+        {
+            for (int i = 0; i < 2; i++) DrawDome(dc, i, theme.Glow, lit: false);
+        }
+        using (var dc = _front.RenderOpen()) DrawFront(dc, theme);
+        using (var dc = _powerLight.RenderOpen()) DrawLight(dc, PowerLed, theme.Lcd, 3.2);
+        Apply(0, _clock.Elapsed.TotalSeconds);
+    }
+
+    private static Point PowerLed => new(Center(PowerButton).X, Center(PowerButton).Y);
+
+    private void DrawBackground(DrawingContext dc, PlateColors plate, FaceColors face)
+    {
+        for (int i = 0; i < 2; i++) DrawMeter(dc, i, face);
+
+        // Power and mode buttons, each with its name engraved underneath
+        DrawButton(dc, PowerButton, plate);
+        DrawButton(dc, ModeButton, plate);
+        var label = Brush(plate.Label);
+        DrawCentered(dc, Text("POWER", 7.5, label, FontWeights.Bold), new Point(Center(PowerButton).X, PowerButton.Bottom + 9));
+        DrawCentered(dc, Text("MODE", 7.5, label, FontWeights.Bold), new Point(Center(ModeButton).X, ModeButton.Bottom + 9));
+        DrawCentered(dc, Text(_toneMode ? "B / T" : "L / R", 7.5, label, FontWeights.Bold), Center(ModeButton));
+    }
+
+    private void DrawMeter(DrawingContext dc, int i, FaceColors face)
+    {
+        var w = MeterWindows[i];
+        dc.DrawRoundedRectangle(Vertical(Hex(0x2C2C2F), Hex(0x0C0C0E)), Pen(Color.FromArgb(0xB0, 0, 0, 0), 1), w, 8, 8);
+        dc.DrawRoundedRectangle(null, Pen(Color.FromArgb(0x16, 255, 255, 255), 1), Inflated(w, -1.5), 7, 7);
+
+        var f = Face(i);
+        dc.DrawRoundedRectangle(face.Background, null, f, 4, 4);
+
+        var p = Pivot(i);
+        double zero = PositionFor(0);
+        dc.DrawGeometry(null, Pen(face.Scale, 1.2), Arc(p, ScaleRadius, AngleFor(0), AngleFor(zero)));
+        dc.DrawGeometry(null, Pen(face.Red, 4.5), Arc(p, ScaleRadius + 2.4, AngleFor(zero), AngleFor(1)));
+
+        foreach (var (vu, major) in Ticks)
+        {
+            double a = AngleFor(PositionFor(vu));
+            var color = vu > 0 ? face.Red : face.Scale;
+            dc.DrawLine(Pen(color, major ? 1.4 : 1), OnArc(p, ScaleRadius, a), OnArc(p, ScaleRadius + (major ? 9 : 5), a));
+        }
+        foreach (var vu in new[] { -20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3 })
+        {
+            var color = vu > 0 ? face.Red : face.Scale;
+            var text = Text(Math.Abs(vu).ToString(CultureInfo.InvariantCulture), 10, Brush(color), FontWeights.SemiBold);
+            DrawCentered(dc, text, OnArc(p, ScaleRadius + 18, AngleFor(PositionFor(vu))));
+        }
+        DrawCentered(dc, Text("−", 12, Brush(face.Scale), FontWeights.SemiBold), OnArc(p, ScaleRadius + 18, AngleFor(-0.085)));
+        DrawCentered(dc, Text("+", 12, Brush(face.Red), FontWeights.SemiBold), OnArc(p, ScaleRadius + 18, AngleFor(1.075)));
+        DrawCentered(dc, Text("VU", 18, Brush(face.Scale), FontWeights.Bold), new Point(p.X, f.Bottom - 52));
+
+        string channel = _toneMode ? (i == 0 ? "BASS" : "TREBLE") : (i == 0 ? "LEFT" : "RIGHT");
+        DrawLeft(dc, Text(channel, 8, Brush(face.Dim), FontWeights.Bold), new Point(f.X + 12, f.Bottom - 15));
+        var peak = Text("PEAK", 7.5, Brush(face.Dim), FontWeights.Bold);
+        DrawLeft(dc, peak, new Point(PeakLed(i).X - 8 - peak.Width, f.Bottom - 15));
+    }
+
+    private static readonly (double Vu, bool Major)[] Ticks =
+    {
+        (-20, true), (-10, true), (-9, false), (-8, false), (-7, true), (-6, false), (-5, true), (-4, false),
+        (-3, true), (-2, true), (-1, true), (0, true), (0.5, false), (1, true), (1.5, false), (2, true), (2.5, false), (3, true),
+    };
+
+    private static void DrawGlow(DrawingContext dc, int i, Color glow, double alpha)
+    {
+        var f = Face(i);
+        var brush = Frozen(new RadialGradientBrush
+        {
+            GradientStops =
+            {
+                new GradientStop(WithAlpha(glow, (byte)(255 * alpha)), 0),
+                new GradientStop(WithAlpha(glow, (byte)(255 * alpha * 0.4)), 0.5),
+                new GradientStop(WithAlpha(glow, 0), 1),
+            },
+        });
+        dc.PushClip(Frozen(new RectangleGeometry(f, 4, 4)));
+        dc.DrawEllipse(brush, null, new Point(f.X + f.Width / 2, f.Bottom + 4), 125, 100);
+        dc.Pop();
+    }
+
+    private static void DrawNeedle(DrawingContext dc, FaceColors face)
+    {
+        // Drawn pointing straight up from the pivot; the needle's transform turns it and moves it into place.
+        var shape = new StreamGeometry();
+        using (var ctx = shape.Open())
+        {
+            ctx.BeginFigure(new Point(-1.3, 4), true, true);
+            ctx.LineTo(new Point(1.3, 4), true, false);
+            ctx.LineTo(new Point(0.45, -124), true, false);
+            ctx.LineTo(new Point(-0.45, -124), true, false);
+        }
+        shape.Freeze();
+        if (face.NeedleShadow > 0)
+        {
+            dc.PushTransform(new TranslateTransform(1.6, 0.8));
+            dc.DrawGeometry(Brush(Color.FromArgb((byte)(255 * face.NeedleShadow), 0, 0, 0)), null, shape);
+            dc.Pop();
+        }
+        dc.DrawGeometry(Brush(face.Needle), null, shape);
+    }
+
+    private static void DrawDome(DrawingContext dc, int i, Color glow, bool lit)
+    {
+        // The lamp housing over the needle's pivot.
+        var f = Face(i);
+        var c = new Point(f.X + f.Width / 2, f.Bottom + 5);
+        dc.PushClip(Frozen(new RectangleGeometry(f, 4, 4)));
+        if (lit)
+        {
+            dc.DrawEllipse(Frozen(new RadialGradientBrush
+            {
+                GradientStops = { new GradientStop(WithAlpha(glow, 0x90), 0), new GradientStop(WithAlpha(glow, 0), 1) },
+            }), null, c, 62, 46);
+            dc.DrawEllipse(Frozen(new RadialGradientBrush
+            {
+                GradientOrigin = new Point(0.5, 0.2), Center = new Point(0.5, 0.35), RadiusX = 0.62, RadiusY = 0.75,
+                GradientStops =
+                {
+                    new GradientStop(Mix(glow, Colors.White, 0.78), 0), new GradientStop(glow, 0.55),
+                    new GradientStop(Mix(glow, Colors.Black, 0.35), 1),
+                },
+            }), Pen(Mix(glow, Colors.Black, 0.45), 1), c, 31, 23);
+        }
+        else
+        {
+            dc.DrawEllipse(Vertical(Mix(glow, Hex(0x2A2A2A), 0.72), Mix(glow, Hex(0x101010), 0.85)),
+                Pen(Color.FromArgb(0x99, 0, 0, 0), 1), c, 31, 23);
+        }
+        dc.DrawEllipse(Frozen(new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+            GradientStops = { new GradientStop(Color.FromArgb(0x70, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0, 255, 255, 255), 1) },
+        }), null, new Point(c.X, c.Y - 14), 17, 6);
+        dc.Pop();
+    }
+
+    private void DrawFront(DrawingContext dc, VuTheme theme)
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            var f = Face(i);
+            dc.PushClip(Frozen(new RectangleGeometry(f, 4, 4)));
+            // inner shadow along the edges, and a reflection across the glass
+            dc.DrawRoundedRectangle(null, Pen(Color.FromArgb(0x90, 0, 0, 0), 3), f, 4, 4);
+            dc.DrawRectangle(Vertical(Color.FromArgb(0x66, 0, 0, 0), Color.FromArgb(0, 0, 0, 0)), null, new Rect(f.X, f.Y, f.Width, 16));
+            var glass = new StreamGeometry();
+            using (var ctx = glass.Open())
+            {
+                ctx.BeginFigure(new Point(f.X, f.Y), true, true);
+                ctx.LineTo(new Point(f.X + f.Width * 0.58, f.Y), true, false);
+                ctx.LineTo(new Point(f.X + f.Width * 0.30, f.Bottom), true, false);
+                ctx.LineTo(new Point(f.X, f.Bottom), true, false);
+            }
+            glass.Freeze();
+            dc.DrawGeometry(Frozen(new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0), EndPoint = new Point(1, 1),
+                GradientStops = { new GradientStop(Color.FromArgb(0x1C, 255, 255, 255), 0), new GradientStop(Color.FromArgb(0, 255, 255, 255), 1) },
+            }), null, glass);
+            dc.Pop();
+            DrawLens(dc, PeakLed(i), Hex(0xFF3B30));
+        }
+
+        DrawLens(dc, PowerLed, theme.Lcd);
+    }
+
+    private static void DrawLens(DrawingContext dc, Point at, Color color, double radius = 3.4)
+    {
+        dc.DrawEllipse(Brush(Mix(color, Colors.Black, 0.74)), Pen(Color.FromArgb(0x90, 0, 0, 0), 0.8), at, radius, radius);
+    }
+
+    private static void DrawLight(DrawingContext dc, Point at, Color color, double radius)
+    {
+        dc.DrawEllipse(Frozen(new RadialGradientBrush
+        {
+            GradientStops = { new GradientStop(WithAlpha(color, 0x80), 0), new GradientStop(WithAlpha(color, 0), 1) },
+        }), null, at, radius * 3.2, radius * 3.2);
+        dc.DrawEllipse(Frozen(new RadialGradientBrush
+        {
+            GradientOrigin = new Point(0.4, 0.35),
+            GradientStops = { new GradientStop(Mix(color, Colors.White, 0.6), 0), new GradientStop(color, 0.7), new GradientStop(Mix(color, Colors.Black, 0.2), 1) },
+        }), null, at, radius, radius);
+    }
+
+    internal static void DrawButton(DrawingContext dc, Rect r, PlateColors plate)
+    {
+        dc.DrawRoundedRectangle(Vertical(plate.ButtonTop, plate.ButtonBottom), Pen(Color.FromArgb(0x8C, 0, 0, 0), 1), r, 4, 4);
+        dc.DrawLine(Pen(Color.FromArgb(plate.Light ? (byte)0xE0 : (byte)0x26, 255, 255, 255), 1),
+            new Point(r.X + 3, r.Y + 1.5), new Point(r.Right - 3, r.Y + 1.5));
+    }
+
+    internal static void DrawScrew(DrawingContext dc, Point c, bool light, double angle)
+    {
+        dc.DrawEllipse(Frozen(new RadialGradientBrush
+        {
+            GradientOrigin = new Point(0.35, 0.3),
+            GradientStops = light
+                ? new GradientStopCollection { new GradientStop(Hex(0xFFFFFF), 0), new GradientStop(Hex(0xA8A8A8), 1) }
+                : new GradientStopCollection { new GradientStop(Hex(0x77777C), 0), new GradientStop(Hex(0x26262A), 1) },
+        }), Pen(Color.FromArgb(0x99, 0, 0, 0), 0.8), c, 4.2, 4.2);
+        double a = angle * Math.PI / 180;
+        var d = new Vector(Math.Cos(a) * 3, Math.Sin(a) * 3);
+        dc.DrawLine(Pen(Color.FromArgb(0xB0, 0, 0, 0), 1.1), c - d, c + d);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private FormattedText Text(string text, double size, Brush brush, FontWeight weight, string family = "Segoe UI") =>
+        new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(new FontFamily(family), FontStyles.Normal, weight, FontStretches.Normal), size, brush, null,
+            TextFormattingMode.Ideal, _pixelsPerDip);
+
+    /// <summary>Draws text with its capitals centered on a point.</summary>
+    private static void DrawCentered(DrawingContext dc, FormattedText text, Point center) =>
+        dc.DrawText(text, new Point(center.X - text.Width / 2, center.Y - text.Baseline * 0.65));
+
+    /// <summary>Draws text starting at a point, with its capitals centered vertically on it.</summary>
+    private static void DrawLeft(DrawingContext dc, FormattedText text, Point at) =>
+        dc.DrawText(text, new Point(at.X, at.Y - text.Baseline * 0.65));
+
+    internal static Color Hex(int rgb) => Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+    internal static Color WithAlpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+
+    internal static Color Mix(Color a, Color b, double t) => Color.FromArgb(
+        (byte)Math.Round(a.A + (b.A - a.A) * t), (byte)Math.Round(a.R + (b.R - a.R) * t),
+        (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
+
+    /// <summary>The same hue at full brightness, so lamps lit in a dark album's color still glow.</summary>
+    internal static Color Vivid(Color c)
+    {
+        int max = Math.Max(c.R, Math.Max(c.G, c.B));
+        if (max < 8) return Color.FromRgb(0xFF, 0x7A, 0x45);
+        double k = 255.0 / max;
+        return Color.FromRgb((byte)Math.Min(255, c.R * k), (byte)Math.Min(255, c.G * k), (byte)Math.Min(255, c.B * k));
+    }
+
+    internal static T Frozen<T>(T freezable) where T : Freezable
+    {
+        freezable.Freeze();
+        return freezable;
+    }
+
+    internal static SolidColorBrush Brush(Color c) => Frozen(new SolidColorBrush(c));
+    internal static Pen Pen(Color c, double thickness) => Frozen(new Pen(Brush(c), thickness));
+
+    internal static LinearGradientBrush Vertical(Color top, Color bottom) => Frozen(new LinearGradientBrush(top, bottom, 90));
+}
+
+/// <summary>
+/// The brushed-metal plate the VU meters sit in. The modern radio is built on one large plate, so the meters and the
+/// radio read as a single unit. It takes the chosen <see cref="PanelFinish"/> (a metal or a wood), or else the
+/// meters' theme (silver, black or violet).
+/// </summary>
+public sealed class BrushedPlate : FrameworkElement
+{
+    private string _themeKey = VuTheme.All[0].Key;
+
+    public BrushedPlate()
+    {
+        // Drawn once and kept as a bitmap: the plate never changes while the radio plays.
+        CacheMode = new BitmapCache { SnapsToDevicePixels = true };
+        SnapsToDevicePixels = true;
+        Loaded += (_, _) =>
+        {
+            PanelFinish.Changed -= OnFinishChanged;
+            PanelFinish.Changed += OnFinishChanged;
+            InvalidateVisual();
+        };
+        Unloaded += (_, _) => PanelFinish.Changed -= OnFinishChanged;
+    }
+
+    private void OnFinishChanged(object? sender, EventArgs e) => InvalidateVisual();
+
+    public string ThemeKey
+    {
+        get => _themeKey;
+        set
+        {
+            value = VuTheme.Find(value).Key;
+            if (value == _themeKey) return;
+            _themeKey = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>True when the plate is light, so whatever sits on it needs dark text.</summary>
+    public bool IsLight => VuMeterDeck.PlateFor(VuTheme.Find(_themeKey).Plate).Light;
+
+    public double CornerRadius { get; set; } = VuMeterDeck.WindowRadius;
+
+    /// <summary>Put a screw in each corner.</summary>
+    public bool Screws { get; set; }
+
+    private bool _grooves;
+    private Rect[] _units = Array.Empty<Rect>();
+
+    /// <summary>Stamp a groove across the plate between each unit and the next, as if they were stacked.</summary>
+    public bool Grooves
+    {
+        get => _grooves;
+        set
+        {
+            if (_grooves == value) return;
+            _grooves = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Where the units sit on the plate, in the plate's own coordinates, so the grooves can go between them.</summary>
+    public IReadOnlyList<Rect> Units
+    {
+        get => _units;
+        set
+        {
+            var units = value.OrderBy(u => u.Y).ToArray();
+            static bool Near(Rect a, Rect b) => Math.Abs(a.X - b.X) < 0.5 && Math.Abs(a.Y - b.Y) < 0.5
+                && Math.Abs(a.Width - b.Width) < 0.5 && Math.Abs(a.Height - b.Height) < 0.5;
+            if (units.Length == _units.Length && units.Zip(_units).All(p => Near(p.First, p.Second))) return;
+            _units = units;
+            if (_grooves) InvalidateVisual();
+        }
+    }
+
+    protected override Size MeasureOverride(Size availableSize) => new(0, 0);
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        var size = RenderSize;
+        if (size.Width < 1 || size.Height < 1) return;
+        var theme = VuTheme.Find(_themeKey);
+        var all = new Rect(size);
+        Draw(dc, all, theme, CornerRadius, Screws);
+        if (_grooves && _units.Length > 1) DrawGrooves(dc, all, VuMeterDeck.PlateFor(theme.Plate));
+    }
+
+    /// <summary>
+    /// A groove stamped right across the plate, edge to edge, in the middle of the metal between each unit and the
+    /// next: a dark floor, the upper wall in shadow and the lower one catching the light. It cuts through the plate's
+    /// bevelled edges, so the units read as stacked.
+    /// </summary>
+    private void DrawGrooves(DrawingContext dc, Rect all, VuMeterDeck.PlateColors plate)
+    {
+        var floor = VuMeterDeck.Brush(Color.FromArgb(plate.Light ? (byte)0x26 : (byte)0x48, 0, 0, 0));
+        var shade = VuMeterDeck.Pen(Color.FromArgb(plate.Light ? (byte)0x70 : (byte)0xA0, 0, 0, 0), 1);
+        var light = VuMeterDeck.Pen(Color.FromArgb(plate.Light ? (byte)0xF0 : (byte)0x30, 255, 255, 255), 1);
+        for (int i = 0; i + 1 < _units.Length; i++)
+        {
+            double y = Math.Round((_units[i].Bottom + _units[i + 1].Top) / 2);
+            dc.DrawRectangle(floor, null, new Rect(all.Left, y - 2, all.Width, 4));
+            dc.DrawLine(shade, new Point(all.Left, y - 1.5), new Point(all.Right, y - 1.5));
+            dc.DrawLine(light, new Point(all.Left, y + 2.5), new Point(all.Right, y + 2.5));
+        }
+    }
+
+    internal static void Draw(DrawingContext dc, Rect r, VuTheme theme, double radius, bool screws)
+    {
+        var plate = VuMeterDeck.PlateFor(theme.Plate);
+        var finish = PanelFinish.Current;
+        var shape = VuMeterDeck.Frozen(new RectangleGeometry(r, radius, radius));
+        if (finish is { Kind: FinishKind.Wood })
+        {
+            DrawWood(dc, r, shape, finish);
+        }
+        else
+        {
+            dc.DrawGeometry(VuMeterDeck.Frozen(new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+                GradientStops = { new GradientStop(plate.Top, 0), new GradientStop(plate.Middle, 0.5), new GradientStop(plate.Bottom, 1) },
+            }), null, shape);
+        }
+
+        dc.PushClip(shape);
+        if (finish is not { Kind: FinishKind.Wood })
+        {
+            // Brushing: a fine random line on every row of pixels
+            var rng = new Random(11);
+            for (double y = r.Top + 0.5; y < r.Bottom; y += 1)
+            {
+                byte a = (byte)rng.Next(0, plate.Light ? 18 : 10);
+                var c = rng.Next(2) == 0 ? Color.FromArgb(a, 255, 255, 255) : Color.FromArgb(a, 0, 0, 0);
+                dc.DrawLine(VuMeterDeck.Pen(c, 1), new Point(r.Left, y), new Point(r.Right, y));
+            }
+        }
+        // A soft sheen across the metal, or the varnish on the wood
+        dc.DrawGeometry(VuMeterDeck.Frozen(new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0), EndPoint = new Point(1, 0.35),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(plate.Light ? (byte)0x30 : (byte)0x12, 255, 255, 255), 0.42),
+                new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.75),
+            },
+        }), null, shape);
+        if (finish == null && theme.Plate == VuPlate.Violet)
+        {
+            // Synthwave: a neon haze rising from the bottom edge
+            dc.DrawRectangle(VuMeterDeck.Frozen(new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+                GradientStops = { new GradientStop(VuMeterDeck.WithAlpha(theme.Lcd, 0), 0), new GradientStop(VuMeterDeck.WithAlpha(theme.Lcd, 0x2C), 1) },
+            }), null, new Rect(r.Left, r.Bottom - 70, r.Width, 70));
+        }
+        dc.Pop();
+
+        // Bevel: light along the top edge, dark along the bottom
+        dc.DrawGeometry(null, VuMeterDeck.Pen(Color.FromArgb(plate.Light ? (byte)0xFF : (byte)0x26, 255, 255, 255), 1),
+            VuMeterDeck.Frozen(new RectangleGeometry(new Rect(r.X + 0.5, r.Y + 0.5, r.Width - 1, r.Height - 1), radius - 0.5, radius - 0.5)));
+        dc.DrawLine(VuMeterDeck.Pen(Color.FromArgb(0x60, 0, 0, 0), 1),
+            new Point(r.Left + radius, r.Bottom - 0.5), new Point(r.Right - radius, r.Bottom - 0.5));
+
+        if (screws)
+        {
+            var screwRng = new Random(5);
+            foreach (var p in new[] { new Point(r.Left + 10, r.Top + 10), new Point(r.Right - 10, r.Top + 10),
+                                      new Point(r.Left + 10, r.Bottom - 10), new Point(r.Right - 10, r.Bottom - 10) })
+                VuMeterDeck.DrawScrew(dc, p, plate.Light, screwRng.NextDouble() * 180);
+        }
+    }
+
+    /// <summary>
+    /// A wooden panel: the grain, then a gentle shading from top to bottom so it reads as a solid board under a
+    /// satin varnish.
+    /// </summary>
+    private static void DrawWood(DrawingContext dc, Rect r, Geometry shape, PanelFinish wood)
+    {
+        int w = (int)Math.Ceiling(r.Width), h = (int)Math.Ceiling(r.Height);
+        var grain = WoodGrain.Get(wood, w, h);
+        dc.PushClip(shape);
+        dc.DrawImage(grain, new Rect(r.X, r.Y, w, h));
+        dc.DrawRectangle(VuMeterDeck.Frozen(new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0x1C, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.35),
+                new GradientStop(Color.FromArgb(0x30, 0, 0, 0), 1),
+            },
+        }), null, r);
+        dc.Pop();
+    }
+}

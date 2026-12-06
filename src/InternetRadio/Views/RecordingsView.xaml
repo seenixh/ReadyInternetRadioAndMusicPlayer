@@ -1,0 +1,75 @@
+<UserControl x:Class="InternetRadio.Views.RecordingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Recordings" Style="{StaticResource PageTitle}" />
+            <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0"
+                       Text="Record any station to an audio file you can keep. Please respect broadcasters' rights — recordings are for personal use." />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,0">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource AccentButton}" Command="{Binding RecordCommand}" VerticalAlignment="Center"
+                        Tag="&#xE7C8;">
+                    <Button.Content>
+                        <TextBlock>
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="Record what's playing" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Recorder.IsRecording}" Value="True">
+                                            <Setter Property="Text" Value="Stop recording" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Button.Content>
+                </Button>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                    <TextBlock Text="{Binding Recorder.StatusText}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0">
+                        <Run Text="Saved to " /><Run Text="{Binding Folder, Mode=OneWay}" />
+                    </TextBlock>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <DockPanel Grid.Row="2" Margin="0,12,0,8" LastChildFill="False">
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE768;" Content="Play" Command="{Binding OpenCommand}" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE838;" Content="Show in folder" Command="{Binding ShowInFolderCommand}" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE74D;" Content="Delete" Command="{Binding DeleteCommand}" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE72C;" Content="Refresh" Command="{Binding RefreshCommand}" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE8B7;" Content="Change folder…" Command="{Binding ChangeFolderCommand}" DockPanel.Dock="Right" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE838;" Content="Open folder" Command="{Binding OpenFolderCommand}" DockPanel.Dock="Right" />
+        </DockPanel>
+
+        <DataGrid Grid.Row="3" ItemsSource="{Binding Files}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True"
+                  SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" RowHeight="40"
+                  Background="Transparent" BorderThickness="0" MouseDoubleClick="Grid_MouseDoubleClick">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Recording" Width="2*" Binding="{Binding Name}" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Format" Width="80" Binding="{Binding Format}" ElementStyle="{StaticResource CellTextSecondary}" />
+                <DataGridTextColumn Header="Size" Width="100" Binding="{Binding Size, Converter={StaticResource FileSize}}" SortMemberPath="Size" ElementStyle="{StaticResource CellTextSecondary}" />
+                <DataGridTextColumn Header="Recorded" Width="160" Binding="{Binding CreatedText}" SortMemberPath="Created" ElementStyle="{StaticResource CellTextSecondary}" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <StackPanel Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420"
+                    Visibility="{Binding HasFiles, Converter={StaticResource InverseBoolToVis}}">
+            <TextBlock Text="&#xE7C8;" Style="{StaticResource Glyph}" FontSize="44" HorizontalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+            <TextBlock Text="No recordings yet" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4" />
+            <TextBlock Style="{StaticResource Caption}" TextAlignment="Center" FontSize="13"
+                       Text="Press the record button in the player bar (or Ctrl+R) while a station is playing." />
+        </StackPanel>
+    </Grid>
+</UserControl>

@@ -1,0 +1,63 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>InternetRadio</RootNamespace>
+    <AssemblyName>ReadyInternetRadioAndMusicPlayer</AssemblyName>
+    <ApplicationIcon>Assets\radio.ico</ApplicationIcon>
+    <Product>Ready Internet Radio and Music Player</Product>
+    <AssemblyTitle>Ready Internet Radio and Music Player</AssemblyTitle>
+    <Company>seenixh</Company>
+    <Authors>seenixh</Authors>
+    <Version>1.0.0</Version>
+    <PlatformTarget>x64</PlatformTarget>
+    <!-- WPF Fluent theme (ThemeMode) is still flagged experimental -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- Only ship the 64-bit LibVLC engine -->
+    <VlcWindowsX64Enabled>true</VlcWindowsX64Enabled>
+    <VlcWindowsX86Enabled>false</VlcWindowsX86Enabled>
+    <VlcWindowsArm64Enabled>false</VlcWindowsArm64Enabled>
+    <!-- The visualizer talks to projectM and OpenGL through pointers -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ThirdPartyDir>$(MSBuildThisFileDirectory)..\..\third_party\</ThirdPartyDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WinForms is only used for the tray icon; keep its namespaces out of the global scope -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Audio-only app: leave out LibVLC's video and GUI plugins -->
+    <VlcWindowsX64ExcludeFiles Include="plugins\gui\%2A%2A;plugins\video_output\%2A%2A;plugins\video_filter\%2A%2A;plugins\video_splitter\%2A%2A;plugins\visualization\%2A%2A" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\radio.ico" />
+    <Resource Include="Assets\radio.png" />
+    <!-- World map outlines (Natural Earth, public domain), gzipped JSON -->
+    <EmbeddedResource Include="Assets\Map\*.json.gz" LogicalName="InternetRadio.Assets.Map.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- projectM visualizer: libprojectM + GLEW (built by tools\build-projectm.cmd), presets and textures -->
+    <None Include="native\x64\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(ThirdPartyDir)cream-of-the-crop.zip" Link="visualizer\presets.zip" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('$(ThirdPartyDir)cream-of-the-crop.zip')" />
+    <None Include="$(ThirdPartyDir)textures\presets-milkdrop-texture-pack-master\textures\**\*" Link="visualizer\textures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('..\..\THIRD-PARTY-NOTICES.txt')" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibVLCSharp" Version="3.10.2" />
+    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
+  </ItemGroup>
+
+</Project>

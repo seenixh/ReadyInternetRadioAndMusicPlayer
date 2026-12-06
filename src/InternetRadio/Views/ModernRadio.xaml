@@ -1,0 +1,595 @@
+<Window x:Class="InternetRadio.Views.ModernRadio"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:InternetRadio.Controls"
+        Title="Ready Internet Radio and Music Player" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" SizeToContent="WidthAndHeight" ShowInTaskbar="False" Topmost="True"
+        Icon="pack://application:,,,/Assets/radio.ico" UseLayoutRounding="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI" TextOptions.TextFormattingMode="Display">
+
+    <Window.Resources>
+        <FontFamily x:Key="Icons">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        <FontFamily x:Key="Display">Segoe UI Variable Display, Segoe UI</FontFamily>
+        <!-- Text and control colors on the radio's screen, which is always dark -->
+        <SolidColorBrush x:Key="Ink" Color="#F2FFFFFF" />
+        <SolidColorBrush x:Key="InkSoft" Color="#C8FFFFFF" />
+        <SolidColorBrush x:Key="InkDim" Color="#85FFFFFF" />
+        <SolidColorBrush x:Key="Hover" Color="#22FFFFFF" />
+        <SolidColorBrush x:Key="Press" Color="#38FFFFFF" />
+        <SolidColorBrush x:Key="TrackRest" Color="#33FFFFFF" />
+        <SolidColorBrush x:Key="ThumbFill" Color="#FFFFFFFF" />
+
+        <!-- Round icon button on glass -->
+        <Style x:Key="Glass" TargetType="Button">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" CornerRadius="999" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Press}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.35" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="GlassSmall" TargetType="Button" BasedOn="{StaticResource Glass}">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
+        </Style>
+
+        <Style x:Key="GlassTiny" TargetType="Button" BasedOn="{StaticResource Glass}">
+            <Setter Property="Width" Value="23" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
+        </Style>
+
+        <!-- The big play button, tinted with the album's color -->
+        <Style x:Key="PlayCircle" TargetType="Button">
+            <Setter Property="Width" Value="54" />
+            <Setter Property="Height" Value="54" />
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="Foreground" Value="#FF141418" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform>
+                                <ScaleTransform x:Name="Press" />
+                            </Grid.RenderTransform>
+                            <!-- Bound, not DynamicResource: a template's DynamicResource freezes the brush (see AccentBrush) -->
+                            <Ellipse Fill="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                            <Ellipse x:Name="Shine" Fill="#FFFFFFFF" Opacity="0" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Shine" Property="Opacity" Value="0.14" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.94" ScaleY="0.94" />
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Band picker: a chip on the screen -->
+        <Style x:Key="ScreenChip" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Face" CornerRadius="11" Background="#14FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1">
+                            <ContentPresenter Margin="8,2,9,3" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Face" Property="Background" Value="#26FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Face" Property="Background" Value="#3AFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Album art / visualizer switch on the screen -->
+        <Style x:Key="Segment" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bg" CornerRadius="11" Background="Transparent" Padding="10,3,11,4">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#26FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#F2FFFFFF" />
+                                <Setter Property="Foreground" Value="#FF141418" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Thin volume slider -->
+        <Style x:Key="TrackFill" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
+                                    Background="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="TrackEmpty" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                            <Border Height="4" CornerRadius="2" Background="{DynamicResource TrackRest}" VerticalAlignment="Center" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ThinSlider" TargetType="Slider">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Track x:Name="PART_Track" Height="20">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TrackFill}" Command="Slider.DecreaseLarge" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Style="{StaticResource TrackEmpty}" Command="Slider.IncreaseLarge" />
+                            </Track.IncreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb Width="12" Height="12">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Ellipse Fill="{DynamicResource ThumbFill}" />
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="Line" TargetType="TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="Root" Margin="18" RenderTransformOrigin="0.5,0.5">
+        <Grid.LayoutTransform>
+            <ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1" />
+        </Grid.LayoutTransform>
+        <!-- Turns the radio around, for the battery easter egg -->
+        <Grid.RenderTransform>
+            <ScaleTransform x:Name="Turn" ScaleX="1" ScaleY="1" />
+        </Grid.RenderTransform>
+
+        <!-- Shadow lives on its own cached layer so the moving content above doesn't redraw it -->
+        <Border CornerRadius="8" Background="#FF15151B" CacheMode="BitmapCache">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.5" Color="Black" />
+            </Border.Effect>
+        </Border>
+
+        <!-- One brushed-metal plate: the VU meters (optional, above or below) and the radio -->
+        <Grid x:Name="Body" Width="640" MouseLeftButtonDown="Body_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+            <Grid.ContextMenu>
+                <ContextMenu />
+            </Grid.ContextMenu>
+            <!-- Rows: map, meters, analyzer and equalizer above, the radio, then equalizer, analyzer, meters and map below -->
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <controls:BrushedPlate x:Name="Plate" Grid.RowSpan="9" />
+
+            <controls:VuMeterDeck x:Name="Meters" Grid.Row="0" Margin="20,20,20,0" Visibility="Collapsed"
+                                  AutomationProperties.Name="VU meters" />
+            <controls:SpectrumDeck x:Name="Spectrum" Grid.Row="1" Margin="20,20,20,0" Visibility="Collapsed"
+                                   AutomationProperties.Name="Spectrum analyzer" />
+            <controls:EqualizerDeck x:Name="Equalizer" Grid.Row="5" Margin="20,0,20,20" Visibility="Collapsed"
+                                    AutomationProperties.Name="Equalizer" />
+            <controls:MapDeck x:Name="WorldMapDeck" Grid.Row="0" Margin="20,20,20,0" Visibility="Collapsed"
+                              AutomationProperties.Name="World map" />
+
+            <!-- ============ The radio: one LCD screen behind glass ============ -->
+            <Grid x:Name="RadioPart" Grid.Row="4" Margin="20" Height="254">
+                <!-- The bezel: a dark frame like the meters' windows -->
+                <Border CornerRadius="10" BorderBrush="#C8000000" BorderThickness="1">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#FF2C2C30" Offset="0" />
+                            <GradientStop Color="#FF0A0A0C" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Border CornerRadius="9" BorderBrush="#1AFFFFFF" BorderThickness="1" Margin="1" IsHitTestVisible="False" />
+
+                <Grid x:Name="LedScreen" Margin="6">
+                    <Grid.Clip>
+                        <RectangleGeometry Rect="0,0,588,242" RadiusX="5" RadiusY="5" />
+                    </Grid.Clip>
+                    <Grid.Background>
+                        <RadialGradientBrush Center="0.62,0.4" GradientOrigin="0.62,0.4" RadiusX="0.7" RadiusY="1.2">
+                            <GradientStop Color="#FF11141B" Offset="0" />
+                            <GradientStop Color="#FF050609" Offset="1" />
+                        </RadialGradientBrush>
+                    </Grid.Background>
+
+                    <!-- ============ What's playing and the controls ============ -->
+                    <Grid x:Name="InfoPanel" Margin="260,8,10,4">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Header: band, position, window buttons -->
+                        <DockPanel Margin="0,-3,-6,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GlassTiny}" Content="&#xE921;"
+                                    ToolTip="Hide the radio" Click="Close_Click" />
+                            <Button x:Name="PinButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
+                                    Click="Pin_Click" />
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GlassTiny}" Content="&#xE8F1;"
+                                    ToolTip="Open the library" Click="Library_Click" />
+                            <Button x:Name="MapButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
+                                    Content="&#xE909;" Click="Map_Click" AutomationProperties.Name="World map" />
+                            <Button x:Name="EqualizerButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
+                                    Content="&#xE9E9;" Click="Equalizer_Click" AutomationProperties.Name="Equalizer" />
+                            <Button x:Name="SpectrumButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
+                                    Content="&#xE9D2;" Click="Spectrum_Click" AutomationProperties.Name="Spectrum analyzer" />
+                            <Button x:Name="MetersButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
+                                    Content="&#xEC4A;" Click="Meters_Click" AutomationProperties.Name="VU meters" />
+                            <!-- The visualizer in the controls' place, with the album art staying beside it -->
+                            <Button x:Name="PanelButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
+                                    Content="&#xE9D9;" Click="Panel_Click" ToolTipService.ShowOnDisabled="True"
+                                    ToolTip="Show the visualizer here, beside the album art (while the radio plays)"
+                                    AutomationProperties.Name="Visualizer beside the album art" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="BandButton" Style="{StaticResource ScreenChip}" Click="Band_Click"
+                                        ToolTip="Choose which stations to tune through (B)">
+                                    <StackPanel Orientation="Horizontal">
+                                        <!-- A lit indicator in the album's color -->
+                                        <Grid Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,6,0">
+                                            <Ellipse Margin="-4" Fill="{DynamicResource Accent}">
+                                                <Ellipse.OpacityMask>
+                                                    <RadialGradientBrush>
+                                                        <GradientStop Color="#A0000000" Offset="0.25" />
+                                                        <GradientStop Color="#00000000" Offset="1" />
+                                                    </RadialGradientBrush>
+                                                </Ellipse.OpacityMask>
+                                            </Ellipse>
+                                            <Ellipse Fill="{DynamicResource Accent}" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding BandName}" FontSize="11.5" FontWeight="SemiBold" MaxWidth="120"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="8.5" Margin="6,2,0,0"
+                                                   Foreground="{DynamicResource InkSoft}" />
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock Text="{Binding PositionText}" Foreground="{DynamicResource InkDim}" FontSize="11.5"
+                                           VerticalAlignment="Center" Margin="9,0,0,1" />
+                            </StackPanel>
+                        </DockPanel>
+
+                        <!-- Now playing -->
+                        <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,4,0,0"
+                                    MouseLeftButtonDown="Info_MouseLeftButtonDown">
+                            <DockPanel Margin="0,0,0,5">
+                                <Border x:Name="LiveBadge" DockPanel.Dock="Left" CornerRadius="4" Background="{DynamicResource Accent}"
+                                        Padding="5,1,5,2" Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <TextBlock Text="LIVE" FontSize="9.5" FontWeight="Bold" Foreground="#FF141418" />
+                                </Border>
+                                <TextBlock Text="{Binding ModernContext}" Style="{StaticResource Line}" FontSize="12"
+                                           Foreground="{DynamicResource InkDim}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock x:Name="TitleText" Text="{Binding ModernTitle}" FontFamily="{StaticResource Display}"
+                                       FontSize="23" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"
+                                       TextWrapping="Wrap" TextTrimming="CharacterEllipsis" LineHeight="28"
+                                       LineStackingStrategy="BlockLineHeight" MaxHeight="56"
+                                       ToolTip="{Binding ModernTitle}" />
+                            <TextBlock Text="{Binding ModernSubtitle}" Style="{StaticResource Line}" FontSize="14.5" Margin="0,3,0,0"
+                                       ToolTip="{Binding ModernSubtitle}" />
+                            <TextBlock Text="{Binding ModernDetail}" Style="{StaticResource Line}" FontSize="12"
+                                       Foreground="{DynamicResource InkDim}" Margin="0,3,0,0"
+                                       Visibility="{Binding ModernDetail, Converter={StaticResource NullToVis}}" />
+                        </StackPanel>
+
+                        <!-- Tuning bar -->
+                        <controls:ModernTuner x:Name="Tuner" Grid.Row="2" Margin="-8,0,-8,2" Count="{Binding StationCount}"
+                                              IsOn="{Binding IsOn}" Accent="{DynamicResource Accent}"
+                                              MouseWheel="Tuner_MouseWheel" />
+
+                        <!-- Transport -->
+                        <DockPanel Grid.Row="3" Margin="-6,0,0,0">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                                        MouseWheel="Volume_MouseWheel" Background="Transparent">
+                                <Button Style="{StaticResource GlassSmall}" Click="Mute_Click"
+                                        Content="{Binding Player.IsMuted, Converter={StaticResource MuteGlyph}}" ToolTip="Mute" />
+                                <Slider Style="{StaticResource ThinSlider}" Width="88" Minimum="0" Maximum="100" Margin="2,0,0,0"
+                                        Value="{Binding Player.Volume}" VerticalAlignment="Center" ToolTip="Volume" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Style="{StaticResource Glass}" Width="38" Height="38" Content="&#xE892;" FontSize="16"
+                                        ToolTip="Previous station (←)" Click="Prev_Click" />
+                                <Button x:Name="PlayButton" Style="{StaticResource PlayCircle}" Margin="6,0"
+                                        Content="{Binding Player.IsActive, Converter={StaticResource PlayGlyph}}"
+                                        ToolTip="{Binding Player.IsActive, Converter={StaticResource PlayTip}}" Click="Power_Click" />
+                                <Button Style="{StaticResource Glass}" Width="38" Height="38" Content="&#xE893;" FontSize="16"
+                                        ToolTip="Next station (→)" Click="Next_Click" />
+                                <Button Style="{StaticResource Glass}" Margin="8,0,0,0" Click="Fav_Click"
+                                        Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Grid>
+
+                    <!-- ============ Picture: album art, the station's logo or the visualizer ============ -->
+                    <!-- It spreads across the whole screen when the visualizer fills the radio -->
+                    <Grid x:Name="Picture" Width="242" HorizontalAlignment="Left" Background="#FF0C0C10"
+                          MouseEnter="Screen_MouseEnter" MouseLeave="Screen_MouseLeave"
+                          MouseLeftButtonDown="Screen_MouseLeftButtonDown">
+
+                        <!-- No cover: the station's logo on a tinted card -->
+                        <Grid x:Name="LogoLayer">
+                            <Grid.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop x:Name="LogoGlow" Color="#66FF7A45" Offset="0" />
+                                    <GradientStop Color="#FF15151B" Offset="0.85" />
+                                </LinearGradientBrush>
+                            </Grid.Background>
+                            <controls:StationLogo x:Name="BigLogo" Width="132" Height="132" CornerRadius="24"
+                                                  Url="{Binding DisplayStation.FaviconUrl}" Text="{Binding DisplayStation.Name}" />
+                            <Image x:Name="IdleIcon" Source="pack://application:,,,/Assets/radio.png" Width="110" Height="110"
+                                   Opacity="0.85" Visibility="Collapsed" />
+                        </Grid>
+
+                        <Image x:Name="ArtImage" Stretch="UniformToFill" Opacity="0" />
+                        <Image x:Name="ArtImageOld" Stretch="UniformToFill" Opacity="0" />
+
+                        <controls:VisualizerView x:Name="Vis" Visibility="Collapsed" />
+
+                        <!-- Controls that appear on hover; always light, on the dark picture -->
+                        <Grid x:Name="ScreenOverlay" Opacity="0">
+                            <Grid.Resources>
+                                <SolidColorBrush x:Key="Ink" Color="#F2FFFFFF" />
+                                <SolidColorBrush x:Key="InkSoft" Color="#C8FFFFFF" />
+                                <SolidColorBrush x:Key="InkDim" Color="#85FFFFFF" />
+                                <SolidColorBrush x:Key="Hover" Color="#22FFFFFF" />
+                                <SolidColorBrush x:Key="Press" Color="#38FFFFFF" />
+                            </Grid.Resources>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.RowSpan="3" IsHitTestVisible="False">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#A0000000" Offset="0" />
+                                        <GradientStop Color="#00000000" Offset="0.32" />
+                                        <GradientStop Color="#00000000" Offset="0.62" />
+                                        <GradientStop Color="#B0000000" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <DockPanel Margin="8,6,6,0">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE740;"
+                                        ToolTip="Full-screen visualizer (F11)" Click="FullScreen_Click" />
+                                <Button x:Name="NextPresetButton" DockPanel.Dock="Right" Style="{StaticResource GlassSmall}"
+                                        Content="&#xE8B1;" ToolTip="Next preset" Click="NextPreset_Click" />
+                                <!-- Spreads the visualizer across the whole radio, or brings the controls back -->
+                                <Button x:Name="FillButton" DockPanel.Dock="Right" Style="{StaticResource GlassSmall}"
+                                        Click="Fill_Click" AutomationProperties.Name="Visualizer on the whole radio">
+                                    <Path x:Name="FillIcon" Width="16" Height="12" StrokeThickness="1.4" StrokeLineJoin="Round"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                </Button>
+                                <!-- Don't like the cover? The next one found for the song -->
+                                <Button x:Name="CoverButton" DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE72C;"
+                                        Click="Cover_Click" ToolTip="Find a different cover (C)"
+                                        AutomationProperties.Name="Find a different cover" Visibility="Collapsed" />
+                                <TextBlock x:Name="PresetText" Foreground="{DynamicResource InkSoft}" FontSize="10.5"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="2,0,4,0" />
+                            </DockPanel>
+
+                            <!-- No cover, or the wrong one? A question mark: type the band and song to find it -->
+                            <Button x:Name="SearchCoverButton" Grid.Row="1" Width="52" Height="52" HorizontalAlignment="Center"
+                                    VerticalAlignment="Center" Cursor="Hand" Focusable="False" Visibility="Collapsed"
+                                    Click="SearchCover_Click" AutomationProperties.Name="Find the cover by name">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bg" CornerRadius="26" BorderThickness="2" Background="#A6000000"
+                                                BorderBrush="{DynamicResource Ink}">
+                                            <TextBlock Text="?" FontSize="28" FontWeight="SemiBold" Foreground="{DynamicResource Ink}"
+                                                       Margin="0,0,0,2" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bg" Property="Background" Value="#E0000000" />
+                                            </Trigger>
+                                            <Trigger Property="IsPressed" Value="True">
+                                                <Setter TargetName="Bg" Property="Background" Value="#FF000000" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+
+                            <!-- With the visualizer on the whole radio: what's playing, and the basic controls -->
+                            <StackPanel x:Name="FillInfo" Grid.Row="2" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                        Margin="12,0,0,11" MaxWidth="180" Visibility="Collapsed" IsHitTestVisible="False">
+                                <TextBlock Text="{Binding ModernTitle}" Foreground="{DynamicResource Ink}" FontSize="12.5"
+                                           FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding ModernSubtitle}" Foreground="{DynamicResource InkSoft}" FontSize="11"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel x:Name="FillTransport" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"
+                                        VerticalAlignment="Bottom" Margin="0,0,8,9" Visibility="Collapsed">
+                                <Button Style="{StaticResource GlassSmall}" Content="&#xE892;" ToolTip="Previous station (←)"
+                                        Click="Prev_Click" />
+                                <Button Style="{StaticResource GlassSmall}" Click="Power_Click"
+                                        Content="{Binding Player.IsActive, Converter={StaticResource PlayGlyph}}"
+                                        ToolTip="{Binding Player.IsActive, Converter={StaticResource PlayTip}}" />
+                                <Button Style="{StaticResource GlassSmall}" Content="&#xE893;" ToolTip="Next station (→)"
+                                        Click="Next_Click" />
+                            </StackPanel>
+
+                            <Border Grid.Row="2" HorizontalAlignment="Center" Margin="0,0,0,10" CornerRadius="13"
+                                    Background="#59000000" Padding="2">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="ArtMode" Style="{StaticResource Segment}" GroupName="ScreenMode"
+                                                 AutomationProperties.Name="Album art" Checked="ArtMode_Checked">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE8B9;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="0,1,5,0" />
+                                            <TextBlock Text="Album art" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="VisMode" Style="{StaticResource Segment}" GroupName="ScreenMode"
+                                                 AutomationProperties.Name="Visualizer" Checked="VisMode_Checked">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE9D9;" FontFamily="{StaticResource Icons}" FontSize="11" Margin="0,1,5,0" />
+                                            <TextBlock Text="Visualizer" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+
+                    <!-- ============ The visualizer in the controls' place, beside the album art ============ -->
+                    <!-- It tucks 2 px under the album art's edge, so the two meet with no seam (at fractional scales two
+                         soft edges side by side would let the dark screen show through as a thin line); the screen's own
+                         rounded corners clip its far side -->
+                    <Grid x:Name="PanelPane" Margin="240,0,0,0" Background="Black" Visibility="Collapsed" Opacity="0"
+                          MouseEnter="PanelPane_MouseEnter" MouseLeave="PanelPane_MouseLeave"
+                          MouseLeftButtonDown="Screen_MouseLeftButtonDown" ClipToBounds="True">
+                        <controls:VisualizerView x:Name="PanelVis" />
+
+                        <!-- On hover: the preset, what's playing, and the basic controls -->
+                        <Grid x:Name="PanelOverlay" Opacity="0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.RowSpan="3" IsHitTestVisible="False">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#A0000000" Offset="0" />
+                                        <GradientStop Color="#00000000" Offset="0.32" />
+                                        <GradientStop Color="#00000000" Offset="0.6" />
+                                        <GradientStop Color="#B0000000" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <DockPanel Margin="8,6,6,0">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE740;"
+                                        ToolTip="Full-screen visualizer (F11)" Click="FullScreen_Click" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE8B1;"
+                                        ToolTip="Next preset" Click="NextPreset_Click" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE711;"
+                                        ToolTip="Bring back the radio's controls (Esc)" Click="PanelBack_Click"
+                                        AutomationProperties.Name="Bring back the controls" />
+                                <TextBlock x:Name="PanelPresetText" Foreground="{DynamicResource InkSoft}" FontSize="10.5"
+                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="2,0,4,0" />
+                            </DockPanel>
+                            <StackPanel Grid.Row="2" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,0,11"
+                                        MaxWidth="200" IsHitTestVisible="False">
+                                <TextBlock Text="{Binding ModernTitle}" Foreground="{DynamicResource Ink}" FontSize="12.5"
+                                           FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding ModernSubtitle}" Foreground="{DynamicResource InkSoft}" FontSize="11"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                        Margin="0,0,8,9">
+                                <Button Style="{StaticResource GlassSmall}" Content="&#xE892;" ToolTip="Previous station (←)"
+                                        Click="Prev_Click" />
+                                <Button Style="{StaticResource GlassSmall}" Click="Power_Click"
+                                        Content="{Binding Player.IsActive, Converter={StaticResource PlayGlyph}}"
+                                        ToolTip="{Binding Player.IsActive, Converter={StaticResource PlayTip}}" />
+                                <Button Style="{StaticResource GlassSmall}" Content="&#xE893;" ToolTip="Next station (→)"
+                                        Click="Next_Click" />
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+
+                    <!-- The glass: the shadow under the bezel and a reflection -->
+                    <controls:ScreenGlass />
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- The back of the radio, shown when it's turned around -->
+        <controls:RadioBack x:Name="Back" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top"
+                            AutomationProperties.Name="Back of the radio" />
+
+        <!-- Darkens the radio as it turns edge-on -->
+        <Border x:Name="TurnShade" CornerRadius="8" Background="Black" Opacity="0" IsHitTestVisible="False" />
+    </Grid>
+</Window>

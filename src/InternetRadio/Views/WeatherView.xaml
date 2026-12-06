@@ -1,0 +1,184 @@
+<UserControl x:Class="InternetRadio.Views.WeatherView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:InternetRadio.Controls">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button Style="{StaticResource SoftButton}" Tag="&#xE72C;" Content="Search again" Command="{Binding RefreshCommand}" Margin="0,0,6,0"
+                        ToolTip="Look for new weather stations in the directory" />
+                <Button Style="{StaticResource AccentButton}" Tag="&#xE768;" Content="Play" Command="{Binding PlayAllCommand}"
+                        ToolTip="Play the first station; next and previous step through this list" />
+            </StackPanel>
+            <StackPanel>
+                <TextBlock Text="Local weather" Style="{StaticResource PageTitle}" />
+                <TextBlock Text="{Binding Status}" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Your area -->
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16,12">
+            <StackPanel>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xE707;" Content="Use my location" Command="{Binding UseLocationCommand}" Margin="0,0,6,0"
+                                ToolTip="Ask Windows where this PC is (rounded to about 10 km)" />
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xE70F;" Content="{Binding EditButtonText}" Command="{Binding EditAreaCommand}" />
+                    </StackPanel>
+                    <TextBlock Text="&#xE707;" Style="{StaticResource Glyph}" FontSize="20" Margin="0,0,14,0"
+                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock Text="Your area" Style="{StaticResource Caption}" />
+                        <TextBlock Text="{Binding AreaText}" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap" />
+                    </StackPanel>
+                </DockPanel>
+
+                <DockPanel Margin="34,8,0,0" Visibility="{Binding HasLocationMessage, Converter={StaticResource BoolToVis}}">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Tag="&#xE713;" Content="Open location settings"
+                            Command="{Binding OpenLocationSettingsCommand}" VerticalAlignment="Top"
+                            Visibility="{Binding ShowLocationSettings, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock Text="{Binding LocationMessage}" TextWrapping="Wrap" FontSize="13" Margin="0,4,12,0"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                </DockPanel>
+
+                <!-- Area editor -->
+                <StackPanel Margin="34,14,0,0" Visibility="{Binding ShowAreaEditor, Converter={StaticResource BoolToVis}}">
+                    <WrapPanel>
+                        <StackPanel Margin="0,0,10,8">
+                            <TextBlock Text="Country" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+                            <ComboBox Width="210" ItemsSource="{Binding Countries}" SelectedItem="{Binding EditCountry}" DisplayMemberPath="Name"
+                                      IsTextSearchEnabled="True" TextSearch.TextPath="Name" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,10,8">
+                            <TextBlock Text="State, province or region" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+                            <ComboBox Width="210" ItemsSource="{Binding StateSuggestions}" IsEditable="True"
+                                      Text="{Binding EditState, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,10,8">
+                            <TextBlock Text="Town or city (optional)" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+                            <TextBox Width="180" Text="{Binding EditTown, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,10,8">
+                            <TextBlock Text="How far to look" Style="{StaticResource Caption}" Margin="0,0,0,4" />
+                            <ComboBox Width="160" ItemsSource="{Binding RadiusOptions}" SelectedItem="{Binding EditRadius}" DisplayMemberPath="Display"
+                                      ToolTip="Used with your location, for stations whose position the directory knows" />
+                        </StackPanel>
+                        <Button Style="{StaticResource AccentButton}" Tag="&#xE74E;" Content="Save" Command="{Binding SaveAreaCommand}"
+                                VerticalAlignment="Bottom" Margin="0,0,6,8" />
+                        <Button Style="{StaticResource ToolButton}" Tag="&#xE74D;" Content="Forget my location" Command="{Binding ForgetLocationCommand}"
+                                VerticalAlignment="Bottom" Margin="0,0,0,8"
+                                Visibility="{Binding HasCoordinates, Converter={StaticResource BoolToVis}}" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding PrivacyNote}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Scope -->
+        <StackPanel Grid.Row="2" Margin="0,12,0,4">
+            <WrapPanel>
+                <RadioButton Style="{StaticResource ChipToggle}" GroupName="WeatherScope" Tag="&#xE707;" Content="{Binding LocalChipText}"
+                             IsChecked="{Binding IsLocalScope}" />
+                <RadioButton Style="{StaticResource ChipToggle}" GroupName="WeatherScope" Tag="&#xE909;" Content="{Binding CountryChipText}"
+                             IsChecked="{Binding IsCountryScope}" />
+                <RadioButton Style="{StaticResource ChipToggle}" GroupName="WeatherScope" Tag="&#xE774;" Content="{Binding AllChipText}"
+                             IsChecked="{Binding IsAllScope}" />
+            </WrapPanel>
+            <TextBlock Text="{Binding FallbackText}" Style="{StaticResource Caption}" FontSize="13" TextWrapping="Wrap" Margin="2,0,0,4"
+                       Visibility="{Binding IsFallback, Converter={StaticResource BoolToVis}}" />
+        </StackPanel>
+
+        <!-- Stations -->
+        <DataGrid x:Name="Grid" Grid.Row="3" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
+                  AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow"
+                  HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" CanUserDeleteRows="False"
+                  CanUserResizeRows="False" CanUserReorderColumns="False" RowHeight="46"
+                  Background="Transparent" BorderThickness="0"
+                  VirtualizingPanel.ScrollUnit="Pixel"
+                  MouseDoubleClick="Grid_MouseDoubleClick" PreviewKeyDown="Grid_PreviewKeyDown">
+            <DataGrid.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Play" Icon="&#xE768;" Command="{Binding PlayCommand}" FontWeight="SemiBold" />
+                    <Separator />
+                    <MenuItem Header="Add to library" Icon="&#xE710;" Command="{Binding AddCommand}" />
+                    <MenuItem Header="Add to favorites" Icon="&#xE734;" Command="{Binding FavoriteCommand}" />
+                    <Separator />
+                    <MenuItem Header="Copy stream address" Icon="&#xE8C8;" Command="{Binding CopyUrlCommand}" />
+                    <MenuItem Header="Open station website" Icon="&#xE774;" Command="{Binding OpenHomepageCommand}" />
+                </ContextMenu>
+            </DataGrid.ContextMenu>
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Width="56" CanUserSort="False" CanUserResize="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <controls:StationLogo Width="36" Height="36" CornerRadius="6" Url="{Binding FaviconUrl}" Text="{Binding Name}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="Station" Width="2.4*" SortMemberPath="Name">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel VerticalAlignment="Center" Margin="4,0">
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding TagsDisplay}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Type" Width="120" Binding="{Binding KindText}" ElementStyle="{StaticResource CellTextSecondary}" />
+                <DataGridTextColumn Header="Where" Width="1.3*" Binding="{Binding LocationText}" SortMemberPath="DistanceKm" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Quality" Width="115" Binding="{Binding Quality}" ElementStyle="{StaticResource CellTextSecondary}" />
+                <DataGridTemplateColumn Width="96" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,6,0">
+                                <Button Style="{StaticResource IconButton}" Width="34" Height="34" FontSize="14" Content="&#xE768;" ToolTip="Play"
+                                        Command="{Binding DataContext.PlayCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}" />
+                                <Button Width="34" Height="34" FontSize="14"
+                                        Content="{Binding InLibrary, Converter={StaticResource InLibraryGlyph}}"
+                                        ToolTip="{Binding InLibrary, Converter={StaticResource InLibraryTip}}"
+                                        Command="{Binding DataContext.AddCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}" CommandParameter="{Binding}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding InLibrary}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <ProgressBar Grid.Row="3" VerticalAlignment="Top" Height="3" IsIndeterminate="True"
+                     Visibility="{Binding IsSearching, Converter={StaticResource BoolToVis}}" />
+
+        <!-- Nothing to show -->
+        <StackPanel Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" Margin="0,40,0,0"
+                    Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="&#xE753;" Style="{StaticResource Glyph}" FontSize="44" HorizontalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+            <TextBlock Text="{Binding EmptyTitle}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4" />
+            <TextBlock Text="{Binding EmptyText}" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                <Button Style="{StaticResource AccentButton}" Tag="&#xE721;" Content="Search now" Command="{Binding RefreshCommand}" Margin="0,0,6,0" />
+                <Button Style="{StaticResource SoftButton}" Tag="&#xE707;" Content="Use my location" Command="{Binding UseLocationCommand}" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

@@ -1,0 +1,675 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using InternetRadio.Controls;
+using InternetRadio.Models;
+using InternetRadio.Services;
+using InternetRadio.ViewModels;
+
+namespace InternetRadio.Views;
+
+/// <summary>What the app needs from either radio widget (modern or vintage).</summary>
+public interface IRadioWidget
+{
+    void CloseFromApp();
+    void ApplyLayoutSettings();
+}
+
+/// <summary>Where a widget sits on screen, remembered between runs.</summary>
+internal static class WidgetPlacement
+{
+    public static void Place(Window window, double fallbackWidth, double fallbackHeight)
+    {
+        var s = App.Instance.Settings.Current;
+        var work = SystemParameters.WorkArea;
+        var virtualScreen = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+            SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+        double w = window.ActualWidth > 0 ? window.ActualWidth : fallbackWidth;
+        double h = window.ActualHeight > 0 ? window.ActualHeight : fallbackHeight;
+
+        if (s.WidgetLeft is { } left && s.WidgetTop is { } top &&
+            virtualScreen.IntersectsWith(new Rect(left + 40, top + 40, Math.Max(1, w - 80), Math.Max(1, h - 80))))
+        {
+            // Keep the whole radio on screen if it changed size (e.g. after switching styles).
+            window.Left = Math.Min(left, virtualScreen.Right - Math.Min(w, virtualScreen.Width));
+            window.Top = Math.Min(top, virtualScreen.Bottom - Math.Min(h, virtualScreen.Height));
+        }
+        else
+        {
+            window.Left = work.Right - w - 12;
+            window.Top = work.Bottom - h - 12;
+        }
+    }
+
+    /// <summary>Nudges a widget back onto the screen it's on, e.g. after the VU meters made it taller.</summary>
+    public static void KeepOnScreen(Window window)
+    {
+        double w = window.ActualWidth, h = window.ActualHeight;
+        if (w <= 0 || h <= 0 || PresentationSource.FromVisual(window) is not { CompositionTarget: { } target }) return;
+        var area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(window).Handle).WorkingArea;
+        var fromDevice = target.TransformFromDevice;
+        var topLeft = fromDevice.Transform(new Point(area.Left, area.Top));
+        var bottomRight = fromDevice.Transform(new Point(area.Right, area.Bottom));
+        double left = Math.Clamp(window.Left, topLeft.X, Math.Max(topLeft.X, bottomRight.X - w));
+        double top = Math.Clamp(window.Top, topLeft.Y, Math.Max(topLeft.Y, bottomRight.Y - h));
+        if (Math.Abs(left - window.Left) > 0.5) window.Left = left;
+        if (Math.Abs(top - window.Top) > 0.5) window.Top = top;
+    }
+
+    public static void Save(Window window)
+    {
+        var s = App.Instance.Settings.Current;
+        s.WidgetLeft = window.Left;
+        s.WidgetTop = window.Top;
+        App.Instance.Settings.Save();
+    }
+}
+
+/// <summary>The right-click menu shared by both radio styles, and the building blocks for the app's other menus.</summary>
+internal static class WidgetMenu
+{
+    // Segoe Fluent Icons glyphs used in the menus (the same ones the radio's own buttons use)
+    private const string PlayIcon = "\uE768", StopIcon = "\uE71A", BandIcon = "\uE704", StarIcon = "\uE734", StarFilledIcon = "\uE735",
+        CoverIcon = "\uE72C", RecordIcon = "\uE7C8", SleepIcon = "\uE708", ScreenIcon = "\uE7F4", MapIcon = "\uE909",
+        MetersIcon = "\uEC4A", SpectrumIcon = "\uE9D2", EqualizerIcon = "\uE9E9", VisualizerIcon = "\uE9D9", StyleIcon = "\uE7F5",
+        FinishIcon = "\uE771", SizeIcon = "\uE9A6", LibraryIcon = "\uE8F1", HideIcon = "\uE921", ExitIcon = "\uE7E8",
+        FullScreenIcon = "\uE740", NextIcon = "\uE893", PreviousIcon = "\uE892", TimerIcon = "\uE916", PaletteIcon = "\uE790",
+        ListIcon = "\uE8FD", ResetIcon = "\uE777", OffIcon = "\uE711", SearchIcon = "\uE721", LightIcon = "\uE82F";
+
+    public static void Populate(ContextMenu menu, WidgetViewModel vm, Action applyLayout, bool modern)
+    {
+        var app = App.Instance;
+        var settings = app.Settings;
+        var s = settings.Current;
+        menu.Items.Clear();
+
+        // What's playing
+        bool active = vm.Player.IsActive;
+        menu.Items.Add(Command(active ? "Stop" : "Play", active ? StopIcon : PlayIcon, vm.Power, "Space"));
+        menu.Items.Add(BandMenu(vm));
+        if (vm.Player.CurrentStation is { IsLocal: false })
+            menu.Items.Add(Command(vm.IsFavorite ? "Remove from favorites" : "Add to favorites", vm.IsFavorite ? StarFilledIcon : StarIcon, vm.ToggleFavorite, "F"));
+        if (vm.Art.CanFindAnother)
+            menu.Items.Add(Command("Find a different cover", CoverIcon, vm.Art.FindAnother, "C"));
+        if (vm.Art.CanSearchByName)
+            menu.Items.Add(Command("Search for the cover by name…", SearchIcon,
+                () => CoverSearchWindow.Open(Window.GetWindow(menu.PlacementTarget ?? menu))));
+        if (vm.Player.CurrentStation is { IsLocal: false } || app.Recorder.IsRecording)
+            menu.Items.Add(Command(app.Recorder.IsRecording ? "Stop recording" : "Record this station", RecordIcon, () => _ = ToggleRecordingAsync(vm)));
+        menu.Items.Add(SleepMenu());
+
+        // The units on the radio, each with what it's set to
+        Section(menu, "On the radio");
+        if (modern) menu.Items.Add(ScreenMenu());
+        menu.Items.Add(MapMenu());
+        menu.Items.Add(MetersMenu());
+        menu.Items.Add(SpectrumMenu());
+        menu.Items.Add(EqualizerMenu());
+        menu.Items.Add(VisualizerMenu());
+
+        // How the radio looks
+        Section(menu, "Look");
+        var style = Submenu("Radio style", StyleIcon, modern ? "Modern" : "Vintage");
+        style.Items.Add(Choice("Modern", modern, () => app.SetWidgetStyle("Modern")));
+        style.Items.Add(Choice("Vintage", !modern, () => app.SetWidgetStyle("Vintage")));
+        menu.Items.Add(style);
+        menu.Items.Add(FinishMenu());
+        menu.Items.Add(BacklightMenu());
+        var sizes = new[] { ("Small", 0.7), ("Medium", 0.9), ("Large", 1.1), ("Extra large", 1.35) };
+        var size = Submenu("Size", SizeIcon, sizes.FirstOrDefault(x => Math.Abs(s.WidgetScale - x.Item2) < 0.01).Item1 ?? "Custom");
+        foreach (var (label, value) in sizes)
+        {
+            double v = value;
+            size.Items.Add(Choice(label, Math.Abs(s.WidgetScale - v) < 0.01, () =>
+            {
+                settings.Current.WidgetScale = v;
+                settings.Save();
+                applyLayout();
+            }));
+        }
+        menu.Items.Add(size);
+
+        Section(menu);
+        menu.Items.Add(Toggle("Always on top", s.WidgetTopmost, () =>
+        {
+            settings.Current.WidgetTopmost = !settings.Current.WidgetTopmost;
+            settings.Save();
+            applyLayout();
+        }));
+        menu.Items.Add(Toggle("Static when tuning", s.TuningStatic, () =>
+        {
+            settings.Current.TuningStatic = !settings.Current.TuningStatic;
+            settings.Save();
+        }));
+
+        Section(menu);
+        menu.Items.Add(Command("Open library", LibraryIcon, app.ShowMainWindow));
+        menu.Items.Add(Command("Hide radio", HideIcon, app.HideWidget));
+        menu.Items.Add(Command($"Exit {App.AppName}", ExitIcon, app.ExitApp));
+    }
+
+    private static async Task ToggleRecordingAsync(WidgetViewModel vm)
+    {
+        var app = App.Instance;
+        try
+        {
+            if (app.Recorder.IsRecording) app.Recorder.Stop();
+            else if (vm.Player.CurrentStation is { } s) await app.Recorder.StartAsync(s);
+        }
+        catch (Exception ex)
+        {
+            App.ReportError("Couldn't start recording", ex);
+        }
+    }
+
+    /// <summary>Band submenu (also the drop-down from the radio's band key): which stations Next and Previous step through.</summary>
+    public static MenuItem BandMenu(WidgetViewModel vm)
+    {
+        var root = Submenu("Band", BandIcon, vm.Band.Name);
+        foreach (var item in BandChoices(vm)) root.Items.Add(item);
+        return root;
+    }
+
+    public static IEnumerable<MenuItem> BandChoices(WidgetViewModel vm)
+    {
+        foreach (var band in vm.Bands)
+        {
+            var b = band;
+            yield return Choice(b.Name, ReferenceEquals(b, vm.Band), () => vm.Band = b);
+        }
+    }
+
+    private static MenuItem SleepMenu()
+    {
+        var timer = App.Instance.SleepTimer;
+        var root = Submenu("Sleep timer", SleepIcon, timer.IsActive ? $"{timer.RemainingText} left" : "Off");
+        root.Items.Add(Heading("Stop playing in"));
+        foreach (var (label, minutes) in new[] { ("15 minutes", 15), ("30 minutes", 30), ("45 minutes", 45), ("1 hour", 60), ("1½ hours", 90), ("2 hours", 120) })
+        {
+            int m = minutes;
+            root.Items.Add(Command(label, null, () => timer.Start(m)));
+        }
+        Section(root);
+        var off = Command("Turn off", OffIcon, timer.Cancel);
+        off.IsEnabled = timer.IsActive;
+        root.Items.Add(off);
+        return root;
+    }
+
+    private static MenuItem ScreenMenu()
+    {
+        string current = App.Instance.Settings.Current.WidgetScreen;
+        string value = current switch
+        {
+            "Visualizer" => "Visualizer",
+            "VisualizerPanel" => "Beside the art",
+            "VisualizerFill" => "Whole radio",
+            _ => "Album art",
+        };
+        var root = Submenu("Screen", ScreenIcon, value);
+        root.Items.Add(Choice("Album art", value == "Album art", () => SetScreen("Art")));
+        root.Items.Add(Choice("Visualizer", current == "Visualizer", () => SetScreen("Visualizer"), "V"));
+        root.Items.Add(Choice("Visualizer beside the album art", current == "VisualizerPanel", () => SetScreen("VisualizerPanel")));
+        root.Items.Add(Choice("Visualizer on the whole radio", current == "VisualizerFill", () => SetScreen("VisualizerFill"), "Z"));
+        return root;
+    }
+
+    public static void SetScreen(string screen)
+    {
+        var settings = App.Instance.Settings;
+        settings.Current.WidgetScreen = screen;
+        settings.Save();
+        App.Instance.RefreshWidgetLayout();
+    }
+
+    private static string OnOff(bool on) => on ? "On" : "Off";
+
+    /// <summary>VU meters submenu: show or hide them, their look, what they measure and where they sit.</summary>
+    public static MenuItem MetersMenu()
+    {
+        var s = App.Instance.Settings.Current;
+        var root = Submenu("VU meters", MetersIcon, OnOff(s.VuMeters));
+        root.Items.Add(Toggle("Show VU meters", s.VuMeters, ToggleMeters, "M"));
+        Section(root, "Look");
+        foreach (var theme in VuTheme.All)
+        {
+            var key = theme.Key;
+            root.Items.Add(Choice(theme.Name, s.VuMeterTheme == key, () => ChangeMeters(x =>
+            {
+                x.VuMeterTheme = key;
+                x.VuMeters = true;
+            })));
+        }
+        Section(root, "Needles show");
+        root.Items.Add(Choice("Left and right", s.VuMeterMode != "Tone", () => ChangeMeters(x => x.VuMeterMode = "Stereo")));
+        root.Items.Add(Choice("Bass and treble", s.VuMeterMode == "Tone", () => ChangeMeters(x => x.VuMeterMode = "Tone")));
+        AddPosition(root, s.VuMeterPosition != "Below", above => ChangeMeters(x => x.VuMeterPosition = above ? "Above" : "Below"));
+        return root;
+    }
+
+    public static void ToggleMeters() => ChangeMeters(x => x.VuMeters = !x.VuMeters);
+
+    /// <summary>Panel finish submenu: the VU meters' own metal, the other metals, and the light and dark woods.</summary>
+    public static MenuItem FinishMenu()
+    {
+        var finish = PanelFinish.Find(App.Instance.Settings.Current.PanelFinish);
+        var current = finish?.Key ?? PanelFinish.MatchKey;
+        var root = Submenu("Panel finish", FinishIcon, finish?.Name ?? "Matches the meters");
+        root.Items.Add(Choice("Match the VU meters", current == PanelFinish.MatchKey, () => SetFinish(PanelFinish.MatchKey)));
+        AddGroup("Metal", f => f.Kind == FinishKind.Metal);
+        AddGroup("Light wood", f => f.Kind == FinishKind.Wood && f.Light);
+        AddGroup("Dark wood", f => f.Kind == FinishKind.Wood && !f.Light);
+        return root;
+
+        void AddGroup(string title, Func<PanelFinish, bool> include)
+        {
+            Section(root, title);
+            foreach (var f in PanelFinish.All.Where(include))
+            {
+                var key = f.Key;
+                root.Items.Add(Choice(f.Name, current == key, () => SetFinish(key)));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Backlight submenu: the LED strip behind the radio, on or off, and its effect, colors, brightness, speed and
+    /// size. Choosing any of them turns it on.
+    /// </summary>
+    public static MenuItem BacklightMenu()
+    {
+        var s = App.Instance.Settings.Current;
+        var effect = Backlight.FindEffect(s.BacklightEffect);
+        var root = Submenu("Backlight", LightIcon, s.Backlight ? effect.Name : "Off");
+        root.Items.Add(Toggle("Light up the wall behind the radio", s.Backlight, Backlight.Toggle, "L"));
+        Section(root);
+
+        var effects = Submenu("Effect", null, effect.Name);
+        foreach (var e in Backlight.Effects.Where(e => !e.Music)) effects.Items.Add(EffectChoice(e));
+        Section(effects, "To the music");
+        foreach (var e in Backlight.Effects.Where(e => e.Music)) effects.Items.Add(EffectChoice(e));
+        root.Items.Add(effects);
+
+        var chosen = Backlight.FindSet(s.BacklightColors);
+        string colorsValue = s.BacklightAlbumColors ? "Album art"
+            : chosen?.Name ?? (s.BacklightColors.Count == 1
+                ? Backlight.Colors.FirstOrDefault(c => string.Equals(c.Hex, s.BacklightColors[0], StringComparison.OrdinalIgnoreCase))?.Name ?? "1 color"
+                : $"{s.BacklightColors.Count} colors");
+        var colors = Submenu("Colors", null, colorsValue);
+        colors.Items.Add(Toggle("Match the album art", s.BacklightAlbumColors,
+            () => Backlight.Change(x => { x.BacklightAlbumColors = !x.BacklightAlbumColors; x.Backlight = true; })));
+        Section(colors, "One color");
+        foreach (var set in Backlight.ColorSets.Where(c => c.Colors.Length == 1)) colors.Items.Add(SetChoice(set));
+        Section(colors, "Several colors");
+        foreach (var set in Backlight.ColorSets.Where(c => c.Colors.Length > 1)) colors.Items.Add(SetChoice(set));
+        Section(colors);
+        colors.Items.Add(Command("Pick your own colors…", PaletteIcon, App.Instance.ShowSettingsPage));
+        root.Items.Add(colors);
+
+        var levels = new[] { ("Dim", 0.15), ("Low", 0.35), ("Medium", 0.6), ("High", 0.8), ("Bright", 1.0) };
+        var brightness = Submenu("Brightness", null, $"{Math.Round(s.BacklightBrightness * 100)}%");
+        foreach (var (label, value) in levels)
+        {
+            double v = value;
+            brightness.Items.Add(Choice($"{label} ({Math.Round(v * 100)}%)", Math.Abs(s.BacklightBrightness - v) < 0.01,
+                () => Backlight.Change(x => { x.BacklightBrightness = v; x.Backlight = true; })));
+        }
+        root.Items.Add(brightness);
+
+        var speeds = new[] { ("Slow", 0.5), ("Normal", 1.0), ("Fast", 1.8), ("Very fast", 2.8) };
+        var speed = Submenu("Speed", null, speeds.FirstOrDefault(x => Math.Abs(s.BacklightSpeed - x.Item2) < 0.01).Item1 ?? $"{s.BacklightSpeed:0.#}×");
+        foreach (var (label, value) in speeds)
+        {
+            double v = value;
+            speed.Items.Add(Choice(label, Math.Abs(s.BacklightSpeed - v) < 0.01,
+                () => Backlight.Change(x => { x.BacklightSpeed = v; x.Backlight = true; })));
+        }
+        root.Items.Add(speed);
+
+        var size = Backlight.FindSize(s.BacklightSize);
+        var sizes = Submenu("Glow size", null, size.Name);
+        foreach (var option in Backlight.Sizes)
+        {
+            var key = option.Key;
+            sizes.Items.Add(Choice(option.Name, size.Key == key, () => Backlight.Change(x => { x.BacklightSize = key; x.Backlight = true; })));
+        }
+        root.Items.Add(sizes);
+
+        Section(root);
+        root.Items.Add(Command("More backlight settings…", null, App.Instance.ShowSettingsPage));
+        return root;
+
+        MenuItem EffectChoice(BacklightEffect e)
+        {
+            var key = e.Key;
+            return Choice(e.Name, effect.Key == key, () => Backlight.Change(x => { x.BacklightEffect = key; x.Backlight = true; }));
+        }
+
+        MenuItem SetChoice(BacklightColorSet set) =>
+            Choice(set.Name, !s.BacklightAlbumColors && chosen == set, () => Backlight.Change(x =>
+            {
+                x.BacklightColors = set.Colors.ToList();
+                x.BacklightAlbumColors = false;
+                x.Backlight = true;
+            }));
+    }
+
+    /// <summary>Changes the panel's finish on the radio (and the setting), redrawing every unit on it.</summary>
+    public static void SetFinish(string key)
+    {
+        var settings = App.Instance.Settings;
+        settings.Current.PanelFinish = PanelFinish.Find(key)?.Key ?? PanelFinish.MatchKey;
+        settings.Save();
+        PanelFinish.Use(settings.Current.PanelFinish);
+    }
+
+    /// <summary>Spectrum analyzer submenu: show or hide it, its look, its pattern and where it sits.</summary>
+    public static MenuItem SpectrumMenu()
+    {
+        var s = App.Instance.Settings.Current;
+        var root = Submenu("Spectrum analyzer", SpectrumIcon, OnOff(s.SpectrumAnalyzer));
+        root.Items.Add(Toggle("Show spectrum analyzer", s.SpectrumAnalyzer, ToggleSpectrum, "S"));
+        Section(root, "Look");
+        string look = SpectrumDeck.FindLook(s.SpectrumLook).Key;
+        foreach (var option in SpectrumDeck.Looks)
+        {
+            var key = option.Key;
+            root.Items.Add(Choice(option.Name, look == key, () => ChangeMeters(x =>
+            {
+                x.SpectrumLook = key;
+                x.SpectrumAnalyzer = true;
+            })));
+        }
+        Section(root, "Pattern");
+        string pattern = SpectrumDeck.FindPattern(s.SpectrumPattern).Key;
+        foreach (var option in SpectrumDeck.Patterns)
+        {
+            var key = option.Key;
+            root.Items.Add(Choice(option.Name, pattern == key, () => ChangeMeters(x =>
+            {
+                x.SpectrumPattern = key;
+                x.SpectrumAnalyzer = true;
+            })));
+        }
+        AddPosition(root, s.SpectrumPosition != "Below", above => ChangeMeters(x => x.SpectrumPosition = above ? "Above" : "Below"));
+        return root;
+    }
+
+    public static void ToggleSpectrum() => ChangeMeters(x => x.SpectrumAnalyzer = !x.SpectrumAnalyzer);
+
+    /// <summary>Equalizer submenu: show or hide the unit, switch it in or out, presets, and where it sits.</summary>
+    public static MenuItem EqualizerMenu()
+    {
+        var app = App.Instance;
+        var s = app.Settings.Current;
+        var eq = app.Player.Equalizer;
+        var names = PlayerService.GetEqualizerPresets();
+        var root = Submenu("Equalizer", EqualizerIcon, OnOff(s.EqualizerUnit));
+        root.Items.Add(Toggle("Show equalizer", s.EqualizerUnit, ToggleEqualizer, "E"));
+        Section(root, "Sound");
+        root.Items.Add(Toggle("Equalizer in", eq.On, () => eq.On = !eq.On));
+        root.Items.Add(Toggle("Low cut (75 Hz)", eq.LowCut, () => eq.LowCut = !eq.LowCut));
+        var presets = Submenu("Preset", ListIcon, eq.On ? eq.PresetName : "Out");
+        for (int i = 0; i < names.Count; i++)
+        {
+            int index = i;
+            presets.Items.Add(Choice(names[i], eq.On && eq.Preset == i, () => app.Player.LoadEqualizerPreset(index)));
+        }
+        root.Items.Add(presets);
+        root.Items.Add(Command("Flat (all faders to 0 dB)", ResetIcon, eq.Flat));
+        Section(root, "Faders");
+        root.Items.Add(Toggle("Light by loudness (FBQ)", eq.Fbq, () => eq.Fbq = !eq.Fbq));
+        AddPosition(root, s.EqualizerPosition == "Above", above => ChangeMeters(x => x.EqualizerPosition = above ? "Above" : "Below"));
+        return root;
+    }
+
+    public static void ToggleEqualizer() => ChangeMeters(x => x.EqualizerUnit = !x.EqualizerUnit);
+
+    /// <summary>World map submenu: show or hide it, whose stations, and where it sits.</summary>
+    public static MenuItem MapMenu()
+    {
+        var s = App.Instance.Settings.Current;
+        bool all = s.WidgetMapSource != MapPageViewModel.LibrarySource;
+        var root = Submenu("World map", MapIcon, OnOff(s.WidgetMap));
+        root.Items.Add(Toggle("Show world map", s.WidgetMap, ToggleMap, "W"));
+        Section(root, "Stations");
+        root.Items.Add(Choice("Every station", all, () => ChangeMeters(x =>
+        {
+            x.WidgetMapSource = MapPageViewModel.DirectorySource;
+            x.WidgetMap = true;
+        })));
+        root.Items.Add(Choice("Your stations", !all, () => ChangeMeters(x =>
+        {
+            x.WidgetMapSource = MapPageViewModel.LibrarySource;
+            x.WidgetMap = true;
+        })));
+        AddPosition(root, s.WidgetMapPosition != "Below", above => ChangeMeters(x => x.WidgetMapPosition = above ? "Above" : "Below"));
+        return root;
+    }
+
+    public static void ToggleMap() => ChangeMeters(x => x.WidgetMap = !x.WidgetMap);
+
+    /// <summary>The "Position" group of a unit's submenu: above or below the radio.</summary>
+    private static void AddPosition(MenuItem root, bool isAbove, Action<bool> set)
+    {
+        Section(root, "Position");
+        root.Items.Add(Choice("Above the radio", isAbove, () => set(true)));
+        root.Items.Add(Choice("Below the radio", !isAbove, () => set(false)));
+    }
+
+    public static void NextSpectrumLook() => ChangeMeters(x => x.SpectrumLook = Next(SpectrumDeck.Looks, SpectrumDeck.FindLook(x.SpectrumLook)));
+
+    public static void NextSpectrumPattern() => ChangeMeters(x => x.SpectrumPattern = Next(SpectrumDeck.Patterns, SpectrumDeck.FindPattern(x.SpectrumPattern)));
+
+    private static string Next(IReadOnlyList<SpectrumOption> options, SpectrumOption current)
+    {
+        int i = 0;
+        while (i < options.Count && options[i] != current) i++;
+        return options[(i + 1) % options.Count].Key;
+    }
+
+    public static void ToggleMeterMode() => ChangeMeters(x => x.VuMeterMode = x.VuMeterMode == "Tone" ? "Stereo" : "Tone");
+
+    public static void ChangeMeters(Action<AppSettings> change)
+    {
+        var settings = App.Instance.Settings;
+        change(settings.Current);
+        settings.Save();
+        App.Instance.RefreshWidgetLayout();
+    }
+
+    /// <summary>Visualizer submenu: full screen, presets, how often they change, and which style.</summary>
+    public static MenuItem VisualizerMenu()
+    {
+        var app = App.Instance;
+        var vis = app.Visualizer;
+        var settings = app.Settings;
+        var root = Submenu("Visualizer", VisualizerIcon, null);
+        root.Items.Add(Command("Full screen", FullScreenIcon, app.ShowVisualizer, "F11"));
+        if (!vis.IsAvailable)
+        {
+            root.Items.Add(new MenuItem { Header = vis.Error, IsEnabled = false });
+            return root;
+        }
+        Section(root, "Presets");
+        root.Items.Add(Command("Next preset", NextIcon, vis.NextPreset));
+        root.Items.Add(Command("Previous preset", PreviousIcon, vis.PreviousPreset));
+        root.Items.Add(Toggle("Keep this preset", vis.IsLocked, () => vis.IsLocked = !vis.IsLocked));
+
+        var timings = new[] { ("Every 10 seconds", 10), ("Every 20 seconds", 20), ("Every 30 seconds", 30), ("Every minute", 60), ("Every 2 minutes", 120), ("Never", 0) };
+        int seconds = settings.Current.VisualizerPresetSeconds;
+        var every = Submenu("Change preset", TimerIcon, timings.FirstOrDefault(t => t.Item2 == seconds).Item1 ?? $"Every {seconds} seconds");
+        foreach (var (label, value) in timings)
+        {
+            int v = value;
+            every.Items.Add(Choice(label, seconds == v, () =>
+            {
+                settings.Current.VisualizerPresetSeconds = v;
+                settings.Save();
+                vis.ApplySettings();
+            }));
+        }
+        root.Items.Add(every);
+
+        var current = settings.Current.VisualizerCategory ?? "";
+        var styles = Submenu("Style", PaletteIcon, current.Length == 0 ? "All styles" : current);
+        styles.Items.Add(Choice("All styles", current.Length == 0, () => SetCategory("")));
+        if (vis.Categories.Count > 0) Section(styles);
+        foreach (var c in vis.Categories)
+        {
+            var category = c;
+            styles.Items.Add(Choice(category, current == category, () => SetCategory(category)));
+        }
+        if (vis.Categories.Count == 0) styles.Items.Add(new MenuItem { Header = "Start the visualizer to see its styles", IsEnabled = false });
+        root.Items.Add(styles);
+        return root;
+
+        void SetCategory(string category)
+        {
+            settings.Current.VisualizerCategory = category;
+            settings.Save();
+            vis.ApplySettings();
+        }
+    }
+
+    // ------------------------------------------------------------------ building blocks (see Themes/Menus.xaml)
+
+    /// <summary>An item that does something, with an icon and its shortcut key.</summary>
+    public static MenuItem Command(string header, string? icon, Action action, string? shortcut = null)
+    {
+        var item = new MenuItem { Header = header, Icon = icon, InputGestureText = shortcut ?? "" };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    /// <summary>Something that's on or off: a check mark shows when it's on.</summary>
+    public static MenuItem Toggle(string header, bool on, Action action, string? shortcut = null)
+    {
+        var item = new MenuItem { Header = header, IsCheckable = true, IsChecked = on, InputGestureText = shortcut ?? "" };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    /// <summary>One of several choices: a dot marks the one chosen.</summary>
+    public static MenuItem Choice(string header, bool chosen, Action action, string? shortcut = null)
+    {
+        var item = new MenuItem { Header = header, IsCheckable = true, IsChecked = chosen, Tag = "Choice", InputGestureText = shortcut ?? "" };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    /// <summary>A submenu, with an icon and what it's set to now (shown in gray beside it).</summary>
+    public static MenuItem Submenu(string header, string? icon, string? value) =>
+        new() { Header = header, Icon = icon, InputGestureText = value ?? "" };
+
+    /// <summary>A small heading over a group of items.</summary>
+    public static MenuItem Heading(string text) =>
+        new() { Header = text, Style = (Style)Application.Current.FindResource("MenuHeading") };
+
+    /// <summary>Starts a new group: a line (unless the menu is empty or already ends with one), then a heading if given.</summary>
+    public static void Section(ItemsControl menu, string? heading = null)
+    {
+        if (menu.Items.Count > 0 && menu.Items[^1] is not Separator) menu.Items.Add(new Separator());
+        if (heading != null) menu.Items.Add(Heading(heading));
+    }
+}
+
+/// <summary>Puts the VU meters, analyzer, equalizer and map above or below a radio, or hides them, without moving the radio itself.</summary>
+internal static class WidgetUnits
+{
+    /// <summary>
+    /// Shows or hides the VU meters, the spectrum analyzer, the equalizer and the world map, above or below the radio,
+    /// without moving the radio on screen. The window's grid has nine rows: map, meters, analyzer and equalizer above,
+    /// the radio (row 4), then equalizer, analyzer, meters and map below. <paramref name="above"/> and
+    /// <paramref name="below"/> are each unit's margins in those positions.
+    /// </summary>
+    public static void Apply(Window window, FrameworkElement radio, FrameworkElement meterHost, VuMeterDeck meters,
+        FrameworkElement spectrumHost, SpectrumDeck spectrum, FrameworkElement equalizerHost, EqualizerDeck equalizer,
+        FrameworkElement mapHost, MapDeck map, Thickness above, Thickness below)
+    {
+        var s = App.Instance.Settings.Current;
+        bool track = window.IsLoaded && window.IsVisible;
+        var before = track ? radio.TranslatePoint(new Point(), window) : default;
+
+        Place(mapHost, s.WidgetMap, s.WidgetMapPosition == "Below", 0, 8, above, below);
+        Place(meterHost, s.VuMeters, s.VuMeterPosition == "Below", 1, 7, above, below);
+        Place(spectrumHost, s.SpectrumAnalyzer, s.SpectrumPosition == "Below", 2, 6, above, below);
+        Place(equalizerHost, s.EqualizerUnit, s.EqualizerPosition != "Above", 3, 5, above, below);
+        equalizer.PlateKey = s.VuMeterTheme;
+        map.PlateKey = s.VuMeterTheme;
+        WidgetMap.Sync(map);
+        meters.ThemeKey = s.VuMeterTheme;
+        meters.ToneMode = s.VuMeterMode == "Tone";
+        spectrum.LookKey = s.SpectrumLook;
+        spectrum.PatternKey = s.SpectrumPattern;
+        if (!track) return;
+
+        window.UpdateLayout();
+        var after = radio.TranslatePoint(new Point(), window);
+        if (Math.Abs(after.X - before.X) > 0.5) window.Left -= after.X - before.X;
+        if (Math.Abs(after.Y - before.Y) > 0.5) window.Top -= after.Y - before.Y;
+        window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => WidgetPlacement.KeepOnScreen(window));
+    }
+
+    private static void Place(FrameworkElement unit, bool show, bool isBelow, int aboveRow, int belowRow, Thickness above, Thickness below)
+    {
+        unit.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        Grid.SetRow(unit, isBelow ? belowRow : aboveRow);
+        unit.Margin = isBelow ? below : above;
+    }
+}
+
+/// <summary>Connects a radio's world map unit to the app: its stations, playing them, and the MINE / ALL keys.</summary>
+internal static class WidgetMap
+{
+    private static bool ShowsAll => App.Instance.Settings.Current.WidgetMapSource != MapPageViewModel.LibrarySource;
+
+    public static void Attach(MapDeck deck)
+    {
+        var app = App.Instance;
+        MapActions.Attach(deck.Map, () => deck.Map.Stations);
+        deck.ShowsAll = ShowsAll;
+        EventHandler onChanged = (_, _) =>
+        {
+            if (deck.IsVisible) Refresh(deck);
+        };
+        deck.Loaded += (_, _) =>
+        {
+            app.StationMap.Changed -= onChanged;
+            app.StationMap.Changed += onChanged;
+        };
+        deck.Unloaded += (_, _) => app.StationMap.Changed -= onChanged;
+        // The station list is only fetched (or read from this PC) once the map is on screen
+        deck.IsVisibleChanged += (_, _) =>
+        {
+            if (deck.IsVisible) _ = LoadAsync(deck);
+        };
+        deck.SourceClicked += (_, all) => WidgetMenu.ChangeMeters(x =>
+            x.WidgetMapSource = all ? MapPageViewModel.DirectorySource : MapPageViewModel.LibrarySource);
+    }
+
+    /// <summary>Follows the settings after they changed (e.g. MINE / ALL from the menu).</summary>
+    public static void Sync(MapDeck deck)
+    {
+        if (deck.ShowsAll == ShowsAll) return;
+        deck.ShowsAll = ShowsAll;
+        if (deck.IsVisible) _ = LoadAsync(deck);
+    }
+
+    private static void Refresh(MapDeck deck) => deck.Map.Stations = App.Instance.StationMap.Build(deck.ShowsAll);
+
+    private static async Task LoadAsync(MapDeck deck)
+    {
+        try
+        {
+            Refresh(deck);
+            await App.Instance.StationMap.LoadAsync(deck.ShowsAll, refresh: false);
+            Refresh(deck);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Loading the radio's map failed", ex);
+        }
+    }
+}

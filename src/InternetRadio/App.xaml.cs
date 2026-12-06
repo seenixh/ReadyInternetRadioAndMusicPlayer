@@ -1,0 +1,378 @@
+﻿using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Threading;
+using InternetRadio.Services;
+using InternetRadio.Services.Visualizer;
+using InternetRadio.ViewModels;
+using InternetRadio.Views;
+using LibVLCSharp.Shared;
+
+namespace InternetRadio;
+
+public partial class App : Application
+{
+    /// <summary>The app's name, as shown in titles, messages and the notification area.</summary>
+    public const string AppName = "Ready Internet Radio and Music Player";
+
+    private Mutex? _singleInstance;
+    private EventWaitHandle? _activateSignal;
+    private MainWindow? _mainWindow;
+    private Window? _widget;
+    private VisualizerWindow? _visualizerWindow;
+    private bool _exiting;
+    private bool _started;
+    private string? _lastNotifiedTrack;
+
+    public static App Instance => (App)Current;
+    public static HttpClient Http { get; } = CreateHttpClient();
+
+    public SettingsService Settings { get; private set; } = null!;
+    public LibraryService Library { get; private set; } = null!;
+    public MusicLibraryService Music { get; private set; } = null!;
+    public RadioBrowserClient Directory { get; private set; } = null!;
+    public PlayerService Player { get; private set; } = null!;
+    public StreamRecorder Recorder { get; private set; } = null!;
+    public SleepTimerService SleepTimer { get; private set; } = null!;
+    public AlarmService Alarm { get; private set; } = null!;
+    public HealthCheckService Health { get; private set; } = null!;
+    public WeatherService Weather { get; private set; } = null!;
+    public AlbumArtService AlbumArt { get; private set; } = null!;
+    public StationMapService StationMap { get; private set; } = null!;
+    public StationSongProbe SongProbe { get; private set; } = null!;
+    public VisualizerService Visualizer { get; private set; } = null!;
+    public TrayService? Tray { get; private set; }
+    public MediaControlsService? MediaControls { get; private set; }
+    public MainViewModel? MainViewModel { get; private set; }
+
+    public bool IsWidgetVisible => _widget is { IsVisible: true };
+    public bool IsMainWindowVisible => _mainWindow is { IsVisible: true };
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        // ---- single instance: a second launch just brings the first one forward
+        string user = Environment.UserName;
+        _singleInstance = new Mutex(true, $"InternetRadio.SingleInstance.{user}", out bool isFirst);
+        _activateSignal = new EventWaitHandle(false, EventResetMode.AutoReset, $"InternetRadio.Activate.{user}");
+        if (!isFirst)
+        {
+            _activateSignal.Set();
+            Shutdown();
+            return;
+        }
+        var listener = new Thread(() =>
+        {
+            while (_activateSignal.WaitOne())
+            {
+                if (_exiting) break;
+                Dispatcher.InvokeAsync(ShowMainWindow);
+            }
+        }) { IsBackground = true, Name = "ActivationListener" };
+        listener.Start();
+
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += (_, args) => Log.Error("Unhandled exception", args.ExceptionObject as Exception);
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            Log.Error("Unobserved task exception", args.Exception);
+            args.SetObserved();
+        };
+
+        base.OnStartup(e);
+
+        Settings = new SettingsService();
+        Settings.Load();
+        ApplyTheme(Settings.Current.Theme);
+        Controls.PanelFinish.Use(Settings.Current.PanelFinish);
+
+        Library = new LibraryService();
+        Library.Load();
+        Music = new MusicLibraryService();
+        Music.Load();
+
+        try
+        {
+            Core.Initialize();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("LibVLC failed to load", ex);
+            MessageBox.Show($"The audio engine (LibVLC) could not be loaded, so {AppName} can't start.\n\n" + ex.Message,
+                AppName, MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown();
+            return;
+        }
+
+        FaviconCache.Http = Http;
+        Directory = new RadioBrowserClient(Http);
+        Player = new PlayerService(Settings, Library, Directory, Http);
+        Recorder = new StreamRecorder(Http, Settings);
+        SleepTimer = new SleepTimerService(Player, Settings);
+        Alarm = new AlarmService(Player, Library, Settings);
+        Health = new HealthCheckService(Http);
+        Weather = new WeatherService(Directory, Library, Settings);
+        Weather.Load();
+        Player.FindStation = id => Weather.Find(id) ?? Music.FindStation(id);
+        AlbumArt = new AlbumArtService(Player, Settings, Http) { LocalArt = Music.GetCoverAsync };
+        StationMap = new StationMapService(Library, Directory);
+        SongProbe = new StationSongProbe(Http, Player);
+        Visualizer = new VisualizerService(Settings);
+        Visualizer.OutputGain = () => Player.OutputGain;
+
+        Tray = new TrayService(this);
+        MediaControls = MediaControlsService.TryCreate(Player);
+
+        Player.TrackChanged += OnTrackChanged;
+        Player.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(PlayerService.State) or nameof(PlayerService.CurrentStation) or nameof(PlayerService.NowPlaying))
+                Tray?.UpdateTooltip(Player.CurrentStation?.Name, Player.NowPlaying, Player.IsActive);
+            if (args.PropertyName == nameof(PlayerService.CurrentStation) && Recorder.IsRecording &&
+                !ReferenceEquals(Recorder.Station, Player.CurrentStation))
+                Recorder.Stop();
+        };
+        SleepTimer.Elapsed += (_, _) => Tray?.Notify("Sleep timer", "Good night — the radio has been switched off.");
+        Alarm.Fired += (_, station) => Tray?.Notify("Good morning!", $"Your alarm is playing {station.Name}.");
+        Recorder.Finished += (_, result) =>
+        {
+            if (result.Error != null) Tray?.Notify("Recording stopped", result.Error);
+            else if (result.File != null) Tray?.Notify("Recording saved", Path.GetFileName(result.File));
+        };
+
+        MainViewModel = new MainViewModel(this);
+
+        bool autostart = e.Args.Contains("--autostart", StringComparer.OrdinalIgnoreCase);
+        bool startHidden = (autostart && Settings.Current.StartMinimized) || e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
+        if (!startHidden) ShowMainWindow();
+        if (Settings.Current.WidgetVisible || e.Args.Contains("--widget", StringComparer.OrdinalIgnoreCase)) ShowWidget();
+        if (startHidden && !IsWidgetVisible)
+            Tray.Notify(AppName, "Running in the notification area. Click the radio icon to open it.");
+
+        if (Settings.Current.ResumeOnStartup && Library.Get(Settings.Current.LastStationId) is { } last)
+            Player.Play(last);
+        else if (Settings.Current.ResumeOnStartup && Music.FindStation(Settings.Current.LastStationId ?? "") is { } song)
+            Player.Play(song, Music.Tracks.Select(t => t.Station).ToList());
+
+        // Look for songs added to (or changed in) the music folders since last time, once the app has settled
+        if (Music.Folders.Count > 0 || Music.Files.Count > 0)
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _ = Music.ScanAsync());
+
+        _started = true;
+        Log.Info("Started");
+    }
+
+    // ------------------------------------------------------------------ windows
+
+    public void ShowMainWindow()
+    {
+        if (_exiting || MainViewModel == null) return;
+        if (_mainWindow == null)
+        {
+            _mainWindow = new MainWindow(MainViewModel);
+            _mainWindow.Closed += (_, _) => _mainWindow = null;
+        }
+        _mainWindow.Show();
+        if (_mainWindow.WindowState == WindowState.Minimized) _mainWindow.WindowState = WindowState.Normal;
+        _mainWindow.Activate();
+    }
+
+    public void ShowSettingsPage()
+    {
+        ShowMainWindow();
+        MainViewModel?.Navigate(ViewModels.SectionKind.Settings);
+    }
+
+    public void ShowWeatherPage()
+    {
+        ShowMainWindow();
+        MainViewModel?.Navigate(ViewModels.SectionKind.Weather);
+    }
+
+    /// <summary>Main window was closed by the user.</summary>
+    public void OnMainWindowClosed()
+    {
+        if (_exiting) return;
+        if (Settings.Current.CloseToTray)
+        {
+            if (!Settings.Current.TrayHintShown)
+            {
+                Settings.Current.TrayHintShown = true;
+                Settings.Save();
+                Tray?.Notify("Still playing", $"{AppName} keeps running in the notification area. Right-click the radio icon to exit.");
+            }
+            return;
+        }
+        if (!IsWidgetVisible) ExitApp();
+    }
+
+    public void ShowWidget()
+    {
+        if (_exiting || MainViewModel == null) return;
+        if (_widget == null)
+        {
+            var vm = new WidgetViewModel(this);
+            Window widget = Settings.Current.WidgetStyle == "Vintage" ? new RadioWidget(vm) : new ModernRadio(vm);
+            widget.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_widget, widget)) _widget = null;
+            };
+            _widget = widget;
+        }
+        _widget.Show();
+        _widget.Activate();
+        Settings.Current.WidgetVisible = true;
+        Settings.Save();
+        MainViewModel.RaiseWidgetVisibility();
+    }
+
+    public void HideWidget()
+    {
+        if (_exiting) return;
+        (_widget as IRadioWidget)?.CloseFromApp();
+        _widget = null;
+        Settings.Current.WidgetVisible = false;
+        Settings.Save();
+        MainViewModel?.RaiseWidgetVisibility();
+        if (!IsMainWindowVisible && !Settings.Current.CloseToTray) ExitApp();
+    }
+
+    public void ToggleWidget()
+    {
+        if (IsWidgetVisible) HideWidget();
+        else ShowWidget();
+    }
+
+    public void RefreshWidgetLayout() => (_widget as IRadioWidget)?.ApplyLayoutSettings();
+
+    /// <summary>Switches between the modern and the vintage radio, keeping it where it was.</summary>
+    public void SetWidgetStyle(string style)
+    {
+        if (Settings.Current.WidgetStyle == style && _widget != null) return;
+        Settings.Current.WidgetStyle = style;
+        Settings.Save();
+        if (_widget == null) return;
+        var old = _widget;
+        _widget = null;
+        (old as IRadioWidget)?.CloseFromApp();
+        ShowWidget();
+    }
+
+    /// <summary>Opens the full-screen visualizer on the screen of whichever window asked for it.</summary>
+    public void ShowVisualizer()
+    {
+        if (_exiting) return;
+        if (_visualizerWindow != null)
+        {
+            _visualizerWindow.Activate();
+            return;
+        }
+        var near = Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? _widget ?? (Window?)_mainWindow;
+        _visualizerWindow = new VisualizerWindow(near);
+        _visualizerWindow.Closed += (_, _) => _visualizerWindow = null;
+        _visualizerWindow.Show();
+    }
+
+    public void ApplyTheme(string theme)
+    {
+        ThemeMode = theme switch
+        {
+            "Light" => ThemeMode.Light,
+            "Dark" => ThemeMode.Dark,
+            _ => ThemeMode.System,
+        };
+    }
+
+    public void ExitApp()
+    {
+        if (_exiting) return;
+        _exiting = true;
+        try
+        {
+            Recorder?.Stop();
+            Settings?.SaveNow();
+            Library?.SaveNow();
+            Music?.SaveNow();
+            (_widget as IRadioWidget)?.CloseFromApp();
+            _visualizerWindow?.Close();
+            _mainWindow?.Close();
+            MediaControls?.Dispose();
+            Tray?.Dispose();
+            Visualizer?.Dispose();
+            Player?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Error during exit", ex);
+        }
+        _activateSignal?.Set();
+        Shutdown();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if (!_exiting && Settings != null)
+        {
+            try
+            {
+                Settings.SaveNow();
+                Library?.SaveNow();
+                Music?.SaveNow();
+                Tray?.Dispose();
+            }
+            catch { }
+        }
+        _singleInstance?.Dispose();
+        base.OnExit(e);
+    }
+
+    // ------------------------------------------------------------------ notifications & errors
+
+    private void OnTrackChanged(object? sender, TrackChangedEventArgs e)
+    {
+        if (!Settings.Current.ShowNotifications) return;
+        if (_mainWindow is { IsActive: true }) return;
+        var key = e.Station.Id + "|" + e.Title;
+        if (key == _lastNotifiedTrack) return;
+        _lastNotifiedTrack = key;
+        Tray?.Notify(e.Station.Name, e.Title);
+    }
+
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        Log.Error("Unhandled UI exception", e.Exception);
+        e.Handled = true;
+        if (!_started && !_exiting)
+        {
+            // Failing during startup would otherwise leave an invisible process behind.
+            _exiting = true;
+            MessageBox.Show($"{AppName} couldn't start.\n\n" + (e.Exception.InnerException ?? e.Exception).Message +
+                            "\n\nDetails were written to " + AppPaths.LogFile, AppName, MessageBoxButton.OK, MessageBoxImage.Error);
+            try { Tray?.Dispose(); Player?.Dispose(); } catch { }
+            Shutdown(1);
+        }
+    }
+
+    public static void ReportError(string message, Exception ex)
+    {
+        Log.Error(message, ex);
+        var text = ex is HttpRequestException or TaskCanceledException or NotSupportedException or InvalidOperationException
+            ? ex.Message
+            : $"{message}.\n\n{ex.Message}";
+        MessageBox.Show(text, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private static HttpClient CreateHttpClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+            MaxConnectionsPerServer = 16,
+        };
+        var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("InternetRadioDesktop/1.0");
+        return client;
+    }
+}
