@@ -77,6 +77,7 @@ public partial class ModernRadio : Window, IRadioWidget
         _art.PropertyChanged += OnArtChanged;
         _vis.PropertyChanged += OnVisualizerChanged;
         vm.Player.PropertyChanged += OnPlayerChanged;
+        PanelFinish.Changed += OnFinishChanged;
 
         Meters.GainSource = () => _vm.Player.OutputGain;
         Meters.PowerClicked += (_, _) => _vm.Power();
@@ -134,16 +135,6 @@ public partial class ModernRadio : Window, IRadioWidget
         Scale.ScaleX = scale;
         Scale.ScaleY = scale;
         Topmost = s.WidgetTopmost;
-        PinButton.Content = s.WidgetTopmost ? "" : "";
-        PinButton.ToolTip = s.WidgetTopmost ? "Stop keeping on top" : "Keep on top of other windows";
-        MetersButton.ToolTip = s.VuMeters ? "Hide the VU meters (M)" : "Show VU meters (M)";
-        MetersButton.Opacity = s.VuMeters ? 1 : 0.7;
-        SpectrumButton.ToolTip = s.SpectrumAnalyzer ? "Hide the spectrum analyzer (S)" : "Show the spectrum analyzer (S)";
-        SpectrumButton.Opacity = s.SpectrumAnalyzer ? 1 : 0.7;
-        EqualizerButton.ToolTip = s.EqualizerUnit ? "Hide the equalizer (E)" : "Show the equalizer (E)";
-        EqualizerButton.Opacity = s.EqualizerUnit ? 1 : 0.7;
-        MapButton.ToolTip = s.WidgetMap ? "Hide the world map (W)" : "Show the world map (W)";
-        MapButton.Opacity = s.WidgetMap ? 1 : 0.7;
         ApplyPlate();
         WidgetUnits.Apply(this, RadioPart, Meters, Meters, Spectrum, Spectrum, Equalizer, Equalizer, WorldMapDeck, WorldMapDeck,
             above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20));
@@ -160,7 +151,21 @@ public partial class ModernRadio : Window, IRadioWidget
         Plate.ThemeKey = App.Instance.Settings.Current.VuMeterTheme;
         Plate.Grooves = App.Instance.Settings.Current.WidgetGrooves;
         Tuner.Ink = Colors.White;
+        ApplyKeyColors();
     }
+
+    /// <summary>The keys on the screen are the panel's keys, in its finish, like the equalizer's.</summary>
+    private void ApplyKeyColors()
+    {
+        var plate = VuMeterDeck.PlateFor(VuTheme.Find(App.Instance.Settings.Current.VuMeterTheme).Plate);
+        Resources["KeyFace"] = Frozen(new LinearGradientBrush(plate.ButtonTop, plate.ButtonBottom, 90));
+        Resources["KeyFacePressed"] = Frozen(new LinearGradientBrush(
+            VuMeterDeck.Mix(plate.ButtonBottom, Colors.Black, 0.12), VuMeterDeck.Mix(plate.ButtonTop, Colors.Black, 0.08), 90));
+        Resources["KeyShine"] = Frozen(new SolidColorBrush(Color.FromArgb(plate.Light ? (byte)0xE0 : (byte)0x26, 255, 255, 255)));
+        Resources["KeyInk"] = Frozen(new SolidColorBrush(plate.Light ? Color.FromRgb(0x2E, 0x2E, 0x34) : Color.FromRgb(0xC4, 0xC4, 0xCC)));
+    }
+
+    private void OnFinishChanged(object? sender, EventArgs e) => ApplyKeyColors();
 
     /// <summary>Tells the plate where each unit sits, so it can stamp the grooves between them.</summary>
     private void UpdateSeams()
@@ -199,6 +204,7 @@ public partial class ModernRadio : Window, IRadioWidget
         _art.PropertyChanged -= OnArtChanged;
         _vis.PropertyChanged -= OnVisualizerChanged;
         _vm.Player.PropertyChanged -= OnPlayerChanged;
+        PanelFinish.Changed -= OnFinishChanged;
         base.OnClosed(e);
     }
 
@@ -248,7 +254,6 @@ public partial class ModernRadio : Window, IRadioWidget
         Vis.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         NextPresetButton.Visibility = vis && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
         FillButton.Visibility = show && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
-        PanelButton.IsEnabled = VisualizerRuns;
         UpdateCoverButton();
         UpdatePresetText();
         UpdateFace(animate: IsVisible);
@@ -560,7 +565,6 @@ public partial class ModernRadio : Window, IRadioWidget
     }
     private void FullScreen_Click(object sender, RoutedEventArgs e) => App.Instance.ShowVisualizer();
     private void Fill_Click(object sender, RoutedEventArgs e) => ToggleFill();
-    private void Panel_Click(object sender, RoutedEventArgs e) => ToggleBesideArt();
     private void PanelBack_Click(object sender, RoutedEventArgs e) => WidgetMenu.SetScreen("Art");
     private void PanelPane_MouseEnter(object sender, MouseEventArgs e) => Fade(PanelOverlay, 1);
     private void PanelPane_MouseLeave(object sender, MouseEventArgs e) => Fade(PanelOverlay, 0);
@@ -770,15 +774,42 @@ public partial class ModernRadio : Window, IRadioWidget
     private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
     private void Like_Click(object sender, RoutedEventArgs e) => _vm.ToggleLike();
     private void Mute_Click(object sender, RoutedEventArgs e) => _vm.Player.IsMuted = !_vm.Player.IsMuted;
-    private void Library_Click(object sender, RoutedEventArgs e) => App.Instance.ShowMainWindow();
-    private void Meters_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleMeters();
-    private void Spectrum_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleSpectrum();
-    private void Equalizer_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleEqualizer();
-
-    private void Map_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleMap();
     private void Close_Click(object sender, RoutedEventArgs e) => App.Instance.HideWidget();
 
-    private void Pin_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// The Options key: what the radio shows, and keeping it on top, ticked in one menu. It stays open as you tick, so
+    /// you can change several at once.
+    /// </summary>
+    private void Options_Click(object sender, RoutedEventArgs e)
+    {
+        var s = App.Instance.Settings.Current;
+        var menu = new ContextMenu { PlacementTarget = OptionsButton, Placement = PlacementMode.Bottom };
+        menu.Items.Add(WidgetMenu.Heading("Show on the radio"));
+        menu.Items.Add(Option("VU meters", s.VuMeters, WidgetMenu.ToggleMeters, "M"));
+        menu.Items.Add(Option("Spectrum analyzer", s.SpectrumAnalyzer, WidgetMenu.ToggleSpectrum, "S"));
+        menu.Items.Add(Option("Equalizer", s.EqualizerUnit, WidgetMenu.ToggleEqualizer, "E"));
+        menu.Items.Add(Option("World map", s.WidgetMap, WidgetMenu.ToggleMap, "W"));
+        // The visualizer in the controls' place, with the album art staying beside it: only while it can run
+        var beside = Option("Visualizer beside the album art", ScreenSetting == BesideArt, ToggleBesideArt,
+            VisualizerRuns ? null : "while playing");
+        beside.IsEnabled = VisualizerRuns;
+        menu.Items.Add(beside);
+        WidgetMenu.Section(menu);
+        menu.Items.Add(Option("Always on top", s.WidgetTopmost, TogglePin));
+        WidgetMenu.Section(menu);
+        menu.Items.Add(WidgetMenu.Command("Open the library", "\uE8F1", () => App.Instance.ShowMainWindow()));
+        menu.IsOpen = true;
+    }
+
+    /// <summary>An item with a tick, that leaves the menu open when clicked.</summary>
+    private static MenuItem Option(string header, bool on, Action action, string? shortcut = null)
+    {
+        var item = WidgetMenu.Toggle(header, on, action, shortcut);
+        item.StaysOpenOnClick = true;
+        return item;
+    }
+
+    private void TogglePin()
     {
         var s = App.Instance.Settings.Current;
         s.WidgetTopmost = !s.WidgetTopmost;

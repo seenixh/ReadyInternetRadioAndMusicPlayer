@@ -16,8 +16,6 @@
         <SolidColorBrush x:Key="InkDim" Color="#85FFFFFF" />
         <SolidColorBrush x:Key="Hover" Color="#22FFFFFF" />
         <SolidColorBrush x:Key="Press" Color="#38FFFFFF" />
-        <SolidColorBrush x:Key="TrackRest" Color="#33FFFFFF" />
-        <SolidColorBrush x:Key="ThumbFill" Color="#FFFFFFFF" />
 
         <!-- Round icon button on glass -->
         <Style x:Key="Glass" TargetType="Button">
@@ -56,70 +54,143 @@
             <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
         </Style>
 
-        <Style x:Key="GlassTiny" TargetType="Button" BasedOn="{StaticResource Glass}">
-            <Setter Property="Width" Value="23" />
-            <Setter Property="Height" Value="26" />
-            <Setter Property="FontSize" Value="11.5" />
-            <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
-        </Style>
+        <!-- The panel's key colors, like the equalizer's keys (set from the panel's finish in code) -->
+        <LinearGradientBrush x:Key="KeyFace" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FF3B3B40" Offset="0" />
+            <GradientStop Color="#FF1E1E22" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="KeyFacePressed" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#FF1A1A1E" Offset="0" />
+            <GradientStop Color="#FF36363B" Offset="1" />
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="KeyShine" Color="#26FFFFFF" />
+        <SolidColorBrush x:Key="KeyInk" Color="#FFC4C4CC" />
 
-        <!-- The big play button, tinted with the album's color -->
-        <Style x:Key="PlayCircle" TargetType="Button">
-            <Setter Property="Width" Value="54" />
-            <Setter Property="Height" Value="54" />
-            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
-            <Setter Property="FontSize" Value="20" />
-            <Setter Property="Foreground" Value="#FF141418" />
+        <!-- A key like the equalizer's: it stands up off the screen, and goes down when pressed -->
+        <Style x:Key="PanelKey" TargetType="Button">
+            <Setter Property="Foreground" Value="{DynamicResource KeyInk}" />
+            <Setter Property="Padding" Value="9,3,10,4" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Grid x:Name="Root" RenderTransformOrigin="0.5,0.5">
-                            <Grid.RenderTransform>
-                                <ScaleTransform x:Name="Press" />
-                            </Grid.RenderTransform>
-                            <!-- Bound, not DynamicResource: a template's DynamicResource freezes the brush (see AccentBrush) -->
-                            <Ellipse Fill="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                            <Ellipse x:Name="Shine" Fill="#FFFFFFFF" Opacity="0" />
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Grid>
+                            <Border x:Name="Shadow" CornerRadius="4" Margin="0.5,2,0.5,-2" Background="#80000000" />
+                            <Grid x:Name="Cap">
+                                <Border x:Name="Face" CornerRadius="4" Background="{DynamicResource KeyFace}" BorderBrush="#8C000000" BorderThickness="1" />
+                                <Border x:Name="Shine" Height="1" Margin="3,1.5,3,0" VerticalAlignment="Top" Background="{DynamicResource KeyShine}" />
+                                <Border x:Name="Glow" CornerRadius="4" Background="#12FFFFFF" Opacity="0" />
+                                <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Shine" Property="Opacity" Value="0.14" />
+                                <Setter TargetName="Glow" Property="Opacity" Value="1" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Root" Property="RenderTransform">
+                                <Setter TargetName="Cap" Property="RenderTransform">
                                     <Setter.Value>
-                                        <ScaleTransform ScaleX="0.94" ScaleY="0.94" />
+                                        <TranslateTransform Y="1" />
                                     </Setter.Value>
                                 </Setter>
+                                <Setter TargetName="Shadow" Property="Visibility" Value="Hidden" />
+                                <Setter TargetName="Shine" Property="Visibility" Value="Hidden" />
+                                <Setter TargetName="Face" Property="Background" Value="{DynamicResource KeyFacePressed}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Cap" Property="Opacity" Value="0.45" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="IconKey" TargetType="Button" BasedOn="{StaticResource PanelKey}">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontSize" Value="11" />
+        </Style>
 
-        <!-- Band picker: a chip on the screen -->
-        <Style x:Key="ScreenChip" TargetType="Button">
-            <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+        <!-- Play and stop: a metal knob like the equalizer's LEVEL knob, that turns to the mark for what it's doing -->
+        <Style x:Key="KnobButton" TargetType="Button">
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Face" CornerRadius="11" Background="#14FFFFFF" BorderBrush="#30FFFFFF" BorderThickness="1">
-                            <ContentPresenter Margin="8,2,9,3" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Face" Property="Background" Value="#26FFFFFF" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Face" Property="Background" Value="#3AFFFFFF" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
+                        <controls:PowerKnob IsOn="{Binding Player.IsActive}" IsPushed="{TemplateBinding IsPressed}"
+                                            Accent="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Volume: a fader like the equalizer's, on its side, in a slot with a scale either side -->
+        <Style x:Key="FaderBlank" TargetType="RepeatButton">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RepeatButton">
+                        <Border Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Fader" TargetType="Slider">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsMoveToPointEnabled" Value="True" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="TickFrequency" Value="10" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Height="32" Background="Transparent">
+                            <TickBar Placement="Top" Height="4" VerticalAlignment="Top" Margin="0,3,0,0" ReservedSpace="14" Fill="#59FFFFFF" />
+                            <TickBar Placement="Bottom" Height="4" VerticalAlignment="Bottom" Margin="0,0,0,3" ReservedSpace="14" Fill="#59FFFFFF" />
+                            <!-- The slot, with a lit lip along its lower edge so it shows on the dark screen -->
+                            <Border Height="6" Margin="4,0" CornerRadius="2.5" VerticalAlignment="Center"
+                                    BorderBrush="#38FFFFFF" BorderThickness="0,0,0,1">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Color="#FF000000" Offset="0" />
+                                        <GradientStop Color="#FF1C1C20" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource FaderBlank}" Command="Slider.DecreaseLarge" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource FaderBlank}" Command="Slider.IncreaseLarge" />
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="14" Height="22">
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Grid>
+                                                    <Border CornerRadius="2.5" Margin="1,2,-1,-2" Background="#70000000" />
+                                                    <Border CornerRadius="2.5" BorderBrush="#D0000000" BorderThickness="1">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                <GradientStop Color="#FF4C4C52" Offset="0" />
+                                                                <GradientStop Color="#FF151518" Offset="1" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+                                                    <Border Width="1" HorizontalAlignment="Left" Margin="2.5,3,0,3" Background="#26FFFFFF" />
+                                                    <Border Width="1" HorizontalAlignment="Right" Margin="0,3,2.5,3" Background="#26FFFFFF" />
+                                                    <Border Width="2" HorizontalAlignment="Center" Margin="0,3.5" CornerRadius="1" Background="#E8FFFFFF" />
+                                                </Grid>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -146,61 +217,6 @@
                                 <Setter Property="Foreground" Value="#FF141418" />
                             </Trigger>
                         </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Thin volume slider -->
-        <Style x:Key="TrackFill" TargetType="RepeatButton">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RepeatButton">
-                        <Grid Background="Transparent">
-                            <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
-                                    Background="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="TrackEmpty" TargetType="RepeatButton">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RepeatButton">
-                        <Grid Background="Transparent">
-                            <Border Height="4" CornerRadius="2" Background="{DynamicResource TrackRest}" VerticalAlignment="Center" />
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="ThinSlider" TargetType="Slider">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="IsMoveToPointEnabled" Value="True" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Slider">
-                        <Track x:Name="PART_Track" Height="20">
-                            <Track.DecreaseRepeatButton>
-                                <RepeatButton Style="{StaticResource TrackFill}" Command="Slider.DecreaseLarge" />
-                            </Track.DecreaseRepeatButton>
-                            <Track.IncreaseRepeatButton>
-                                <RepeatButton Style="{StaticResource TrackEmpty}" Command="Slider.IncreaseLarge" />
-                            </Track.IncreaseRepeatButton>
-                            <Track.Thumb>
-                                <Thumb Width="12" Height="12">
-                                    <Thumb.Template>
-                                        <ControlTemplate TargetType="Thumb">
-                                            <Ellipse Fill="{DynamicResource ThumbFill}" />
-                                        </ControlTemplate>
-                                    </Thumb.Template>
-                                </Thumb>
-                            </Track.Thumb>
-                        </Track>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -290,29 +306,21 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <!-- Header: band, position, window buttons -->
-                        <DockPanel Margin="0,-3,-6,0">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource GlassTiny}" Content="&#xE921;"
-                                    ToolTip="Hide the radio" Click="Close_Click" />
-                            <Button x:Name="PinButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
-                                    Click="Pin_Click" />
-                            <Button DockPanel.Dock="Right" Style="{StaticResource GlassTiny}" Content="&#xE8F1;"
-                                    ToolTip="Open the library" Click="Library_Click" />
-                            <Button x:Name="MapButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
-                                    Content="&#xE909;" Click="Map_Click" AutomationProperties.Name="World map" />
-                            <Button x:Name="EqualizerButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
-                                    Content="&#xE9E9;" Click="Equalizer_Click" AutomationProperties.Name="Equalizer" />
-                            <Button x:Name="SpectrumButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
-                                    Content="&#xE9D2;" Click="Spectrum_Click" AutomationProperties.Name="Spectrum analyzer" />
-                            <Button x:Name="MetersButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
-                                    Content="&#xEC4A;" Click="Meters_Click" AutomationProperties.Name="VU meters" />
-                            <!-- The visualizer in the controls' place, with the album art staying beside it -->
-                            <Button x:Name="PanelButton" DockPanel.Dock="Right" Style="{StaticResource GlassTiny}"
-                                    Content="&#xE9D9;" Click="Panel_Click" ToolTipService.ShowOnDisabled="True"
-                                    ToolTip="Show the visualizer here, beside the album art (while the radio plays)"
-                                    AutomationProperties.Name="Visualizer beside the album art" />
+                        <!-- Header: the band, the position in it, the radio's options and hiding it -->
+                        <DockPanel Margin="0,1,-1,0">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconKey}" Width="26" Height="22" FontSize="10"
+                                    Content="&#xE921;" ToolTip="Hide the radio" Click="Close_Click" AutomationProperties.Name="Hide the radio" />
+                            <!-- What the radio shows, and keeping it on top: ticked in one menu -->
+                            <Button x:Name="OptionsButton" DockPanel.Dock="Right" Style="{StaticResource PanelKey}" Margin="0,0,6,0"
+                                    Click="Options_Click" ToolTip="Choose what the radio shows" AutomationProperties.Name="Radio options">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Options" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="8.5" Margin="6,2,0,0"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="BandButton" Style="{StaticResource ScreenChip}" Click="Band_Click"
+                                <Button x:Name="BandButton" Style="{StaticResource PanelKey}" Click="Band_Click"
                                         ToolTip="Choose which stations to tune through (B)">
                                     <StackPanel Orientation="Horizontal">
                                         <!-- A lit indicator in the album's color -->
@@ -329,8 +337,7 @@
                                         </Grid>
                                         <TextBlock Text="{Binding BandName}" FontSize="11.5" FontWeight="SemiBold" MaxWidth="120"
                                                    TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="8.5" Margin="6,2,0,0"
-                                                   Foreground="{DynamicResource InkSoft}" />
+                                        <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="8.5" Margin="6,2,0,0" />
                                     </StackPanel>
                                 </Button>
                                 <TextBlock Text="{Binding PositionText}" Foreground="{DynamicResource InkDim}" FontSize="11.5"
@@ -371,28 +378,31 @@
                                               IsOn="{Binding IsOn}" Accent="{DynamicResource Accent}"
                                               MouseWheel="Tuner_MouseWheel" />
 
-                        <!-- Transport -->
-                        <DockPanel Grid.Row="3" Margin="-6,0,0,0">
+                        <!-- Transport: keys like the equalizer's, a knob for play and stop, and a fader for the volume -->
+                        <DockPanel Grid.Row="3" Margin="0,0,0,1">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
                                         MouseWheel="Volume_MouseWheel" Background="Transparent">
-                                <Button Style="{StaticResource GlassSmall}" Click="Mute_Click"
-                                        Content="{Binding Player.IsMuted, Converter={StaticResource MuteGlyph}}" ToolTip="Mute" />
-                                <Slider Style="{StaticResource ThinSlider}" Width="76" Minimum="0" Maximum="100" Margin="2,0,0,0"
-                                        Value="{Binding Player.Volume}" VerticalAlignment="Center" ToolTip="Volume" />
+                                <Button Style="{StaticResource IconKey}" Width="28" Click="Mute_Click"
+                                        Content="{Binding Player.IsMuted, Converter={StaticResource MuteGlyph}}" ToolTip="Mute"
+                                        AutomationProperties.Name="Mute" />
+                                <Slider Style="{StaticResource Fader}" Width="82" Minimum="0" Maximum="100" Margin="6,0,0,0"
+                                        Value="{Binding Player.Volume}" VerticalAlignment="Center" ToolTip="Volume"
+                                        AutomationProperties.Name="Volume" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Style="{StaticResource Glass}" Width="38" Height="38" Content="&#xE892;" FontSize="16"
-                                        ToolTip="Previous station (←)" Click="Prev_Click" />
-                                <Button x:Name="PlayButton" Style="{StaticResource PlayCircle}" Margin="6,0"
-                                        Content="{Binding Player.IsActive, Converter={StaticResource PlayGlyph}}"
-                                        ToolTip="{Binding Player.IsActive, Converter={StaticResource PlayTip}}" Click="Power_Click" />
-                                <Button Style="{StaticResource Glass}" Width="38" Height="38" Content="&#xE893;" FontSize="16"
-                                        ToolTip="Next station (→)" Click="Next_Click" />
-                                <Button Style="{StaticResource Glass}" Margin="6,0,0,0" Click="Fav_Click"
-                                        Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)" />
-                                <Button Style="{StaticResource Glass}" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
+                                <Button Style="{StaticResource IconKey}" Content="&#xE892;" ToolTip="Previous station (←)" Click="Prev_Click"
+                                        AutomationProperties.Name="Previous station" />
+                                <Button x:Name="PlayButton" Style="{StaticResource KnobButton}"
+                                        ToolTip="{Binding Player.IsActive, Converter={StaticResource PlayTip}}" Click="Power_Click"
+                                        AutomationProperties.Name="Play or stop" />
+                                <Button Style="{StaticResource IconKey}" Content="&#xE893;" ToolTip="Next station (→)" Click="Next_Click"
+                                        AutomationProperties.Name="Next station" />
+                                <Button Style="{StaticResource IconKey}" Margin="8,0,0,0" Click="Fav_Click"
+                                        Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)"
+                                        AutomationProperties.Name="Favorite" />
+                                <Button Style="{StaticResource IconKey}" Margin="5,0,0,0" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
                                         Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"
-                                        ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True" />
+                                        ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Like this song" />
                             </StackPanel>
                         </DockPanel>
                     </Grid>

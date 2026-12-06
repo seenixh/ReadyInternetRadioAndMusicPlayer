@@ -119,10 +119,12 @@ Without them the app still builds, but they're left out.
 - To show the song, the app asks that station's own server for its current title after you've hovered over the dot for about half a second, the same way the player reads titles. It remembers the answer for a minute.
 
 **Radio widget.** A radio that stays on the desktop. Pick its style in **Settings** or from its right-click menu.
-- **Modern** (the default): one LCD screen behind glass, set into a brushed-metal panel. It shows the album art, the song, artist and album, a tuning bar and the playback buttons. The metal matches the VU meters' look until you choose a **Panel finish**; the play button and tuning bar take the album cover's color. A groove stamped right across the metal sets each unit on the panel (map, meters, analyzer, radio, equalizer) apart from the next, so they look stacked. For a smooth panel, turn off **Stamp a groove in the metal** in **Settings**.
+- **Modern** (the default): one LCD screen behind glass, set into a brushed-metal panel. It shows the album art, the song, artist and album, a tuning bar, and controls like the equalizer's: keys for previous, next, favorite, like and mute, a metal knob that turns to play or stop, and a volume fader. The metal matches the VU meters' look until you choose a **Panel finish**, and the keys take the finish's colors; the knob's play mark and the tuning bar take the album cover's color. A groove stamped right across the metal sets each unit on the panel (map, meters, analyzer, radio, equalizer) apart from the next, so they look stacked. For a smooth panel, turn off **Stamp a groove in the metal** in **Settings**.
+  - **Options** at the top of the screen opens a menu where you tick what the radio shows: VU meters, spectrum analyzer, equalizer, world map and the visualizer beside the album art, and **Always on top**. It stays open while you tick, so you can change several at once. It also opens the library. The **–** key beside it hides the radio.
+  - Click the knob to play or stop: it turns to the mark for what it's doing, and the play mark lights up while the radio plays. Click along the fader's slot to set the volume there, or drag its cap; scrolling over the volume works too.
   - The picture shows the album art, or the station's logo when there's no cover. Hover over it and choose **Visualizer** to show projectM there instead (or press **V**).
   - While the visualizer plays, hover over it and press the widen button (or **Z**) to spread it across the whole radio. Hover there for the song, the next preset and previous, stop and next. Press the button again, or **Esc**, to bring the controls back. When the radio stops, the controls come back by themselves.
-  - To keep the album art and put the visualizer where the controls are, press the visualizer button at the top of the screen, beside the map and equalizer buttons. It works while the radio plays. Hover over the visualizer for the song, the next preset and previous, stop and next. Press its **✕** button, or **Esc**, to bring the controls back. When the radio stops, the controls come back by themselves, and the visualizer returns when it plays again.
+  - To keep the album art and put the visualizer where the controls are, press **Options** at the top of the screen and tick **Visualizer beside the album art**. It works while the radio plays. Hover over the visualizer for the song, the next preset and previous, stop and next. Press its **✕** button, or **Esc**, to bring the controls back. When the radio stops, the controls come back by themselves, and the visualizer returns when it plays again.
   - Click the tuning bar to jump, or scroll over it to step through stations. The band key at the top switches between all stations, favorites, local stations, local weather, My music and your lists.
   - **Panel finish** in **Settings** (or **Panel finish** in the right-click menu) changes what the units sit in: brushed silver, graphite, black, champagne gold, copper, bronze, blue, red or racing-green anodized metal, the light woods maple, birch, light oak and pine, or the dark woods walnut, mahogany, rosewood and ebony. **Match the VU meters** goes back to the metal that suits the meters' look.
   - Double-click the screen, or press **F11**, for the full-screen visualizer.
@@ -143,13 +145,13 @@ Without them the app still builds, but they're left out.
 - Colors: pick one, or several to mix (in **Settings**, click the colors; the numbers show their order around the radio). There are ready-made sets such as Synthwave, Sunset, Ocean and Party, or the light can take its colors from the album art.
 - Brightness goes from dim to bright, the speed from slow to fast, and the glow comes in three sizes.
 
-**VU meters.** A pair of analog VU meters that sit with the radio. Turn them on with the gauge button on the radio, the **M** key, the right-click menu or **Settings**.
+**VU meters.** A pair of analog VU meters that sit with the radio. Turn them on with **Options** on the modern radio (the gauge button on the vintage one), the **M** key, the right-click menu or **Settings**.
 - On the modern radio they share its panel, above or below the radio. On the vintage radio they sit on their own plate.
 - The needles show left and right, or bass and treble. Click **MODE** on the meters to switch. **POWER** plays or stops the radio.
 - Looks: Emerald, Vintage amber, Ruby, Synthwave, Silver emerald, Silver ruby, Classic, and Album colors (the lamps take the cover's color).
 - The meters allow for the volume setting, so turning the radio down doesn't drop the needles. The red PEAK light flashes on loud peaks.
 
-**Spectrum analyzer.** Shows what's playing split into frequency bands, from deep bass to 16 kHz. Turn it on with the chart button on the radio, the **S** key, the right-click menu or **Settings**.
+**Spectrum analyzer.** Shows what's playing split into frequency bands, from deep bass to 16 kHz. Turn it on with **Options** on the modern radio (the chart button on the vintage one), the **S** key, the right-click menu or **Settings**.
 - It sits on the radio's panel like the VU meters, above or below the radio, and fills the panel's width. If both are on, the analyzer goes nearer the radio.
 - Click the right half of the display for the next look, and the left half for the next pattern. The new name shows for a moment.
 - Ten looks:
@@ -170,7 +172,7 @@ Without them the app still builds, but they're left out.
   - Stereo, up and down: left channel above the line, right channel below.
 - Peaks are held for a moment and then drop. Like the meters, it allows for the volume setting.
 
-**Equalizer.** A 10-band graphic equalizer in the style of a rack EQ, with one fader per octave from 31 Hz to 16 kHz. Turn it on with the sliders button on the radio, the **E** key, the right-click menu or **Settings**.
+**Equalizer.** A 10-band graphic equalizer in the style of a rack EQ, with one fader per octave from 31 Hz to 16 kHz. Turn it on with **Options** on the modern radio (the sliders button on the vintage one), the **E** key, the right-click menu or **Settings**.
 - It sits on the radio's panel like the VU meters, below the radio by default. If several units are on, the equalizer goes nearest the radio.
 - Drag a fader up or down, scroll over it, or double-click it to put it back to 0 dB. Moving a fader switches the equalizer in.
 - **LEVEL** sets the output level from −12 to +6 dB: drag up or down, scroll, or double-click for 0 dB.
@@ -182,7 +184,7 @@ Without them the app still builds, but they're left out.
 - The **Equalizer** setting in **Settings** switches the same equalizer off, to your own faders, or to a preset.
 - **Each station keeps its own equalizer** (in **Settings**, or in the equalizer's submenu on the radio's right-click menu): change the equalizer while a station plays and that station keeps it, for example less bass on a talk station and more on a dance one. Stations you haven't changed use the standard equalizer, and the songs in My music share one. The same submenu puts a station back on the standard equalizer, or makes the one you hear the standard.
 
-**World map unit.** The world map, on the radio's panel. Turn it on with the globe button on the radio, the **W** key, the right-click menu or **Settings**.
+**World map unit.** The world map, on the radio's panel. Turn it on with **Options** on the modern radio (the globe button on the vintage one), the **W** key, the right-click menu or **Settings**.
 - It sits on the radio's panel like the VU meters, above the radio by default. On the vintage radio it has its own plate.
 - It works like the **World map** page: scroll to zoom in and see more stations, drag to move, hover over a dot to see what's on and click it to play.
 - **ZOOM +** and **−** zoom in and out, **WORLD** shows the whole world, and **SHOW MINE / ALL** switches between your stations and every station with a location. The lamp shows which.
