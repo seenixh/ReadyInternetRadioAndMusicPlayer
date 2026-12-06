@@ -252,7 +252,8 @@ public partial class ModernRadio : Window, IRadioWidget
         // The visualizer only runs while there's something to listen to; otherwise the screen shows the station.
         bool show = vis && _vm.Player.IsActive;
         Vis.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        NextPresetButton.Visibility = vis && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+        PresetKeys.Visibility = vis && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+        UpdateKeepKeys();
         FillButton.Visibility = show && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
         UpdateCoverButton();
         UpdatePresetText();
@@ -338,7 +339,7 @@ public partial class ModernRadio : Window, IRadioWidget
             : !_vm.Player.IsActive ? "Starts when the radio plays"
             : _vis.PresetName ?? "Starting…";
         object? presetTip = _vis.IsAvailable && _vis.PresetName != null
-            ? $"{_vis.PresetName}\n{_vis.PresetCategory}\nListening to {_vis.AudioSource}"
+            ? $"{_vis.PresetName}\n{_vis.PresetCategory}" + (_vis.IsLocked ? "\nKept on this preset" : "") + $"\nListening to {_vis.AudioSource}"
             : _vis.Error;
         PanelPresetText.Text = preset;
         PanelPresetText.ToolTip = presetTip;
@@ -487,6 +488,12 @@ public partial class ModernRadio : Window, IRadioWidget
 
     private void OnVisualizerChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(VisualizerService.IsLocked))
+        {
+            UpdateKeepKeys();
+            UpdatePresetText();
+            return;
+        }
         if (e.PropertyName is nameof(VisualizerService.PresetName) or nameof(VisualizerService.Error)
             or nameof(VisualizerService.IsAvailable) or nameof(VisualizerService.AudioSource))
         {
@@ -569,6 +576,18 @@ public partial class ModernRadio : Window, IRadioWidget
     private void PanelPane_MouseEnter(object sender, MouseEventArgs e) => Fade(PanelOverlay, 1);
     private void PanelPane_MouseLeave(object sender, MouseEventArgs e) => Fade(PanelOverlay, 0);
     private void NextPreset_Click(object sender, RoutedEventArgs e) => _vis.NextPreset();
+    private void PrevPreset_Click(object sender, RoutedEventArgs e) => _vis.PreviousPreset();
+    private void Keep_Click(object sender, RoutedEventArgs e) => _vis.IsLocked = !_vis.IsLocked;
+
+    /// <summary>The keep keys show a closed lock while the visualizer stays on its preset, an open one while it changes.</summary>
+    private void UpdateKeepKeys()
+    {
+        foreach (var key in new[] { KeepButton, PanelKeepButton })
+        {
+            key.Content = _vis.IsLocked ? "" : "";
+            key.ToolTip = _vis.IsLocked ? "Kept on this preset: let presets change again" : "Keep this preset";
+        }
+    }
     private void Cover_Click(object sender, RoutedEventArgs e) => _art.FindAnother();
     private void SearchCover_Click(object sender, RoutedEventArgs e) => CoverSearchWindow.Open(this);
 

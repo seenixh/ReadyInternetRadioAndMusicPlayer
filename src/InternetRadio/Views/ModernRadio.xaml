@@ -457,8 +457,6 @@
                             <DockPanel Margin="8,6,6,0">
                                 <Button DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE740;"
                                         ToolTip="Full-screen visualizer (F11)" Click="FullScreen_Click" />
-                                <Button x:Name="NextPresetButton" DockPanel.Dock="Right" Style="{StaticResource GlassSmall}"
-                                        Content="&#xE8B1;" ToolTip="Next preset" Click="NextPreset_Click" />
                                 <!-- Spreads the visualizer across the whole radio, or brings the controls back -->
                                 <Button x:Name="FillButton" DockPanel.Dock="Right" Style="{StaticResource GlassSmall}"
                                         Click="Fill_Click" AutomationProperties.Name="Visualizer on the whole radio">
@@ -466,6 +464,15 @@
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                                 </Button>
+                                <!-- The presets: back, on, or keep this one -->
+                                <StackPanel x:Name="PresetKeys" DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,4,0">
+                                    <Button Style="{StaticResource GlassSmall}" Content="&#xE76B;" ToolTip="Previous preset"
+                                            Click="PrevPreset_Click" AutomationProperties.Name="Previous preset" />
+                                    <Button Style="{StaticResource GlassSmall}" Content="&#xE76C;" ToolTip="Next preset"
+                                            Click="NextPreset_Click" AutomationProperties.Name="Next preset" />
+                                    <Button x:Name="KeepButton" Style="{StaticResource GlassSmall}" Click="Keep_Click"
+                                            AutomationProperties.Name="Keep this preset" />
+                                </StackPanel>
                                 <!-- Don't like the cover? The next one found for the song -->
                                 <Button x:Name="CoverButton" DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE72C;"
                                         Click="Cover_Click" ToolTip="Find a different cover (C)"
@@ -565,13 +572,19 @@
                                 </Border.Background>
                             </Border>
                             <DockPanel Margin="8,6,6,0">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE740;"
-                                        ToolTip="Full-screen visualizer (F11)" Click="FullScreen_Click" />
-                                <Button DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE8B1;"
-                                        ToolTip="Next preset" Click="NextPreset_Click" />
                                 <Button DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE711;"
                                         ToolTip="Bring back the radio's controls (Esc)" Click="PanelBack_Click"
                                         AutomationProperties.Name="Bring back the controls" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GlassSmall}" Content="&#xE740;"
+                                        ToolTip="Full-screen visualizer (F11)" Click="FullScreen_Click" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,4,0">
+                                    <Button Style="{StaticResource GlassSmall}" Content="&#xE76B;" ToolTip="Previous preset"
+                                            Click="PrevPreset_Click" AutomationProperties.Name="Previous preset" />
+                                    <Button Style="{StaticResource GlassSmall}" Content="&#xE76C;" ToolTip="Next preset"
+                                            Click="NextPreset_Click" AutomationProperties.Name="Next preset" />
+                                    <Button x:Name="PanelKeepButton" Style="{StaticResource GlassSmall}" Click="Keep_Click"
+                                            AutomationProperties.Name="Keep this preset" />
+                                </StackPanel>
                                 <TextBlock x:Name="PanelPresetText" Foreground="{DynamicResource InkSoft}" FontSize="10.5"
                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="2,0,4,0" />
                             </DockPanel>
