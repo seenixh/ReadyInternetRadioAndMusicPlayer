@@ -107,11 +107,11 @@
             </Setter>
         </Style>
         <Style x:Key="IconKey" TargetType="Button" BasedOn="{StaticResource PanelKey}">
-            <Setter Property="Width" Value="30" />
-            <Setter Property="Height" Value="24" />
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="27" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="FontFamily" Value="{StaticResource Icons}" />
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="15" />
         </Style>
 
         <!-- Play and stop: a metal knob like the equalizer's LEVEL knob, that turns to the mark for what it's doing -->
@@ -306,12 +306,10 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <!-- Header: the band, the position in it, the radio's options and hiding it -->
+                        <!-- Header: the band, the position in it, and the radio's options -->
                         <DockPanel Margin="0,1,-1,0">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource IconKey}" Width="26" Height="22" FontSize="10"
-                                    Content="&#xE921;" ToolTip="Hide the radio" Click="Close_Click" AutomationProperties.Name="Hide the radio" />
-                            <!-- What the radio shows, and keeping it on top: ticked in one menu -->
-                            <Button x:Name="OptionsButton" DockPanel.Dock="Right" Style="{StaticResource PanelKey}" Margin="0,0,6,0"
+                            <!-- What the radio shows, the backlight and keeping it on top: ticked in one menu -->
+                            <Button x:Name="OptionsButton" DockPanel.Dock="Right" Style="{StaticResource PanelKey}"
                                     Click="Options_Click" ToolTip="Choose what the radio shows" AutomationProperties.Name="Radio options">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="Options" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -382,10 +380,10 @@
                         <DockPanel Grid.Row="3" Margin="0,0,0,1">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
                                         MouseWheel="Volume_MouseWheel" Background="Transparent">
-                                <Button Style="{StaticResource IconKey}" Width="28" Click="Mute_Click"
+                                <Button Style="{StaticResource IconKey}" Click="Mute_Click"
                                         Content="{Binding Player.IsMuted, Converter={StaticResource MuteGlyph}}" ToolTip="Mute"
                                         AutomationProperties.Name="Mute" />
-                                <Slider Style="{StaticResource Fader}" Width="82" Minimum="0" Maximum="100" Margin="6,0,0,0"
+                                <Slider Style="{StaticResource Fader}" Width="72" Minimum="0" Maximum="100" Margin="5,0,0,0"
                                         Value="{Binding Player.Volume}" VerticalAlignment="Center" ToolTip="Volume"
                                         AutomationProperties.Name="Volume" />
                             </StackPanel>
@@ -397,10 +395,10 @@
                                         AutomationProperties.Name="Play or stop" />
                                 <Button Style="{StaticResource IconKey}" Content="&#xE893;" ToolTip="Next station (→)" Click="Next_Click"
                                         AutomationProperties.Name="Next station" />
-                                <Button Style="{StaticResource IconKey}" Margin="8,0,0,0" Click="Fav_Click"
+                                <Button Style="{StaticResource IconKey}" Margin="6,0,0,0" Click="Fav_Click"
                                         Content="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" ToolTip="Favorite (F)"
                                         AutomationProperties.Name="Favorite" />
-                                <Button Style="{StaticResource IconKey}" Margin="5,0,0,0" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
+                                <Button Style="{StaticResource IconKey}" Margin="4,0,0,0" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
                                         Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"
                                         ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Like this song" />
                             </StackPanel>

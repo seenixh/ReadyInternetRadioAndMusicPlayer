@@ -774,11 +774,10 @@ public partial class ModernRadio : Window, IRadioWidget
     private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
     private void Like_Click(object sender, RoutedEventArgs e) => _vm.ToggleLike();
     private void Mute_Click(object sender, RoutedEventArgs e) => _vm.Player.IsMuted = !_vm.Player.IsMuted;
-    private void Close_Click(object sender, RoutedEventArgs e) => App.Instance.HideWidget();
 
     /// <summary>
-    /// The Options key: what the radio shows, and keeping it on top, ticked in one menu. It stays open as you tick, so
-    /// you can change several at once.
+    /// The Options key: what the radio shows, the LED backlight and keeping it on top, ticked in one menu. It stays open
+    /// as you tick, so you can change several at once.
     /// </summary>
     private void Options_Click(object sender, RoutedEventArgs e)
     {
@@ -795,6 +794,7 @@ public partial class ModernRadio : Window, IRadioWidget
         beside.IsEnabled = VisualizerRuns;
         menu.Items.Add(beside);
         WidgetMenu.Section(menu);
+        menu.Items.Add(Option("LED backlight", s.Backlight, Backlight.Toggle, "L"));
         menu.Items.Add(Option("Always on top", s.WidgetTopmost, TogglePin));
         WidgetMenu.Section(menu);
         menu.Items.Add(WidgetMenu.Command("Open the library", "\uE8F1", () => App.Instance.ShowMainWindow()));
