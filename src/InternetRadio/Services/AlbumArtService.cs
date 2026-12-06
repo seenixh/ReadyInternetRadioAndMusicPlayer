@@ -57,6 +57,9 @@ public sealed class AlbumArtService : ObservableObject
     private readonly Dictionary<string, List<Cover>> _options = new();
     private bool _isFinding;
     private string? _coverNote;
+    // How a station names its songs, by its stream address, when it isn't "Artist - Title": learned when a cover is
+    // found only by reading what it sends another way
+    private readonly Dictionary<string, SongOrder> _orders;
 
     private ImageSource? _art;
     private string? _artist, _title, _album, _year;
@@ -76,6 +79,7 @@ public sealed class AlbumArtService : ObservableObject
         };
         _player.PropertyChanged += OnPlayerChanged;
         _picks = JsonStore.Load<Dictionary<string, CoverPick>>(PicksFile) ?? new();
+        _orders = JsonStore.Load<Dictionary<string, SongOrder>>(OrdersFile) ?? new();
         _manualTimer.Tick += (_, _) =>
         {
             _manualTimer.Stop();
@@ -84,6 +88,7 @@ public sealed class AlbumArtService : ObservableObject
     }
 
     private static string PicksFile => Path.Combine(AppPaths.DataDir, "covers.json");
+    private static string OrdersFile => Path.Combine(AppPaths.DataDir, "song-order.json");
 
     /// <summary>Reads a music file's own cover; null when it has none.</summary>
     public Func<Models.MusicTrack, Task<ImageSource?>>? LocalArt { get; set; }
@@ -194,6 +199,7 @@ public sealed class AlbumArtService : ObservableObject
 
         (string Artist, string Title)? song;
         string? artist, title;
+        List<Reading> readings = [];
         if (track != null)
         {
             // A music file: its tags say what it is
@@ -203,7 +209,11 @@ public sealed class AlbumArtService : ObservableObject
         }
         else
         {
-            song = Parse(text, station?.Name);
+            // Read the way this station is known to name its songs. "Title by Artist" shows that way only once a cover
+            // has shown the station uses it ("Stand by Me" alone isn't a song by "Me").
+            readings = Readings(text, station);
+            song = readings.Count > 0 && (readings[0].Order != SongOrder.TitleByArtist || OrderOf(station) == SongOrder.TitleByArtist)
+                ? (readings[0].Artist, readings[0].Title) : null;
             artist = song?.Artist;
             title = song?.Title ?? (text.Length == 0 ? null : text);
         }
@@ -225,8 +235,10 @@ public sealed class AlbumArtService : ObservableObject
         }
         SetSong(artist, title, named);
 
-        string? key = track != null ? "file:" + track.Path : pickKey;
-        bool lookup = song != null && online;
+        // Text that might read as "Title by Artist": look it up, to find out
+        bool probe = song == null && pickKey == null && readings.Count > 0 && online;
+        string? key = track != null ? "file:" + track.Path : pickKey ?? (probe ? "read:" + TextKey(text) : null);
+        bool lookup = (song != null || probe) && online;
         if (key == _key && (Art != null || (!lookup && track == null))) return;
         _key = key;
         _songKey = songKey;
@@ -297,7 +309,7 @@ public sealed class AlbumArtService : ObservableObject
         Clear();
         var cts = new CancellationTokenSource();
         _cts = cts;
-        _ = LookupAsync(key!, song!.Value.Artist, song.Value.Title, cts.Token);
+        _ = LookupAsync(key!, readings, cts.Token, station: station);
     }
 
     private async Task ReloadAsync(string key, ArtInfo info, CancellationToken ct)
@@ -411,7 +423,7 @@ public sealed class AlbumArtService : ObservableObject
             Apply(cached, known);
             return;
         }
-        await LookupAsync(songKey, s.Artist, s.Title, ct, showFor: key);
+        await LookupAsync(songKey, [new Reading(s.Artist, s.Title, SongOrder.ArtistTitle)], ct, showFor: key);
     }
 
     /// <summary>Loads one cover from its address and shows it, if the song hasn't changed meanwhile.</summary>
@@ -558,22 +570,32 @@ public sealed class AlbumArtService : ObservableObject
         return list;
     }
 
-    private async Task LookupAsync(string key, string artist, string title, CancellationToken ct, string? showFor = null)
+    /// <summary>
+    /// Looks up the song's cover, trying each way of reading what the station sends in turn: the way it's known to
+    /// name songs first. When another way finds the cover, the station is read that way from now on, starting with
+    /// this song.
+    /// </summary>
+    private async Task LookupAsync(string key, IReadOnlyList<Reading> readings, CancellationToken ct, string? showFor = null,
+        Models.Station? station = null)
     {
         IsLooking = true;
         ArtInfo? info = null;
         ImageSource? image = null;
+        Reading? match = null;
         try
         {
-            var found = await SearchItunesAsync(artist, title, ct) ?? await SearchDeezerAsync(artist, title, ct);
-            if (found != null)
+            foreach (var r in readings)
             {
+                var found = await SearchItunesAsync(r.Artist, r.Title, ct) ?? await SearchDeezerAsync(r.Artist, r.Title, ct);
+                if (found == null) continue;
                 image = await LoadImageAsync(found.Value.ImageUrl, ct);
                 if (image != null)
                 {
                     info = new ArtInfo(found.Value.ImageUrl, found.Value.Album, found.Value.Year, PickAccent(image));
                     RememberImage(info.ImageUrl, image);
+                    match = r;
                 }
+                break;
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -582,13 +604,93 @@ public sealed class AlbumArtService : ObservableObject
         }
         catch (Exception ex)
         {
-            Log.Info($"Album art lookup failed for \"{artist} - {title}\": {ex.Message}");
+            var first = readings.Count > 0 ? $"{readings[0].Artist} - {readings[0].Title}" : key;
+            Log.Info($"Album art lookup failed for \"{first}\": {ex.Message}");
         }
         if (ct.IsCancellationRequested) return;
-        _cache[key] = info;
-        _cacheOrder.Enqueue(key);
-        while (_cacheOrder.Count > 300) _cache.Remove(_cacheOrder.Dequeue());
+        Remember(key, info);
+        if (match != null && station != null && match.Order != OrderOf(station))
+        {
+            // The station names its songs another way: show this one that way, with its cover, and read the rest so
+            if (match.Order == SongOrder.ArtistTitle) _orders.Remove(station.StreamUrl);
+            else _orders[station.StreamUrl] = match.Order;
+            SaveOrders();
+            Log.Info($"Reading the songs on {station.Name} as {match.Order}");
+            Remember(SongKey(match.Artist, match.Title), info);
+            if (_key == (showFor ?? key)) Reload();
+            return;
+        }
         if (_key == (showFor ?? key)) Apply(info, image);
+    }
+
+    private void Remember(string key, ArtInfo? info)
+    {
+        if (!_cache.ContainsKey(key)) _cacheOrder.Enqueue(key);
+        _cache[key] = info;
+        while (_cacheOrder.Count > 300) _cache.Remove(_cacheOrder.Dequeue());
+    }
+
+    private static string SongKey(string artist, string title) => Normalize(artist) + "|" + Normalize(title);
+
+    private void SaveOrders()
+    {
+        try { JsonStore.Save(OrdersFile, _orders); }
+        catch (Exception ex) { Log.Error("Saving how stations name their songs failed", ex); }
+    }
+
+    // ------------------------------------------------------------------ how stations name songs
+
+    /// <summary>How a station names the song in what it sends.</summary>
+    public enum SongOrder { ArtistTitle, TitleArtist, TitleByArtist }
+
+    /// <summary>One way of reading what a station sends as a song.</summary>
+    private sealed record Reading(string Artist, string Title, SongOrder Order);
+
+    private SongOrder OrderOf(Models.Station? station) =>
+        station != null && _orders.TryGetValue(station.StreamUrl, out var order) ? order : SongOrder.ArtistTitle;
+
+    /// <summary>
+    /// The ways what the station sends might name the song: "Artist - Title", "Title - Artist", or "Title by Artist"
+    /// (as in "Dreams by Fleetwood Mac - Station"), with the way the station is known to use first.
+    /// </summary>
+    private List<Reading> Readings(string text, Models.Station? station)
+    {
+        var list = new List<Reading>();
+        if (Parse(text, station?.Name) is { } song)
+        {
+            list.Add(new Reading(song.Artist, song.Title, SongOrder.ArtistTitle));
+            list.Add(new Reading(song.Title, song.Artist, SongOrder.TitleArtist));
+        }
+        if (ParseBy(text, station?.Name) is { } by) list.Add(new Reading(by.Artist, by.Title, SongOrder.TitleByArtist));
+        var known = OrderOf(station);
+        int i = list.FindIndex(r => r.Order == known);
+        if (i > 0)
+        {
+            var first = list[i];
+            list.RemoveAt(i);
+            list.Insert(0, first);
+        }
+        return list;
+    }
+
+    private static readonly Regex TitleBy = new(@"^(.+)\s+by\s+(.+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// "Title by Artist", alone or as one part of what the station sends; the last "by" splits them, so "Stand by Me
+    /// by Ben E. King" is Ben E. King's. Null when no part reads that way.
+    /// </summary>
+    private static (string Artist, string Title)? ParseBy(string? text, string? stationName)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length < 4) return null;
+        text = Regex.Replace(text, @"^(now playing|np|on air)\s*[:\-]\s*", "", RegexOptions.IgnoreCase);
+        if (NotASong.IsMatch(text)) return null;
+        foreach (var part in text.Split(Separators, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!string.IsNullOrWhiteSpace(stationName) && part.Contains(stationName, StringComparison.OrdinalIgnoreCase)) continue;
+            var m = TitleBy.Match(part);
+            if (m.Success) return (m.Groups[2].Value.Trim(), m.Groups[1].Value.Trim());
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ parsing

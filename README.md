@@ -191,6 +191,7 @@ Without them the app still builds, but they're left out.
 - Drag the plate around the map to move the radio, as with the other units.
 
 **Album art.** When a station announces "Artist - Title", the app looks up the cover and shows it on the modern radio, in the main window's player bar and in the full-screen visualizer.
+- Some stations send the title first ("Title - Artist"), or "Title by Artist". When a cover turns up only by reading the station that way, the app reads that station's songs that way from then on, so the song and artist show the right way round too.
 - To find covers, the app sends the artist and title (nothing else) to Apple's iTunes Search. If iTunes finds nothing, it asks Deezer.
 - Covers are saved on this PC, so each song is looked up only once.
 - Don't like the cover? Hover over it and press the circling-arrows button (or press **C** on the radio, or right-click the cover in the player bar and choose **Find a different cover**). Each press shows the next cover found for the song: other releases of it, then the artist's other albums. After the last one comes the station's logo (or, for your own songs, the file's own cover), then the first again. The radio shows which cover it is, such as "Cover 2 of 6 · album name". The app remembers the cover you settle on for that song.
@@ -228,6 +229,7 @@ Keyboard shortcuts are listed in **Settings**.
 | Library and settings | `%APPDATA%\InternetRadio` (`library.json`, `settings.json`, `weather.json`, `app.log`) |
 | My music (the folders and files you added, and their tags) | `%APPDATA%\InternetRadio\music.json` |
 | Covers you picked with **Find a different cover** or found by name | `%APPDATA%\InternetRadio\covers.json` |
+| Stations that name their songs title first, or "Title by Artist" | `%APPDATA%\InternetRadio\song-order.json` |
 | Liked songs | `%APPDATA%\InternetRadio\liked.json`, with their covers in `%APPDATA%\InternetRadio\Liked covers` |
 | Song ratings | `%APPDATA%\InternetRadio\ratings.json` |
 | Station ratings | `%APPDATA%\InternetRadio\station-ratings.json` |
