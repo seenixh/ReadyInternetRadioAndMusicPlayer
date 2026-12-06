@@ -598,6 +598,7 @@ public partial class ModernRadio : Window, IRadioWidget
             case Key.Down: _vm.ChangeVolume(-5); break;
             case Key.B: _vm.NextBand(); break;
             case Key.F: _vm.ToggleFavorite(); break;
+            case Key.H: _vm.ToggleLike(); break;
             case Key.V: WidgetMenu.SetScreen(VisualizerMode ? "Art" : "Visualizer"); break;
             case Key.M: WidgetMenu.ToggleMeters(); break;
             case Key.S: WidgetMenu.ToggleSpectrum(); break;
@@ -767,6 +768,7 @@ public partial class ModernRadio : Window, IRadioWidget
     private void Next_Click(object sender, RoutedEventArgs e) => _vm.Step(1);
     private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
     private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
+    private void Like_Click(object sender, RoutedEventArgs e) => _vm.ToggleLike();
     private void Mute_Click(object sender, RoutedEventArgs e) => _vm.Player.IsMuted = !_vm.Player.IsMuted;
     private void Library_Click(object sender, RoutedEventArgs e) => App.Instance.ShowMainWindow();
     private void Meters_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleMeters();

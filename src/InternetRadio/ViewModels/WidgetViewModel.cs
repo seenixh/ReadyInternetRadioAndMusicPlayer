@@ -168,6 +168,12 @@ public sealed class WidgetViewModel : ObservableObject
     // ------------------------------------------------------------------ modern radio
 
     public AlbumArtService Art => _app.AlbumArt;
+
+    /// <summary>The liked songs, for the heart on the radio.</summary>
+    public LikedSongsService Liked => _app.Liked;
+
+    /// <summary>Likes the song that's playing, or unlikes it.</summary>
+    public void ToggleLike() => _app.Liked.ToggleCurrent();
     public Services.Visualizer.VisualizerService Visualizer => _app.Visualizer;
 
     /// <summary>A song is playing and we know its title.</summary>

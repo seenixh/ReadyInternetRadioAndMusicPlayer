@@ -1,0 +1,81 @@
+<UserControl x:Class="InternetRadio.Views.LikedView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="Liked songs" Style="{StaticResource PageTitle}" />
+            <TextBlock Text="{Binding CountText}" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+        </StackPanel>
+
+        <DockPanel Grid.Row="1" Margin="0,14,0,8" LastChildFill="False">
+            <Grid Width="240" Margin="0,0,10,0">
+                <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" Padding="30,0,8,0" />
+                <TextBlock Text="&#xE721;" Style="{StaticResource Glyph}" Margin="10,0,0,0" IsHitTestVisible="False"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <TextBlock Text="Search songs, artists or stations…" Margin="31,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                           Visibility="{Binding Search, Converter={StaticResource InverseNullToVis}}" />
+            </Grid>
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE768;" Content="Play the station" Command="{Binding PlayStationCommand}" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE774;" Content="Find on YouTube" Command="{Binding SearchWebCommand}" CommandParameter="youtube" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE8D6;" Content="Find on Spotify" Command="{Binding SearchWebCommand}" CommandParameter="spotify" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xE898;" Content="Export" Command="{Binding ExportCommand}" DockPanel.Dock="Right" />
+            <Button Style="{StaticResource ToolButton}" Tag="&#xEA92;" Content="Remove" Command="{Binding RemoveCommand}" DockPanel.Dock="Right" />
+        </DockPanel>
+
+        <DataGrid Grid.Row="2" ItemsSource="{Binding View}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True"
+                  SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" RowHeight="48"
+                  Background="Transparent" BorderThickness="0" VirtualizingPanel.VirtualizationMode="Recycling"
+                  MouseDoubleClick="Grid_MouseDoubleClick" PreviewKeyDown="Grid_PreviewKeyDown">
+            <DataGrid.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Play this station" Icon="&#xE768;" Command="{Binding PlayStationCommand}" />
+                    <MenuItem Header="Copy song" Icon="&#xE8C8;" Command="{Binding CopyCommand}" />
+                    <Separator />
+                    <MenuItem Header="Find the song on" Style="{StaticResource MenuHeading}" />
+                    <MenuItem Header="YouTube" Icon="&#xE714;" Command="{Binding SearchWebCommand}" CommandParameter="youtube" />
+                    <MenuItem Header="Spotify" Icon="&#xEC4F;" Command="{Binding SearchWebCommand}" CommandParameter="spotify" />
+                    <MenuItem Header="The web" Icon="&#xE721;" Command="{Binding SearchWebCommand}" CommandParameter="google" />
+                    <Separator />
+                    <MenuItem Header="Remove from liked songs" Icon="&#xEA92;" Command="{Binding RemoveCommand}" InputGestureText="Del" />
+                </ContextMenu>
+            </DataGrid.ContextMenu>
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Header="" Width="52" CanUserSort="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Border Width="36" Height="36" CornerRadius="4" ClipToBounds="True" Margin="4,0,0,0"
+                                    Background="{DynamicResource ControlFillColorSecondaryBrush}">
+                                <Grid>
+                                    <TextBlock Text="&#xEB52;" Style="{StaticResource Glyph}" FontSize="15" HorizontalAlignment="Center"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                                    <Image Source="{Binding CoverImage}" Stretch="UniformToFill" />
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Song" Width="2*" Binding="{Binding SongTitle}" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Artist" Width="1.4*" Binding="{Binding ArtistText}" ElementStyle="{StaticResource CellText}" />
+                <DataGridTextColumn Header="Album" Width="1.4*" Binding="{Binding AlbumText}" ElementStyle="{StaticResource CellTextSecondary}" />
+                <DataGridTextColumn Header="Station" Width="*" Binding="{Binding StationName}" ElementStyle="{StaticResource CellTextSecondary}" />
+                <DataGridTextColumn Header="Liked" Width="110" Binding="{Binding TimeText}" SortMemberPath="Time" ElementStyle="{StaticResource CellTextSecondary}" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <StackPanel Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440"
+                    Visibility="{Binding View.Count, Converter={StaticResource ZeroToVis}}">
+            <TextBlock Text="&#xEB51;" Style="{StaticResource Glyph}" FontSize="44" HorizontalAlignment="Center"
+                       Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+            <TextBlock Text="No liked songs yet" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4" />
+            <TextBlock Style="{StaticResource Caption}" TextAlignment="Center" FontSize="13" TextWrapping="Wrap"
+                       Text="When you hear a song you like, click the heart in the player bar or on the radio (or press Ctrl+L, or H on the radio). It's kept here with its artist, cover and station, for as long as you like." />
+        </StackPanel>
+    </Grid>
+</UserControl>

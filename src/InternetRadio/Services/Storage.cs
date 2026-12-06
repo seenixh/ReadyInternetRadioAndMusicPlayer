@@ -17,6 +17,9 @@ public static class AppPaths
     public static string LibraryFile => Path.Combine(DataDir, "library.json");
     public static string SettingsFile => Path.Combine(DataDir, "settings.json");
     public static string WeatherFile => Path.Combine(DataDir, "weather.json");
+    public static string LikedFile => Path.Combine(DataDir, "liked.json");
+    /// <summary>The covers of liked songs, kept so they stay when the album art cache is cleared out.</summary>
+    public static string LikedCoversDir => Path.Combine(DataDir, "Liked covers");
     public static string LogFile => Path.Combine(DataDir, "app.log");
     public static string FaviconDir => Path.Combine(CacheDir, "logos");
     public static string ArtDir => Path.Combine(CacheDir, "art");
@@ -129,6 +132,10 @@ public sealed class SettingsService
         Current = JsonStore.Load<AppSettings>(AppPaths.SettingsFile) ?? new AppSettings();
         Current.Alarm ??= new AlarmSettings();
         Current.Alarm.Days ??= new List<DayOfWeek>();
+        Current.StationEqualizers ??= new();
+        Current.StationLoudness ??= new();
+        Current.ScheduledRecordings ??= new();
+        foreach (var r in Current.ScheduledRecordings) r.Days ??= new List<DayOfWeek>();
     }
 
     /// <summary>Debounced save.</summary>

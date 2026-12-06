@@ -50,6 +50,93 @@ public sealed class AlarmSettings
     public int FadeInMinutes { get; set; } = 2;
 }
 
+/// <summary>One station's own equalizer settings.</summary>
+public sealed class EqualizerSnapshot
+{
+    public bool On { get; set; }
+    public float[]? Bands { get; set; }
+    public float Level { get; set; }
+    public bool LowCut { get; set; }
+    public int Range { get; set; } = 12;
+    public int Preset { get; set; } = -1;
+    public string? PresetName { get; set; }
+}
+
+/// <summary>A recording that starts on its own: once on a date, or on some days of every week.</summary>
+public sealed class ScheduledRecording
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string? StationId { get; set; }
+    public string StationName { get; set; } = "";
+    public int Hour { get; set; } = 20;
+    public int Minute { get; set; }
+    public int DurationMinutes { get; set; } = 60;
+    /// <summary>The day to record on, for a recording that happens once; null when it repeats on <see cref="Days"/>.</summary>
+    public DateTime? Date { get; set; }
+    public List<DayOfWeek> Days { get; set; } = new();
+    public bool Enabled { get; set; } = true;
+    /// <summary>When the last recording of this schedule began.</summary>
+    public DateTime? LastStarted { get; set; }
+}
+
+/// <summary>A song someone liked while it played.</summary>
+public sealed class LikedSong : ObservableObject
+{
+    private System.Windows.Media.ImageSource? _coverImage;
+    private bool _coverLoaded;
+
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public DateTime Time { get; set; } = DateTime.Now;
+    /// <summary>The song as the station announced it, e.g. "Artist - Title".</summary>
+    public string Line { get; set; } = "";
+    public string? Artist { get; set; }
+    public string? Title { get; set; }
+    public string? Album { get; set; }
+    public string? Year { get; set; }
+    public string? StationId { get; set; }
+    public string StationName { get; set; } = "";
+    /// <summary>The cover's file name in the liked songs folder, when there was one.</summary>
+    public string? Cover { get; set; }
+
+    [JsonIgnore] public string TimeText => Time.Date == DateTime.Today ? Time.ToString("HH:mm") : Time.ToString("d MMM yyyy");
+    [JsonIgnore] public string SongTitle => string.IsNullOrEmpty(Title) ? Line : Title;
+    [JsonIgnore] public string ArtistText => Artist ?? "";
+    [JsonIgnore] public string AlbumText => string.IsNullOrEmpty(Album) ? "" : string.IsNullOrEmpty(Year) ? Album : $"{Album} ({Year})";
+
+    /// <summary>The cover, small, read into memory so the file can still be deleted.</summary>
+    [JsonIgnore]
+    public System.Windows.Media.ImageSource? CoverImage
+    {
+        get
+        {
+            if (_coverLoaded) return _coverImage;
+            _coverLoaded = true;
+            if (Cover == null) return null;
+            try
+            {
+                var bmp = new System.Windows.Media.Imaging.BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+                bmp.DecodePixelWidth = 96;
+                bmp.UriSource = new Uri(System.IO.Path.Combine(Services.AppPaths.LikedCoversDir, Cover));
+                bmp.EndInit();
+                bmp.Freeze();
+                _coverImage = bmp;
+            }
+            catch { }
+            return _coverImage;
+        }
+    }
+
+    /// <summary>Shows what was added to it since (the album or the cover).</summary>
+    public void Refresh()
+    {
+        _coverLoaded = false;
+        _coverImage = null;
+        OnPropertyChanged(string.Empty);
+    }
+}
+
 public sealed class AppSettings
 {
     // Playback
@@ -70,6 +157,20 @@ public sealed class AppSettings
     public bool EqualizerFbq { get; set; } = true;
     /// <summary>How far the faders reach: 12 or 6 dB.</summary>
     public int EqualizerRange { get; set; } = 12;
+    /// <summary>Each station keeps its own equalizer; the settings above are then the standard one for the rest.</summary>
+    public bool EqualizerPerStation { get; set; }
+    /// <summary>The equalizer of each station that has its own, by station id ("music" for the songs in My music).</summary>
+    public Dictionary<string, EqualizerSnapshot> StationEqualizers { get; set; } = new();
+
+    /// <summary>Evens out how loud stations are, turning loud ones down and quiet ones up.</summary>
+    public bool VolumeLeveling { get; set; } = true;
+    /// <summary>How loud each station has been measured to be (dB below full scale), so leveling starts it at the right volume.</summary>
+    public Dictionary<string, double> StationLoudness { get; set; } = new();
+
+    /// <summary>The sound device to play through (its Windows endpoint id); null plays through the Windows default.</summary>
+    public string? AudioDevice { get; set; }
+    /// <summary>That device's name, to show while it's unplugged.</summary>
+    public string? AudioDeviceName { get; set; }
 
     // General
     public string Theme { get; set; } = "System";
@@ -79,6 +180,8 @@ public sealed class AppSettings
     public bool ShowNotifications { get; set; } = true;
     public bool TrayHintShown { get; set; }
     public string? RecordingsFolder { get; set; }
+    /// <summary>Recordings that start on their own at a set time, once or every week.</summary>
+    public List<ScheduledRecording> ScheduledRecordings { get; set; } = new();
 
     // Main window
     public double? MainLeft { get; set; }

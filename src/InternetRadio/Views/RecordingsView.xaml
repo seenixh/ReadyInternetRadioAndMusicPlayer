@@ -6,6 +6,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -43,7 +44,113 @@
             </DockPanel>
         </Border>
 
-        <DockPanel Grid.Row="2" Margin="0,12,0,8" LastChildFill="False">
+        <!-- Scheduled recordings -->
+        <Border Grid.Row="2" Style="{StaticResource Card}" Margin="0,12,0,0">
+            <StackPanel>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Tag="&#xE710;" Content="Schedule a recording…"
+                            Command="{Binding AddScheduleCommand}" VerticalAlignment="Top"
+                            Visibility="{Binding IsAdding, Converter={StaticResource InverseBoolToVis}}" />
+                    <StackPanel>
+                        <TextBlock Text="Scheduled recordings" FontWeight="SemiBold" />
+                        <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap"
+                                   Text="Record a show at a set time, once or every week. The app needs to be running (it can be in the notification area)." />
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- The schedules -->
+                <ItemsControl ItemsSource="{Binding Schedules}" Margin="0,6,0,0"
+                              Visibility="{Binding HasSchedules, Converter={StaticResource BoolToVis}}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,6,0,0">
+                                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Enabled}" VerticalAlignment="Center" MinWidth="0" Margin="0,0,4,0"
+                                          ToolTip="On or off" AutomationProperties.Name="Scheduled recording on" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Tag="&#xE74D;" Content="Remove"
+                                        Command="{Binding RemoveCommand}" VerticalAlignment="Center" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Tag="&#xE71A;" Content="Stop"
+                                        Command="{Binding StopCommand}" VerticalAlignment="Center"
+                                        Visibility="{Binding IsRecording, Converter={StaticResource BoolToVis}}" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding StationName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis">
+                                        <Run Text="{Binding WhenText, Mode=OneWay}" /><Run Text="   " /><Run Text="{Binding StatusText, Mode=OneWay}">
+                                            <Run.Style>
+                                                <Style TargetType="Run">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsRecording}" Value="True">
+                                                            <Setter Property="Foreground" Value="#E5484D" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Run.Style>
+                                        </Run>
+                                    </TextBlock>
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- A new one -->
+                <Grid Margin="0,12,0,0" Visibility="{Binding IsAdding, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="90" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Text="Station" VerticalAlignment="Center" />
+                    <ComboBox Grid.Column="1" Width="320" HorizontalAlignment="Left" Margin="0,4" ItemsSource="{Binding ScheduleStations}"
+                              SelectedItem="{Binding NewStation}" DisplayMemberPath="Name" IsTextSearchEnabled="True" TextSearch.TextPath="Name" />
+
+                    <TextBlock Grid.Row="1" Text="When" VerticalAlignment="Center" />
+                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,4">
+                        <RadioButton Content="Once, on" IsChecked="{Binding NewOnce}" GroupName="ScheduleWhen" VerticalAlignment="Center" MinWidth="0" />
+                        <DatePicker SelectedDate="{Binding NewDate}" Width="150" Margin="8,0,24,0" IsEnabled="{Binding NewOnce}"
+                                    DisplayDateStart="{x:Static sys:DateTime.Today}" xmlns:sys="clr-namespace:System;assembly=System.Runtime" />
+                        <RadioButton Content="Every week" IsChecked="{Binding NewWeekly}" GroupName="ScheduleWhen" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <ItemsControl Grid.Row="2" Grid.Column="1" ItemsSource="{Binding NewDays}" Margin="0,4"
+                                  Visibility="{Binding NewWeekly, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <ToggleButton Content="{Binding Label}" IsChecked="{Binding IsChecked}" MinWidth="48" Margin="0,0,4,0" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Grid.Row="3" Text="Starts at" VerticalAlignment="Center" />
+                    <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Margin="0,4">
+                        <ComboBox Width="72" ItemsSource="{Binding Hours}" SelectedItem="{Binding NewHour}" />
+                        <TextBlock Text=":" Margin="6,0" VerticalAlignment="Center" FontWeight="SemiBold" />
+                        <ComboBox Width="72" ItemsSource="{Binding Minutes}" SelectedItem="{Binding NewMinute}" />
+                        <TextBlock Text="for" Margin="16,0,8,0" VerticalAlignment="Center" />
+                        <ComboBox Width="120" ItemsSource="{Binding Durations}" SelectedItem="{Binding NewDuration}" DisplayMemberPath="Display" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal" Margin="0,10,0,0">
+                        <Button Style="{StaticResource AccentButton}" Tag="&#xE7C8;" Content="Schedule it" Command="{Binding SaveScheduleCommand}" />
+                        <Button Content="Cancel" Command="{Binding CancelScheduleCommand}" Margin="8,0,0,0" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <DockPanel Grid.Row="3" Margin="0,12,0,8" LastChildFill="False">
             <Button Style="{StaticResource ToolButton}" Tag="&#xE768;" Content="Play" Command="{Binding OpenCommand}" />
             <Button Style="{StaticResource ToolButton}" Tag="&#xE838;" Content="Show in folder" Command="{Binding ShowInFolderCommand}" />
             <Button Style="{StaticResource ToolButton}" Tag="&#xE74D;" Content="Delete" Command="{Binding DeleteCommand}" />
@@ -52,7 +159,7 @@
             <Button Style="{StaticResource ToolButton}" Tag="&#xE838;" Content="Open folder" Command="{Binding OpenFolderCommand}" DockPanel.Dock="Right" />
         </DockPanel>
 
-        <DataGrid Grid.Row="3" ItemsSource="{Binding Files}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True"
+        <DataGrid Grid.Row="4" ItemsSource="{Binding Files}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True"
                   SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" RowHeight="40"
                   Background="Transparent" BorderThickness="0" MouseDoubleClick="Grid_MouseDoubleClick">
             <DataGrid.Columns>
@@ -63,7 +170,7 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <StackPanel Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420"
+        <StackPanel Grid.Row="4" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420"
                     Visibility="{Binding HasFiles, Converter={StaticResource InverseBoolToVis}}">
             <TextBlock Text="&#xE7C8;" Style="{StaticResource Glyph}" FontSize="44" HorizontalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" />

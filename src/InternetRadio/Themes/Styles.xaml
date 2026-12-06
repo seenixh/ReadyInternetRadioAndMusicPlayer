@@ -20,6 +20,7 @@
     <infra:EqualsConverter x:Key="Equals" />
     <infra:BoolToTextConverter x:Key="PlayGlyph" TrueText="&#xE71A;" FalseText="&#xE768;" />
     <infra:BoolToTextConverter x:Key="FavGlyph" TrueText="&#xE735;" FalseText="&#xE734;" />
+    <infra:BoolToTextConverter x:Key="HeartGlyph" TrueText="&#xEB52;" FalseText="&#xEB51;" />
     <infra:BoolToTextConverter x:Key="MuteGlyph" TrueText="&#xE74F;" FalseText="&#xE767;" />
     <infra:BoolToTextConverter x:Key="InLibraryGlyph" TrueText="&#xE73E;" FalseText="&#xE710;" />
     <infra:BoolToTextConverter x:Key="InLibraryTip" TrueText="In your library" FalseText="Add to library" />

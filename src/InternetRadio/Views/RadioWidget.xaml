@@ -67,7 +67,7 @@
 
         <!-- Ivory piano-key push buttons -->
         <Style x:Key="KeyButton" TargetType="Button">
-            <Setter Property="Width" Value="30" />
+            <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="52" />
             <Setter Property="Margin" Value="1.5,0" />
             <Setter Property="Foreground" Value="#4A2E14" />
@@ -421,9 +421,9 @@
                         <!-- Knobs and keys -->
                         <Grid Grid.Row="3" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="88" />
+                                <ColumnDefinition Width="82" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="88" />
+                                <ColumnDefinition Width="82" />
                             </Grid.ColumnDefinitions>
 
                             <!-- Volume knob -->
@@ -488,6 +488,12 @@
                                     <StackPanel>
                                         <TextBlock Text="{Binding IsFavorite, Converter={StaticResource FavGlyph}}" Style="{StaticResource KeyGlyph}" />
                                         <TextBlock Text="FAV" Style="{StaticResource KeyCaption}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource KeyButton}" Click="Like_Click" ToolTip="Like this song (H)">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}" Style="{StaticResource KeyGlyph}" />
+                                        <TextBlock Text="LIKE" Style="{StaticResource KeyCaption}" />
                                     </StackPanel>
                                 </Button>
                             </StackPanel>

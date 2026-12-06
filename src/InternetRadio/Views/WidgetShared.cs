@@ -75,7 +75,9 @@ internal static class WidgetMenu
         MetersIcon = "\uEC4A", SpectrumIcon = "\uE9D2", EqualizerIcon = "\uE9E9", VisualizerIcon = "\uE9D9", StyleIcon = "\uE7F5",
         FinishIcon = "\uE771", SizeIcon = "\uE9A6", LibraryIcon = "\uE8F1", HideIcon = "\uE921", ExitIcon = "\uE7E8",
         FullScreenIcon = "\uE740", NextIcon = "\uE893", PreviousIcon = "\uE892", TimerIcon = "\uE916", PaletteIcon = "\uE790",
-        ListIcon = "\uE8FD", ResetIcon = "\uE777", OffIcon = "\uE711", SearchIcon = "\uE721", LightIcon = "\uE82F";
+        ListIcon = "\uE8FD", ResetIcon = "\uE777", OffIcon = "\uE711", SearchIcon = "\uE721", LightIcon = "\uE82F",
+        SoundIcon = "\uE767";
+    public const string HeartIcon = "\uEB51", HeartFilledIcon = "\uEB52";
 
     public static void Populate(ContextMenu menu, WidgetViewModel vm, Action applyLayout, bool modern)
     {
@@ -90,6 +92,9 @@ internal static class WidgetMenu
         menu.Items.Add(BandMenu(vm));
         if (vm.Player.CurrentStation is { IsLocal: false })
             menu.Items.Add(Command(vm.IsFavorite ? "Remove from favorites" : "Add to favorites", vm.IsFavorite ? StarFilledIcon : StarIcon, vm.ToggleFavorite, "F"));
+        if (app.Liked.CanLikeCurrent)
+            menu.Items.Add(Command(app.Liked.IsCurrentLiked ? "Unlike this song" : "Like this song",
+                app.Liked.IsCurrentLiked ? HeartFilledIcon : HeartIcon, () => app.Liked.ToggleCurrent(), "H"));
         if (vm.Art.CanFindAnother)
             menu.Items.Add(Command("Find a different cover", CoverIcon, vm.Art.FindAnother, "C"));
         if (vm.Art.CanSearchByName)
@@ -98,6 +103,7 @@ internal static class WidgetMenu
         if (vm.Player.CurrentStation is { IsLocal: false } || app.Recorder.IsRecording)
             menu.Items.Add(Command(app.Recorder.IsRecording ? "Stop recording" : "Record this station", RecordIcon, () => _ = ToggleRecordingAsync(vm)));
         menu.Items.Add(SleepMenu());
+        menu.Items.Add(SoundMenu());
 
         // The units on the radio, each with what it's set to
         Section(menu, "On the radio");
@@ -418,6 +424,14 @@ internal static class WidgetMenu
         }
         root.Items.Add(presets);
         root.Items.Add(Command("Flat (all faders to 0 dB)", ResetIcon, eq.Flat));
+        Section(root, "Stations");
+        root.Items.Add(Toggle("Each station keeps its own equalizer", s.EqualizerPerStation,
+            () => app.Player.EqualizerPerStation = !app.Player.EqualizerPerStation));
+        if (s.EqualizerPerStation && app.Player.HasOwnEqualizer)
+        {
+            root.Items.Add(Command("Use the standard equalizer for this station", ResetIcon, app.Player.UseStandardEqualizer));
+            root.Items.Add(Command("Make this the standard equalizer", null, app.Player.MakeStandardEqualizer));
+        }
         Section(root, "Faders");
         root.Items.Add(Toggle("Light by loudness (FBQ)", eq.Fbq, () => eq.Fbq = !eq.Fbq));
         AddPosition(root, s.EqualizerPosition == "Above", above => ChangeMeters(x => x.EqualizerPosition = above ? "Above" : "Below"));
@@ -425,6 +439,45 @@ internal static class WidgetMenu
     }
 
     public static void ToggleEqualizer() => ChangeMeters(x => x.EqualizerUnit = !x.EqualizerUnit);
+
+    /// <summary>Sound submenu: which device plays the sound, leveling, and an equalizer for each station.</summary>
+    public static MenuItem SoundMenu()
+    {
+        var app = App.Instance;
+        var s = app.Settings.Current;
+        var root = Submenu("Sound", SoundIcon, s.AudioDevice == null ? "Windows default" : s.AudioDeviceName);
+        Section(root, "Play through");
+        root.Items.Add(Choice("Windows default", s.AudioDevice == null, () => app.Player.SetOutputDevice(null, null)));
+        // The audio engine lists the devices, so they're filled in as the submenu opens
+        var looking = new MenuItem { Header = "Looking for devices…", IsEnabled = false };
+        root.Items.Add(looking);
+        bool filled = false;
+        root.SubmenuOpened += async (_, e) =>
+        {
+            if (filled || !ReferenceEquals(e.OriginalSource, root)) return;
+            filled = true;
+            var devices = await app.Player.GetOutputDevicesAsync();
+            int at = root.Items.IndexOf(looking);
+            if (at < 0) return;
+            root.Items.Remove(looking);
+            foreach (var d in devices)
+            {
+                var device = d;
+                root.Items.Insert(at++, Choice(d.Name, s.AudioDevice == d.Id, () => app.Player.SetOutputDevice(device.Id, device.Name)));
+            }
+            if (s.AudioDevice is { } id && devices.All(d => d.Id != id))
+                root.Items.Insert(at, new MenuItem
+                {
+                    Header = $"{s.AudioDeviceName ?? "The chosen device"} (not connected)",
+                    IsCheckable = true, IsChecked = true, Tag = "Choice", IsEnabled = false,
+                });
+        };
+        Section(root);
+        root.Items.Add(Toggle("Level out loudness", s.VolumeLeveling, () => app.Leveler.Enabled = !app.Leveler.Enabled));
+        root.Items.Add(Toggle("Each station keeps its own equalizer", s.EqualizerPerStation,
+            () => app.Player.EqualizerPerStation = !app.Player.EqualizerPerStation));
+        return root;
+    }
 
     /// <summary>World map submenu: show or hide it, whose stations, and where it sits.</summary>
     public static MenuItem MapMenu()

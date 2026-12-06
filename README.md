@@ -55,6 +55,9 @@ Without them the app still builds, but they're left out.
 - Shows what's playing and keeps a song history, with buttons to look a song up on YouTube, Spotify or the web. Song titles are read from the stream itself when the audio engine doesn't report them.
 - Shows the album cover for the song that's playing (see **Album art** below).
 - 10-band graphic equalizer (see **Equalizer** below), network buffer setting, and automatic reconnects.
+- **Level out loudness** (in **Settings**, on by default) evens out how loud stations are, so switching stations doesn't mean reaching for the volume. It turns loud stations down and quiet ones up, by at most 10 dB, towards the middle loudness of the stations you play. The volume slider stays where you put it. Each station's loudness is remembered, so next time it starts at the right level straight away. Songs in My music play as they are. It listens only to this app's sound, so it needs Windows 10 version 2004 or later.
+- **Play through** (in **Settings**, or **Sound** in the radio's right-click menu) picks the speakers, headphones or Bluetooth speaker the app plays through, instead of always using the Windows default. The choice is kept. If that device isn't connected, the sound goes to the Windows default.
+- The heart in the player bar and on the radio keeps the song that's playing in your **Liked songs** (see below).
 - Media keys and the Windows media overlay work while the app is in the background.
 
 **My music.** Play the songs on your PC alongside the radio. Open **My music** in the sidebar.
@@ -66,6 +69,18 @@ Without them the app still builds, but they're left out.
 - Songs play through the meters, analyzer, equalizer and visualizer like any station. The cover comes from the file, or from a `cover.jpg` or `folder.jpg` beside it, and is looked up online like a station's song when there's none.
 - **Scan again** picks up songs added to or changed in your folders; the app also checks when it starts. **Remove** (or **Del**) takes songs out of My music, and the **✕** on a folder takes the whole folder out. Neither deletes any files.
 - On the radio widget, the **My music** band tunes through your songs.
+
+**Liked songs.** Keep the songs you like. Open **Liked songs** in the sidebar.
+- Click the heart in the player bar or on the modern radio, press **LIKE** on the vintage radio, or press **Ctrl+L** (or **H** on the radio, or right-click it and choose **Like this song**). The heart fills in while a liked song plays; click it again to take the song back out.
+- Each song is kept with its artist, title, album, year, cover, station and when you liked it. The cover is saved with the song, so it stays after the album art cache drops it. Unlike the song history, nothing drops off.
+- In **Song history**, right-click a song and choose **Add to liked songs**.
+- Search by song, artist, album or station. Double-click a song to find it on YouTube. The buttons and the right-click menu also play the station, find the song on Spotify or the web, copy it, or remove it (**Del**). **Export** saves the list as a text or CSV file.
+
+**Scheduled recordings.** Record a show at a set time. Open **Recordings** and click **Schedule a recording…**.
+- Pick the station, then **Once, on** a date or **Every week** on the days you choose, the start time and how long (15 minutes to 6 hours).
+- Each recording has its own connection to the station, so it runs alongside whatever you're listening to: you can change stations or stop the radio while it records. If the stream drops, it reconnects and carries on in a new file until the show's time is up.
+- A notification says when a recording starts and when it's saved. The list shows when each one records next. Switch a schedule off with its check box, or press **Stop** to end a recording early.
+- The app needs to be running, but it can sit in the notification area. If the PC was asleep or the app was closed at the start time, it records what's left of the show once it's back. A one-off recording that was missed altogether is switched off.
 
 **Local weather.** Finds weather stations for your area.
 - Includes NOAA Weather Radio and other weather services, plus stations that carry local weather.
@@ -98,7 +113,7 @@ Without them the app still builds, but they're left out.
   - Turn or scroll the tuning knob to move the needle; the station starts when the knob stops. Click the dial to jump. Scroll the volume knob to change volume.
   - **BAND** switches between all stations, favorites, **WX** (the local weather stations), **MUSIC** (your own songs) and each of your lists.
 - Drag either radio to move it. Right-click it for its menu, in three parts:
-  - What's playing: play or stop, the band, favorite, a different cover or one found by name, recording and the sleep timer.
+  - What's playing: play or stop, the band, favorite, like the song, a different cover or one found by name, recording, the sleep timer and the sound (where it plays, leveling and the equalizer per station).
   - **On the radio**: the screen, world map, VU meters, spectrum analyzer, equalizer and visualizer. Each shows whether it's on, and its submenu has its look, its settings and whether it sits above or below the radio.
   - **Look**: the radio style, panel finish and size. Below that are always on top and static when tuning, then opening the library, hiding the radio and exiting.
   - Like the app's other menus, a submenu shows what it's set to in gray, a check marks a setting that's on, a dot marks the option chosen, and shortcut keys are listed on the right.
@@ -146,6 +161,7 @@ Without them the app still builds, but they're left out.
 - **PRESET** steps through LibVLC's presets (Classical, Club, Dance, Rock and others). **FLAT** puts every fader and the level back to 0 dB.
 - The LED meter shows the level coming out of the equalizer, with the volume setting allowed for. **CLIP** lights when a boost pushes the sound past full scale; turn **LEVEL** down if it lights often.
 - The **Equalizer** setting in **Settings** switches the same equalizer off, to your own faders, or to a preset.
+- **Each station keeps its own equalizer** (in **Settings**, or in the equalizer's submenu on the radio's right-click menu): change the equalizer while a station plays and that station keeps it, for example less bass on a talk station and more on a dance one. Stations you haven't changed use the standard equalizer, and the songs in My music share one. The same submenu puts a station back on the standard equalizer, or makes the one you hear the standard.
 
 **World map unit.** The world map, on the radio's panel. Turn it on with the globe button on the radio, the **W** key, the right-click menu or **Settings**.
 - It sits on the radio's panel like the VU meters, above the radio by default. On the vintage radio it has its own plate.
@@ -171,7 +187,7 @@ Without them the app still builds, but they're left out.
 - The visualizer runs only while it's on screen and something is playing, and it shuts down when not in use.
 
 **Extras.**
-- Record a station to a file.
+- Record a station to a file, now or at a set time (see **Scheduled recordings** above).
 - Sleep timer with fade-out.
 - Wake-up alarm with fade-in.
 - Tray icon with song notifications.
@@ -191,6 +207,7 @@ Keyboard shortcuts are listed in **Settings**.
 | Library and settings | `%APPDATA%\InternetRadio` (`library.json`, `settings.json`, `weather.json`, `app.log`) |
 | My music (the folders and files you added, and their tags) | `%APPDATA%\InternetRadio\music.json` |
 | Covers you picked with **Find a different cover** or found by name | `%APPDATA%\InternetRadio\covers.json` |
+| Liked songs | `%APPDATA%\InternetRadio\liked.json`, with their covers in `%APPDATA%\InternetRadio\Liked covers` |
 | Station logo and album art cache | `%LOCALAPPDATA%\InternetRadio\Cache` (album art in `Cache\art`, up to 400 covers) |
 | World map station list | `%LOCALAPPDATA%\InternetRadio\Cache\map-stations.json.gz` (about 2.5 MB, refreshed weekly) |
 | Your own visualizer presets | `%APPDATA%\InternetRadio\Presets` |

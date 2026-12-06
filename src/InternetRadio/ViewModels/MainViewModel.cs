@@ -8,7 +8,7 @@ using InternetRadio.Views;
 
 namespace InternetRadio.ViewModels;
 
-public enum SectionKind { Discover, Weather, AllStations, Favorites, Recent, MostPlayed, List, History, Recordings, Timers, Settings, Map, Music }
+public enum SectionKind { Discover, Weather, AllStations, Favorites, Recent, MostPlayed, List, History, Recordings, Timers, Settings, Map, Music, Liked }
 
 public sealed class NavItem : ObservableObject
 {
@@ -62,6 +62,7 @@ public sealed class MainViewModel : ObservableObject
             new(SectionKind.Favorites, "Favorites", ""),
             new(SectionKind.Recent, "Recently played", ""),
             new(SectionKind.MostPlayed, "Most played", ""),
+            new(SectionKind.Liked, "Liked songs", "\uEB51"),
             new(SectionKind.History, "Song history", ""),
             new(SectionKind.Recordings, "Recordings", ""),
             new(SectionKind.Timers, "Sleep & alarm", ""),
@@ -74,6 +75,7 @@ public sealed class MainViewModel : ObservableObject
         MapPage = new MapPageViewModel(app);
         MusicPage = new MusicPageViewModel(app);
         HistoryPage = new HistoryPageViewModel(app);
+        LikedPage = new LikedPageViewModel(app);
         RecordingsPage = new RecordingsPageViewModel(app);
         TimersPage = new TimersPageViewModel(app);
         SettingsPage = new SettingsPageViewModel(app);
@@ -86,6 +88,7 @@ public sealed class MainViewModel : ObservableObject
         ToggleFavoriteCurrentCommand = RelayCommand.From(ToggleFavoriteCurrent, () => Player.CurrentStation is { IsLocal: false });
         ToggleRecordCommand = new AsyncRelayCommand(_ => ToggleRecordAsync(), _ => Player.CurrentStation is { IsLocal: false } || Recorder.IsRecording);
         FindCoverCommand = RelayCommand.From(() => Art.FindAnother(), () => Art.CanFindAnother);
+        ToggleLikeCommand = RelayCommand.From(() => app.Liked.ToggleCurrent(), () => app.Liked.CanLikeCurrent);
         ToggleWidgetCommand = RelayCommand.From(() => _app.ToggleWidget());
         ShowVisualizerCommand = RelayCommand.From(() => _app.ShowVisualizer());
         StartSleepCommand = new RelayCommand(p =>
@@ -122,6 +125,7 @@ public sealed class MainViewModel : ObservableObject
         Player.PropertyChanged += OnPlayerChanged;
         app.Weather.Changed += (_, _) => ScheduleCounts();
         app.Music.Changed += (_, _) => ScheduleCounts();
+        app.Liked.Changed += (_, _) => ScheduleCounts();
         UpdateCounts();
 
         Navigate(Library.Stations.Count == 0 ? SectionKind.Discover : SectionKind.AllStations);
@@ -129,6 +133,7 @@ public sealed class MainViewModel : ObservableObject
 
     public PlayerService Player { get; }
     public AlbumArtService Art => _app.AlbumArt;
+    public LikedSongsService Liked => _app.Liked;
     public LibraryService Library { get; }
     public StreamRecorder Recorder { get; }
     public SleepTimerService SleepTimer { get; }
@@ -140,6 +145,7 @@ public sealed class MainViewModel : ObservableObject
     public MapPageViewModel MapPage { get; }
     public MusicPageViewModel MusicPage { get; }
     public HistoryPageViewModel HistoryPage { get; }
+    public LikedPageViewModel LikedPage { get; }
     public RecordingsPageViewModel RecordingsPage { get; }
     public TimersPageViewModel TimersPage { get; }
     public SettingsPageViewModel SettingsPage { get; }
@@ -164,6 +170,9 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>Shows the next of the other covers found for the song that's playing.</summary>
     public ICommand FindCoverCommand { get; }
+
+    /// <summary>Likes the song that's playing, or unlikes it.</summary>
+    public ICommand ToggleLikeCommand { get; }
 
     public bool IsWidgetVisible => _app.IsWidgetVisible;
     public void RaiseWidgetVisibility() => OnPropertyChanged(nameof(IsWidgetVisible));
@@ -273,6 +282,9 @@ public sealed class MainViewModel : ObservableObject
                 break;
             case SectionKind.History:
                 CurrentPage = HistoryPage;
+                break;
+            case SectionKind.Liked:
+                CurrentPage = LikedPage;
                 break;
             case SectionKind.Recordings:
                 RecordingsPage.Refresh();
@@ -407,6 +419,7 @@ public sealed class MainViewModel : ObservableObject
                 SectionKind.Recent => recent,
                 SectionKind.MostPlayed => most,
                 SectionKind.History => Library.History.Count,
+                SectionKind.Liked => _app.Liked.Songs.Count,
                 SectionKind.Weather => _app.Weather.Visible.Count,
                 SectionKind.Music => _app.Music.Tracks.Count,
                 _ => null,

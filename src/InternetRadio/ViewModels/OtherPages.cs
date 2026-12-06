@@ -42,10 +42,17 @@ public sealed class HistoryPageViewModel : ObservableObject
             if (Dialogs.Confirm("Clear the whole song history?", "Song history")) app.Library.ClearHistory();
         }, () => app.Library.History.Count > 0);
         ExportCommand = RelayCommand.From(Export, () => app.Library.History.Count > 0);
+        LikeCommand = new RelayCommand(p =>
+        {
+            if ((p as TrackHistoryEntry ?? Selected) is { } e) app.Liked.Like(e);
+        });
     }
 
     public ListCollectionView View { get; }
     public string CountText => $"{_app.Library.History.Count:N0} songs heard. Titles come from the stations' own stream info.";
+
+    /// <summary>Keeps the song in Liked songs, where it doesn't drop off like the history does.</summary>
+    public ICommand LikeCommand { get; }
 
     public string Search
     {
@@ -97,6 +104,102 @@ public sealed class HistoryPageViewModel : ObservableObject
     }
 }
 
+// ====================================================================== Liked songs
+
+public sealed class LikedPageViewModel : ObservableObject
+{
+    private readonly App _app;
+    private string _search = "";
+    private LikedSong? _selected;
+
+    public LikedPageViewModel(App app)
+    {
+        _app = app;
+        View = new ListCollectionView(app.Liked.Songs) { Filter = Filter };
+        app.Liked.Songs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CountText));
+
+        CopyCommand = new RelayCommand(p =>
+        {
+            if ((p as LikedSong ?? Selected) is { } s) try { Clipboard.SetText(SongText(s)); } catch { }
+        }, _ => Selected != null);
+        SearchWebCommand = new RelayCommand(p => SearchWeb(p?.ToString() ?? "youtube"), _ => Selected != null);
+        PlayStationCommand = new RelayCommand(_ =>
+        {
+            if (Selected is { } s && app.Player.Lookup(s.StationId) is { } station) app.Player.Play(station);
+        }, _ => Selected is { } s && app.Player.Lookup(s.StationId) != null);
+        RemoveCommand = new RelayCommand(_ =>
+        {
+            if (Selected is { } s) app.Liked.Remove(s);
+        }, _ => Selected != null);
+        ExportCommand = RelayCommand.From(Export, () => app.Liked.Songs.Count > 0);
+    }
+
+    public ListCollectionView View { get; }
+
+    public string CountText => _app.Liked.Songs.Count switch
+    {
+        0 => "Songs you liked while they played.",
+        1 => "1 song you liked. Double-click a song to find it on YouTube.",
+        int n => $"{n:N0} songs you liked. Double-click a song to find it on YouTube.",
+    };
+
+    public string Search
+    {
+        get => _search;
+        set
+        {
+            if (Set(ref _search, value ?? "")) View.Refresh();
+        }
+    }
+
+    public LikedSong? Selected { get => _selected; set => Set(ref _selected, value); }
+
+    public ICommand CopyCommand { get; }
+    public ICommand SearchWebCommand { get; }
+    public ICommand PlayStationCommand { get; }
+    public ICommand RemoveCommand { get; }
+    public ICommand ExportCommand { get; }
+
+    private bool Filter(object o) =>
+        _search.Length == 0 || o is LikedSong s &&
+        (s.Line.Contains(_search, StringComparison.OrdinalIgnoreCase) || s.StationName.Contains(_search, StringComparison.OrdinalIgnoreCase) ||
+         (s.Artist?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+         (s.Album?.Contains(_search, StringComparison.OrdinalIgnoreCase) ?? false));
+
+    /// <summary>"Artist – Title", or the line the station sent.</summary>
+    private static string SongText(LikedSong s) =>
+        s.Artist != null && s.Title != null ? $"{s.Artist} – {s.Title}" : s.Line;
+
+    private void SearchWeb(string where)
+    {
+        if (Selected is not { } s) return;
+        var q = Uri.EscapeDataString(s.Artist != null && s.Title != null ? $"{s.Artist} {s.Title}" : s.Line);
+        Shell.Open(where switch
+        {
+            "spotify" => $"https://open.spotify.com/search/{q}",
+            "google" => $"https://www.google.com/search?q={q}",
+            _ => $"https://www.youtube.com/results?search_query={q}",
+        });
+    }
+
+    private void Export()
+    {
+        var dialog = new SaveFileDialog { Filter = "Text file (*.txt)|*.txt|CSV (*.csv)|*.csv", FileName = "Liked songs" };
+        if (dialog.ShowDialog() != true) return;
+        var csv = dialog.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
+        static string Q(string? v) => $"\"{(v ?? "").Replace("\"", "\"\"")}\"";
+        var sb = new StringBuilder();
+        if (csv) sb.AppendLine("Liked,Artist,Title,Album,Year,Station,As announced");
+        foreach (var s in _app.Liked.Songs)
+        {
+            sb.AppendLine(csv
+                ? $"{s.Time:yyyy-MM-dd HH:mm},{Q(s.Artist)},{Q(s.Title)},{Q(s.Album)},{Q(s.Year)},{Q(s.StationName)},{Q(s.Line)}"
+                : $"{s.Time:yyyy-MM-dd HH:mm}  {SongText(s)}{(string.IsNullOrEmpty(s.AlbumText) ? "" : $"  ({s.AlbumText})")}  —  {s.StationName}");
+        }
+        File.WriteAllText(dialog.FileName, sb.ToString(), Encoding.UTF8);
+    }
+}
+
 // ====================================================================== Recordings
 
 public sealed class RecordingFile
@@ -118,17 +221,94 @@ public sealed class RecordingFile
     public string CreatedText => Created.ToString("g");
 }
 
+/// <summary>One scheduled recording, as the Recordings page lists it.</summary>
+public sealed class ScheduleItem : ObservableObject
+{
+    private readonly RecordingScheduler _scheduler;
+
+    public ScheduleItem(ScheduledRecording schedule, RecordingScheduler scheduler)
+    {
+        Schedule = schedule;
+        _scheduler = scheduler;
+        StopCommand = RelayCommand.From(() => _scheduler.Stop(Schedule));
+        RemoveCommand = RelayCommand.From(() =>
+        {
+            if (!_scheduler.IsRecording(Schedule) || Dialogs.Confirm($"Stop recording {Schedule.StationName} and remove this schedule?", "Scheduled recording"))
+                _scheduler.Remove(Schedule);
+        });
+    }
+
+    public ScheduledRecording Schedule { get; }
+    public string StationName => Schedule.StationName;
+    public string WhenText => RecordingScheduler.WhenText(Schedule);
+    public bool IsRecording => _scheduler.IsRecording(Schedule);
+
+    public bool Enabled
+    {
+        get => Schedule.Enabled;
+        set { _scheduler.SetEnabled(Schedule, value); Refresh(); }
+    }
+
+    public string StatusText
+    {
+        get
+        {
+            if (_scheduler.EndsAt(Schedule) is { } end) return $"Recording now, until {end:HH:mm}";
+            var now = DateTime.Now;
+            if (RecordingScheduler.NextStart(Schedule, now) is { } next)
+            {
+                string day = next.Date == now.Date ? "today" : next.Date == now.Date.AddDays(1) ? "tomorrow" : next.ToString("ddd d MMM");
+                return $"Next: {day} at {next:HH:mm}";
+            }
+            if (Schedule.Date != null)
+                return Schedule.LastStarted != null ? $"Recorded {Schedule.LastStarted:d MMM}" : Schedule.Enabled ? "" : "Missed or switched off";
+            return Schedule.Enabled ? "No days chosen" : "Switched off";
+        }
+    }
+
+    public ICommand StopCommand { get; }
+    public ICommand RemoveCommand { get; }
+
+    public void Refresh() => OnPropertyChanged(string.Empty);
+}
+
 public sealed class RecordingsPageViewModel : ObservableObject
 {
     private static readonly string[] AudioExtensions = { ".mp3", ".aac", ".ogg", ".flac", ".m4a", ".opus", ".wav" };
     private readonly App _app;
     private RecordingFile? _selected;
+    private bool _isAdding;
+    private Station? _newStation;
+    private bool _newOnce = true;
+    private DateTime _newDate = DateTime.Today;
+    private string _newHour = "20", _newMinute = "00";
+    private FilterOption? _newDuration;
 
     public RecordingsPageViewModel(App app)
     {
         _app = app;
         Recorder = app.Recorder;
         Player = app.Player;
+        Scheduler = app.Scheduler;
+        var order = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday };
+        NewDays = order.Select(d => new DayToggle(d, false, () => { })).ToList();
+        Hours = Enumerable.Range(0, 24).Select(h => h.ToString("00")).ToList();
+        Minutes = Enumerable.Range(0, 12).Select(m => (m * 5).ToString("00")).ToList();
+        Durations = new[] { 15, 30, 45, 60, 90, 120, 180, 240, 360 }
+            .Select(m => new FilterOption(RecordingScheduler.DurationText(m), m.ToString())).ToList();
+        _newDuration = Durations[3];
+
+        Scheduler.Changed += (_, _) => RefreshSchedules();
+        Scheduler.Finished += (_, _) => Refresh();
+        AddScheduleCommand = RelayCommand.From(BeginAdd);
+        SaveScheduleCommand = RelayCommand.From(SaveSchedule, () => NewStation != null && (NewOnce || NewDays.Any(d => d.IsChecked)));
+        CancelScheduleCommand = RelayCommand.From(() => IsAdding = false);
+        // The status of the schedules ("Next: today at 20:00") moves on with the clock
+        var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        clock.Tick += (_, _) => { foreach (var s in Schedules) s.Refresh(); };
+        clock.Start();
+        RefreshSchedules();
+
         Recorder.Finished += (_, _) => Refresh();
         Recorder.PropertyChanged += (_, e) =>
         {
@@ -157,7 +337,98 @@ public sealed class RecordingsPageViewModel : ObservableObject
 
     public StreamRecorder Recorder { get; }
     public PlayerService Player { get; }
+    public RecordingScheduler Scheduler { get; }
     public ObservableCollection<RecordingFile> Files { get; } = new();
+
+    // ---- scheduled recordings
+
+    public ObservableCollection<ScheduleItem> Schedules { get; } = new();
+    public bool HasSchedules => Schedules.Count > 0;
+    public ObservableCollection<Station> ScheduleStations { get; } = new();
+    public IReadOnlyList<DayToggle> NewDays { get; }
+    public IReadOnlyList<string> Hours { get; }
+    public IReadOnlyList<string> Minutes { get; }
+    public IReadOnlyList<FilterOption> Durations { get; }
+
+    public ICommand AddScheduleCommand { get; }
+    public ICommand SaveScheduleCommand { get; }
+    public ICommand CancelScheduleCommand { get; }
+
+    /// <summary>The form for a new scheduled recording is open.</summary>
+    public bool IsAdding { get => _isAdding; set => Set(ref _isAdding, value); }
+
+    public Station? NewStation { get => _newStation; set => Set(ref _newStation, value); }
+
+    /// <summary>The new recording happens once (on <see cref="NewDate"/>) rather than every week.</summary>
+    public bool NewOnce
+    {
+        get => _newOnce;
+        set { if (Set(ref _newOnce, value)) OnPropertyChanged(nameof(NewWeekly)); }
+    }
+
+    public bool NewWeekly { get => !_newOnce; set => NewOnce = !value; }
+    public DateTime NewDate { get => _newDate; set => Set(ref _newDate, value < DateTime.Today ? DateTime.Today : value); }
+    public string NewHour { get => _newHour; set => Set(ref _newHour, value); }
+    public string NewMinute { get => _newMinute; set => Set(ref _newMinute, value); }
+    public FilterOption? NewDuration { get => _newDuration; set => Set(ref _newDuration, value); }
+
+    private void BeginAdd()
+    {
+        ScheduleStations.Clear();
+        var lib = _app.Library;
+        var current = Player.CurrentStation is { IsLocal: false } c && lib.IsInLibrary(c) ? c : null;
+        var candidates = lib.Stations.Where(s => s.IsFavorite)
+            .Concat(lib.Stations.Where(s => s.LastPlayed != null).OrderByDescending(s => s.LastPlayed).Take(30))
+            .Concat(lib.Stations.OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase));
+        if (current != null) candidates = candidates.Prepend(current);
+        foreach (var s in candidates.Distinct().Take(400)) ScheduleStations.Add(s);
+        NewStation = current ?? ScheduleStations.FirstOrDefault();
+        // Start in the next whole hour
+        var next = DateTime.Now.AddHours(1);
+        NewHour = next.Hour.ToString("00");
+        NewMinute = "00";
+        NewDate = next.Date;
+        IsAdding = true;
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void SaveSchedule()
+    {
+        if (NewStation is not { } station) return;
+        int.TryParse(NewHour, out int hour);
+        int.TryParse(NewMinute, out int minute);
+        int.TryParse(NewDuration?.Value, out int minutes);
+        var schedule = new ScheduledRecording
+        {
+            StationId = station.Id,
+            StationName = station.Name,
+            Hour = Math.Clamp(hour, 0, 23),
+            Minute = Math.Clamp(minute, 0, 59),
+            DurationMinutes = minutes > 0 ? minutes : 60,
+            Date = NewOnce ? NewDate.Date : null,
+            Days = NewOnce ? new List<DayOfWeek>() : NewDays.Where(d => d.IsChecked).Select(d => d.Day).ToList(),
+        };
+        if (schedule.Date is { } date && date.AddHours(schedule.Hour).AddMinutes(schedule.Minute + schedule.DurationMinutes) <= DateTime.Now)
+        {
+            Dialogs.Info("That time has already passed. Pick a later time or another day.");
+            return;
+        }
+        Scheduler.Add(schedule);
+        IsAdding = false;
+    }
+
+    private void RefreshSchedules()
+    {
+        Schedules.Clear();
+        var now = DateTime.Now;
+        // Running first, then by when they record next, then the ones that are over
+        foreach (var r in Scheduler.Schedules
+                     .OrderByDescending(Scheduler.IsRecording)
+                     .ThenBy(r => RecordingScheduler.NextStart(r, now) ?? DateTime.MaxValue)
+                     .ThenBy(r => r.StationName, StringComparer.CurrentCultureIgnoreCase))
+            Schedules.Add(new ScheduleItem(r, Scheduler));
+        OnPropertyChanged(nameof(HasSchedules));
+    }
     public RecordingFile? Selected { get => _selected; set => Set(ref _selected, value); }
     public string Folder => Recorder.Folder;
     public bool HasFiles => Files.Count > 0;
@@ -891,6 +1162,54 @@ public sealed class SettingsPageViewModel : ObservableObject
         S.StartWithWindows = StartupRegistration.IsEnabled();
         OnPropertyChanged(string.Empty);
         foreach (var swatch in BacklightSwatches) swatch.Refresh();
+        LoadOutputDevices();
+    }
+
+    // ---- sound device, leveling, an equalizer for each station
+
+    public ObservableCollection<FilterOption> OutputDevices { get; } = new() { new FilterOption("Windows default", "") };
+    private bool _loadingDevices;
+
+    public FilterOption? SelectedOutputDevice
+    {
+        get => OutputDevices.FirstOrDefault(o => o.Value == (S.AudioDevice ?? "")) ?? OutputDevices[0];
+        set
+        {
+            if (value == null || _loadingDevices) return;
+            _app.Player.SetOutputDevice(value.Value, value.Display);
+            OnPropertyChanged();
+        }
+    }
+
+    private async void LoadOutputDevices()
+    {
+        var devices = await _app.Player.GetOutputDevicesAsync();
+        _loadingDevices = true;
+        try
+        {
+            OutputDevices.Clear();
+            OutputDevices.Add(new FilterOption("Windows default", ""));
+            foreach (var d in devices) OutputDevices.Add(new FilterOption(d.Name, d.Id));
+            if (S.AudioDevice is { } id && devices.All(d => d.Id != id))
+                OutputDevices.Add(new FilterOption($"{S.AudioDeviceName ?? "The chosen device"} (not connected)", id));
+        }
+        finally
+        {
+            _loadingDevices = false;
+        }
+        OnPropertyChanged(nameof(SelectedOutputDevice));
+    }
+
+    public bool VolumeLeveling
+    {
+        get => S.VolumeLeveling;
+        set { _app.Leveler.Enabled = value; OnPropertyChanged(); }
+    }
+
+    public bool EqualizerPerStation
+    {
+        get => _app.Player.EqualizerPerStation;
+        set { _app.Player.EqualizerPerStation = value; OnPropertyChanged(); }
     }
 
     private void Save()

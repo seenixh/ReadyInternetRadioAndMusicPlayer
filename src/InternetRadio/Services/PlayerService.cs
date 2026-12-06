@@ -72,6 +72,9 @@ public sealed class PlayerService : ObservableObject, IDisposable
     private int _volume;
     private bool _isMuted;
     private double _fadeFactor = 1.0;
+    private double _levelGainDb;
+    private volatile string? _outputDevice;   // the sound device to play through; null for the Windows default
+    private string? _equalizerKey;             // whose own equalizer is loaded (a station id, or "music"); null for the standard one
     private IReadOnlyList<Station> _queueList = Array.Empty<Station>();
     private double _position;
     private double _duration;
@@ -127,6 +130,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
         _isMuted = settings.Current.Muted;
         RestoreEqualizer();
         Equalizer.Changed += OnEqualizerChanged;
+        _outputDevice = string.IsNullOrEmpty(settings.Current.AudioDevice) ? null : settings.Current.AudioDevice;
     }
 
     // ------------------------------------------------------------------ observable state
@@ -258,8 +262,26 @@ public sealed class PlayerService : ObservableObject, IDisposable
     {
         get
         {
-            double v = _isMuted ? 0 : Math.Round(_volume * _fadeFactor) / 100.0;
+            double v = EffectiveVolume / 100.0;
             return v * v * v;
+        }
+    }
+
+    /// <summary>
+    /// Volume leveling's correction in dB: below 0 turns a loud station down, above 0 a quiet one up (as far as full
+    /// volume allows). The volume slider stays where it is.
+    /// </summary>
+    public double LevelGainDb
+    {
+        get => _levelGainDb;
+        set
+        {
+            value = Math.Clamp(value, -20, 20);
+            if (Math.Abs(value - _levelGainDb) < 0.005) return;
+            int before = EffectiveVolume;
+            _levelGainDb = value;
+            OnPropertyChanged();
+            if (EffectiveVolume != before) ApplyVolume();
         }
     }
 
@@ -301,6 +323,163 @@ public sealed class PlayerService : ObservableObject, IDisposable
         if (count == 0) return;
         int next = Equalizer.Preset < 0 ? 1 : (Equalizer.Preset + 1) % count;
         LoadEqualizerPreset(Math.Min(next, count - 1));
+    }
+
+    // ------------------------------------------------------------------ equalizer per station
+
+    /// <summary>The key a station's own equalizer is kept under: its id, or "music" for every song in My music.</summary>
+    public static string? EqualizerKey(Station? station) => station == null ? null : station.Track != null ? "music" : station.Id;
+
+    /// <summary>Each station keeps its own equalizer. Turning it off goes back to the standard equalizer (the stations keep theirs for next time).</summary>
+    public bool EqualizerPerStation
+    {
+        get => _settings.Current.EqualizerPerStation;
+        set
+        {
+            if (value == EqualizerPerStation) return;
+            _settings.Current.EqualizerPerStation = value;
+            _settings.Save();
+            if (value) LoadStationEqualizer();
+            else if (_equalizerKey != null) LoadStandardEqualizer();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasOwnEqualizer));
+        }
+    }
+
+    /// <summary>The station that's playing has an equalizer of its own (rather than the standard one).</summary>
+    public bool HasOwnEqualizer => _equalizerKey != null;
+
+    /// <summary>The station that's playing goes back to the standard equalizer, forgetting its own.</summary>
+    public void UseStandardEqualizer()
+    {
+        if (EqualizerKey(_currentStation) is { } key && _settings.Current.StationEqualizers.Remove(key)) _settings.Save();
+        LoadStandardEqualizer();
+    }
+
+    /// <summary>Makes the equalizer as it is now the standard one, which the stations without their own use.</summary>
+    public void MakeStandardEqualizer()
+    {
+        var s = _settings.Current;
+        var e = Equalizer;
+        s.EqualizerOn = e.On;
+        s.EqualizerBands = e.CopyBands();
+        s.EqualizerLevel = e.Level;
+        s.EqualizerLowCut = e.LowCut;
+        s.EqualizerRange = e.Range;
+        s.EqualizerPreset = e.Preset;
+        s.EqualizerPresetName = e.PresetName;
+        // This station now simply uses the standard equalizer
+        if (_equalizerKey != null) s.StationEqualizers.Remove(_equalizerKey);
+        _equalizerKey = null;
+        _settings.Save();
+        OnPropertyChanged(nameof(HasOwnEqualizer));
+    }
+
+    /// <summary>When a station starts: its own equalizer if it has one, otherwise the standard one.</summary>
+    private void LoadStationEqualizer()
+    {
+        if (!EqualizerPerStation) return;
+        var key = EqualizerKey(_currentStation);
+        if (key != null && _settings.Current.StationEqualizers.TryGetValue(key, out var own))
+        {
+            _equalizerKey = key;
+            _loadingEqualizer = true;
+            try { Equalizer.Load(own.On, own.Bands, own.Level, own.LowCut, own.Range, own.Preset, own.PresetName); }
+            finally { _loadingEqualizer = false; }
+            OnPropertyChanged(nameof(HasOwnEqualizer));
+        }
+        else if (_equalizerKey != null)
+        {
+            LoadStandardEqualizer();
+        }
+    }
+
+    private void LoadStandardEqualizer()
+    {
+        var s = _settings.Current;
+        _equalizerKey = null;
+        _loadingEqualizer = true;
+        try { Equalizer.Load(s.EqualizerOn, s.EqualizerBands, s.EqualizerLevel, s.EqualizerLowCut, s.EqualizerRange, s.EqualizerPreset, s.EqualizerPresetName); }
+        finally { _loadingEqualizer = false; }
+        OnPropertyChanged(nameof(HasOwnEqualizer));
+    }
+
+    private bool _loadingEqualizer;
+
+    // ------------------------------------------------------------------ sound device
+
+    /// <summary>A sound device the player can play through.</summary>
+    public sealed record AudioDevice(string Id, string Name);
+
+    /// <summary>The speakers, headphones and other sound devices LibVLC can play through.</summary>
+    public Task<IReadOnlyList<AudioDevice>> GetOutputDevicesAsync()
+    {
+        var done = new TaskCompletionSource<IReadOnlyList<AudioDevice>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Enqueue(() =>
+        {
+            var list = new List<AudioDevice>();
+            try
+            {
+                foreach (var d in _mp.AudioOutputDeviceEnum)
+                {
+                    // The first entry ("") is Windows' default, which the app offers itself
+                    if (string.IsNullOrEmpty(d.DeviceIdentifier)) continue;
+                    list.Add(new AudioDevice(d.DeviceIdentifier, string.IsNullOrWhiteSpace(d.Description) ? d.DeviceIdentifier : d.Description));
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Could not list the sound devices", ex);
+            }
+            done.TrySetResult(list);
+        });
+        return done.Task;
+    }
+
+    /// <summary>The device the sound goes to (a Windows endpoint id), or null for the Windows default.</summary>
+    public string? OutputDevice => _outputDevice;
+
+    /// <summary>Plays through this sound device from now on; null follows the Windows default.</summary>
+    public void SetOutputDevice(string? id, string? name)
+    {
+        id = string.IsNullOrEmpty(id) ? null : id;
+        _settings.Current.AudioDevice = id;
+        _settings.Current.AudioDeviceName = id == null ? null : name;
+        _settings.Save();
+        if (_outputDevice == id) return;
+        _outputDevice = id;
+        OnPropertyChanged(nameof(OutputDevice));
+        Enqueue(ApplyOutputDevice);
+    }
+
+    /// <summary>
+    /// Worker thread only. Moves the sound to the chosen device, or back to the Windows default. LibVLC can forget
+    /// the device when it opens the sound output for the next station, so it's also given as that output's setting.
+    /// </summary>
+    private void ApplyOutputDevice()
+    {
+        if (_disposed) return;
+        var id = _outputDevice ?? "";
+        try
+        {
+            _mp.SetOutputDevice(id, "mmdevice");
+            _mp.SetOutputDevice(id);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not switch the sound device", ex);
+        }
+    }
+
+    /// <summary>Worker thread only. Once a station plays, makes sure it plays through the chosen device.</summary>
+    private void CheckOutputDevice()
+    {
+        if (_disposed || _outputDevice == null) return;
+        string? now = null;
+        try { now = _mp.OutputDevice; } catch { }
+        if (string.Equals(now, _outputDevice, StringComparison.OrdinalIgnoreCase)) return;
+        Log.Info($"Sound device was {(string.IsNullOrEmpty(now) ? "the default" : now)}; moving it to {_outputDevice}");
+        ApplyOutputDevice();
     }
 
     /// <summary>Stations that Next/Previous step through.</summary>
@@ -345,6 +524,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
         _library.RecordPlay(station);
         _settings.Current.LastStationId = station.Id;
         _settings.Save();
+        LoadStationEqualizer();
         if (!string.IsNullOrEmpty(station.RadioBrowserId))
             _ = _directory.CountClickAsync(station.RadioBrowserId);
 
@@ -448,6 +628,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
             _streamUrl = path;
             _localMedia = true;
             Volatile.Write(ref _activeGen, gen);
+            if (_outputDevice != null) ApplyOutputDevice();
             _mp.Play(media);
         });
     }
@@ -476,6 +657,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
                 _media = media;
                 _streamUrl = resolved;
                 Volatile.Write(ref _activeGen, gen);
+                if (_outputDevice != null) ApplyOutputDevice();
                 _mp.Play(media);
             });
         });
@@ -523,6 +705,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
         _statusOverride = null;
         _holdVolumeUntil = DateTime.UtcNow.AddSeconds(5);
         ApplyVolume();
+        if (_outputDevice != null) Enqueue(CheckOutputDevice);
         if (_bufferPercent == 0 || _bufferPercent >= 100) State = PlaybackState.Playing;
         StartIcyReader();
     }
@@ -760,7 +943,20 @@ public sealed class PlayerService : ObservableObject, IDisposable
         return t.Length > 300 ? t[..300] : t;
     }
 
-    private int EffectiveVolume => _isMuted ? 0 : (int)Math.Round(_volume * _fadeFactor);
+    /// <summary>
+    /// What LibVLC is set to: the volume, faded by the sleep timer or alarm, and leveled. LibVLC's volume is cubic
+    /// (the sound's amplitude goes with its cube), so a change of g dB multiplies it by 10^(g/60).
+    /// </summary>
+    private int EffectiveVolume
+    {
+        get
+        {
+            if (_isMuted) return 0;
+            double v = _volume * _fadeFactor;
+            if (_levelGainDb != 0) v = Math.Min(100, v * Math.Pow(10, _levelGainDb / 60));
+            return (int)Math.Round(v);
+        }
+    }
 
     private void ApplyVolume()
     {
@@ -788,16 +984,39 @@ public sealed class PlayerService : ObservableObject, IDisposable
     {
         var e = Equalizer;
         var s = _settings.Current;
+        s.EqualizerFbq = e.Fbq;
+        if (change == EqualizerChange.Display)
+        {
+            _settings.Save();
+            return;
+        }
+        ApplyEqualizer();
+        if (_loadingEqualizer) return;
+
+        // With an equalizer for each station, a change while a station plays becomes that station's own
+        if (EqualizerPerStation && EqualizerKey(_currentStation) is { } key)
+        {
+            s.StationEqualizers[key] = new EqualizerSnapshot
+            {
+                On = e.On, Bands = e.CopyBands(), Level = e.Level, LowCut = e.LowCut, Range = e.Range,
+                Preset = e.Preset, PresetName = e.PresetName,
+            };
+            if (_equalizerKey != key)
+            {
+                _equalizerKey = key;
+                OnPropertyChanged(nameof(HasOwnEqualizer));
+            }
+            _settings.Save();
+            return;
+        }
         s.EqualizerOn = e.On;
         s.EqualizerBands = e.CopyBands();
         s.EqualizerLevel = e.Level;
         s.EqualizerLowCut = e.LowCut;
-        s.EqualizerFbq = e.Fbq;
         s.EqualizerRange = e.Range;
         s.EqualizerPreset = e.Preset;
         s.EqualizerPresetName = e.PresetName;
         _settings.Save();
-        if (change == EqualizerChange.Sound) ApplyEqualizer();
     }
 
     private sealed record EqualizerSetting(float Preamp, float[]? Amps);

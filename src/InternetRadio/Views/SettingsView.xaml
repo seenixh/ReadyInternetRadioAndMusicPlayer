@@ -13,7 +13,7 @@
                         <TextBlock Text="Theme" VerticalAlignment="Center" Width="160" />
                         <ComboBox Width="160" HorizontalAlignment="Left" ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" />
                     </DockPanel>
-                    <CheckBox Content="Start Internet Radio when I sign in to Windows" IsChecked="{Binding StartWithWindows}" Margin="0,4" />
+                    <CheckBox Content="Start the app when I sign in to Windows" IsChecked="{Binding StartWithWindows}" Margin="0,4" />
                     <CheckBox Content="…and start quietly in the notification area" IsChecked="{Binding StartMinimized}" Margin="24,4,0,4"
                               IsEnabled="{Binding StartWithWindows}" />
                     <CheckBox Content="Keep playing in the notification area when I close the window" IsChecked="{Binding CloseToTray}" Margin="0,4" />
@@ -27,10 +27,23 @@
                 <StackPanel>
                     <TextBlock Text="Sound" Style="{StaticResource SectionTitle}" />
                     <DockPanel Margin="0,0,0,8">
+                        <TextBlock Text="Play through" VerticalAlignment="Center" Width="160" />
+                        <ComboBox Width="340" HorizontalAlignment="Left" ItemsSource="{Binding OutputDevices}"
+                                  SelectedItem="{Binding SelectedOutputDevice}" DisplayMemberPath="Display" />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Caption}" Margin="160,-4,0,10" TextWrapping="Wrap"
+                               Text="Speakers, headphones or a Bluetooth speaker. Windows default follows whatever Windows plays through." />
+                    <CheckBox Content="Level out loudness" IsChecked="{Binding VolumeLeveling}" Margin="160,0,0,0" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="184,2,0,10" TextWrapping="Wrap"
+                               Text="Turns loud stations down and quiet ones up, so they all play at about the same volume. Each station's level is remembered for next time. Songs in My music play as they are." />
+                    <DockPanel Margin="0,0,0,8">
                         <TextBlock Text="Equalizer" VerticalAlignment="Center" Width="160" />
                         <ComboBox Width="220" HorizontalAlignment="Left" ItemsSource="{Binding EqualizerOptions}"
                                   SelectedItem="{Binding SelectedEqualizer}" DisplayMemberPath="Display" />
                     </DockPanel>
+                    <CheckBox Content="Each station keeps its own equalizer" IsChecked="{Binding EqualizerPerStation}" Margin="160,0,0,0" />
+                    <TextBlock Style="{StaticResource Caption}" Margin="184,2,0,10" TextWrapping="Wrap"
+                               Text="Change the equalizer while a station plays, and that station keeps it: less bass for a talk station, more for a dance one. Stations you haven't changed use the standard equalizer. The songs in My music share one." />
                     <DockPanel Margin="0,0,0,4">
                         <TextBlock Text="Network buffer" VerticalAlignment="Center" Width="160" />
                         <ComboBox Width="220" HorizontalAlignment="Left" ItemsSource="{Binding BufferOptions}"
@@ -276,8 +289,8 @@
                     <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SectionTitle}" />
                     <TextBlock Style="{StaticResource Caption}" FontSize="13" LineHeight="22">
                         Ctrl+Space play / stop · Ctrl+← / → previous / next station · Ctrl+↑ / ↓ volume · Ctrl+M mute<LineBreak />
-                        Ctrl+D favorite · Ctrl+R record · Ctrl+W show / hide the radio widget · F11 visualizer · Enter play · Del remove<LineBreak />
-                        Radio widget: Space play / stop · ← / → station · ↑ / ↓ volume · B band · F favorite · M VU meters · S spectrum analyzer · E equalizer · L backlight<LineBreak />
+                        Ctrl+D favorite · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio widget · F11 visualizer · Enter play · Del remove<LineBreak />
+                        Radio widget: Space play / stop · ← / → station · ↑ / ↓ volume · B band · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight<LineBreak />
                         Modern radio: W world map · V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover<LineBreak />
                         Visualizer: ← / → change preset · L keep this preset · Space play / stop · Esc close<LineBreak />
                         Your keyboard's media keys (play/pause, next, previous) work even when the app is in the background.

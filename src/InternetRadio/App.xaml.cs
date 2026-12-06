@@ -39,6 +39,9 @@ public partial class App : Application
     public HealthCheckService Health { get; private set; } = null!;
     public WeatherService Weather { get; private set; } = null!;
     public AlbumArtService AlbumArt { get; private set; } = null!;
+    public VolumeLeveler Leveler { get; private set; } = null!;
+    public LikedSongsService Liked { get; private set; } = null!;
+    public RecordingScheduler Scheduler { get; private set; } = null!;
     public StationMapService StationMap { get; private set; } = null!;
     public StationSongProbe SongProbe { get; private set; } = null!;
     public VisualizerService Visualizer { get; private set; } = null!;
@@ -115,6 +118,10 @@ public partial class App : Application
         Weather.Load();
         Player.FindStation = id => Weather.Find(id) ?? Music.FindStation(id);
         AlbumArt = new AlbumArtService(Player, Settings, Http) { LocalArt = Music.GetCoverAsync };
+        Leveler = new VolumeLeveler(Player, Settings);
+        Liked = new LikedSongsService(Player, AlbumArt);
+        Liked.Load();
+        Scheduler = new RecordingScheduler(Http, Settings, Player);
         StationMap = new StationMapService(Library, Directory);
         SongProbe = new StationSongProbe(Http, Player);
         Visualizer = new VisualizerService(Settings);
@@ -138,6 +145,14 @@ public partial class App : Application
         {
             if (result.Error != null) Tray?.Notify("Recording stopped", result.Error);
             else if (result.File != null) Tray?.Notify("Recording saved", Path.GetFileName(result.File));
+        };
+        Scheduler.Started += (_, r) => Tray?.Notify("Recording started", $"{r.StationName}, as scheduled.");
+        Scheduler.Finished += (_, result) =>
+        {
+            if (result.Error != null) Tray?.Notify($"Couldn't record {result.Schedule.StationName}", result.Error);
+            else Tray?.Notify("Scheduled recording saved", result.Files.Count == 1
+                ? Path.GetFileName(result.Files[0])
+                : $"{result.Schedule.StationName}, in {result.Files.Count} parts (the stream dropped in between).");
         };
 
         MainViewModel = new MainViewModel(this);
@@ -290,9 +305,12 @@ public partial class App : Application
         try
         {
             Recorder?.Stop();
+            Scheduler?.Dispose();
+            Leveler?.Dispose();
             Settings?.SaveNow();
             Library?.SaveNow();
             Music?.SaveNow();
+            Liked?.SaveNow();
             (_widget as IRadioWidget)?.CloseFromApp();
             _visualizerWindow?.Close();
             _mainWindow?.Close();
@@ -318,6 +336,7 @@ public partial class App : Application
                 Settings.SaveNow();
                 Library?.SaveNow();
                 Music?.SaveNow();
+                Liked?.SaveNow();
                 Tray?.Dispose();
             }
             catch { }

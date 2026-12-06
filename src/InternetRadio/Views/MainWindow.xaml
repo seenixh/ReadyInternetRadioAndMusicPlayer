@@ -32,6 +32,9 @@
         <DataTemplate DataType="{x:Type vm:HistoryPageViewModel}">
             <views:HistoryView />
         </DataTemplate>
+        <DataTemplate DataType="{x:Type vm:LikedPageViewModel}">
+            <views:LikedView />
+        </DataTemplate>
         <DataTemplate DataType="{x:Type vm:RecordingsPageViewModel}">
             <views:RecordingsView />
         </DataTemplate>
@@ -54,6 +57,7 @@
         <KeyBinding Key="F11" Command="{Binding ShowVisualizerCommand}" />
         <KeyBinding Key="D" Modifiers="Control" Command="{Binding ToggleFavoriteCurrentCommand}" />
         <KeyBinding Key="R" Modifiers="Control" Command="{Binding ToggleRecordCommand}" />
+        <KeyBinding Key="L" Modifiers="Control" Command="{Binding ToggleLikeCommand}" />
     </Window.InputBindings>
 
     <Grid>
@@ -307,6 +311,11 @@
                     <Button Style="{StaticResource IconButton}" Command="{Binding ToggleFavoriteCurrentCommand}"
                             Content="{Binding IsCurrentFavorite, Converter={StaticResource FavGlyph}}" ToolTip="{Binding FavoriteTip}"
                             AutomationProperties.Name="{Binding FavoriteTip}" />
+
+                    <Button x:Name="LikeButton" Style="{StaticResource IconButton}" Command="{Binding ToggleLikeCommand}"
+                            Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"
+                            ToolTip="{Binding Liked.CurrentLikeText}" AutomationProperties.Name="Like this song"
+                            ToolTipService.ShowOnDisabled="True" />
 
                     <Button x:Name="RecordButton" Style="{StaticResource ToolButton}" Command="{Binding ToggleRecordCommand}"
                             ToolTip="Record this station to a file (Ctrl+R)" AutomationProperties.Name="Record" Padding="8,6">

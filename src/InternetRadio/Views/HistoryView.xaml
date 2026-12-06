@@ -38,6 +38,7 @@
                 <ContextMenu>
                     <MenuItem Header="Play this station" Icon="&#xE768;" Command="{Binding PlayStationCommand}" />
                     <MenuItem Header="Copy song title" Icon="&#xE8C8;" Command="{Binding CopyCommand}" />
+                    <MenuItem Header="Add to liked songs" Icon="&#xEB51;" Command="{Binding LikeCommand}" />
                     <Separator />
                     <MenuItem Header="Find the song on" Style="{StaticResource MenuHeading}" />
                     <MenuItem Header="YouTube" Icon="&#xE714;" Command="{Binding SearchWebCommand}" CommandParameter="youtube" />

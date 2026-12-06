@@ -163,6 +163,13 @@ public sealed class EqualizerState
         _presetName = string.IsNullOrEmpty(presetName) ? (preset < 0 && _bands.All(b => b == 0) ? "Flat" : "Custom") : presetName;
     }
 
+    /// <summary>Switches to other settings (a station's own equalizer, or the standard one), keeping the FBQ display as it is.</summary>
+    public void Load(bool on, float[]? bands, float level, bool lowCut, int range, int preset, string? presetName)
+    {
+        Restore(on, bands, level, lowCut, _fbq, range, preset, presetName);
+        Raise(EqualizerChange.Sound);
+    }
+
     public float[] CopyBands() => (float[])_bands.Clone();
 
     /// <summary>What LibVLC is given for a band: the fader plus the low cut.</summary>
