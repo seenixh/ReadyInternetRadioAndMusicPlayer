@@ -346,9 +346,15 @@ public sealed class WeatherSettings
     public string? CountryCode { get; set; }
     public string? State { get; set; }
     public string? Town { get; set; }
+
+    /// <summary>The ZIP or postal code the coordinates were found from; null when they came from Windows or aren't set.</summary>
+    public string? PostalCode { get; set; }
+
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
-    public int RadiusKm { get; set; } = 160;
+
+    /// <summary>How far to look, 32 to 241 km (20 to 150 miles); 161 km is 100 miles.</summary>
+    public int RadiusKm { get; set; } = 161;
 
     /// <summary>"local", "country" or "all".</summary>
     public string Scope { get; set; } = "local";

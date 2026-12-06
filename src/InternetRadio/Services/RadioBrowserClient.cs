@@ -218,8 +218,8 @@ public sealed class RadioBrowserClient
     }
 
     /// <summary>Runs a station search with hand-built parameters, e.g. "tag=noaa&amp;tagExact=true".</summary>
-    public Task<List<RbStation>> SearchRawAsync(string parameters, CancellationToken ct = default) =>
-        GetAsync<List<RbStation>>("/json/stations/search?hidebroken=true&" + parameters, TimeSpan.FromSeconds(30), ct);
+    public Task<List<RbStation>> SearchRawAsync(string parameters, CancellationToken ct = default, TimeSpan? timeout = null) =>
+        GetAsync<List<RbStation>>("/json/stations/search?hidebroken=true&" + parameters, timeout ?? TimeSpan.FromSeconds(30), ct);
 
     /// <summary>Working stations within a radius of a point (coordinates should already be rounded for privacy).</summary>
     public Task<List<RbStation>> NearbyAsync(double lat, double lon, double radiusKm, int limit, CancellationToken ct = default) =>

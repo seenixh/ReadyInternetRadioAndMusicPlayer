@@ -116,7 +116,7 @@ public partial class App : Application
         SleepTimer = new SleepTimerService(Player, Settings);
         Alarm = new AlarmService(Player, Library, Settings);
         Health = new HealthCheckService(Http);
-        Weather = new WeatherService(Directory, Library, Settings);
+        Weather = new WeatherService(Directory, Library, Settings, Http);
         Weather.Load();
         Local = new LocalStationsService(Directory, Library, Weather, Settings);
         Local.Load();

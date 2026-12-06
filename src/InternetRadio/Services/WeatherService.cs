@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using InternetRadio.Infrastructure;
 using InternetRadio.Models;
@@ -104,6 +107,7 @@ public sealed class WeatherService : ObservableObject
     private readonly RadioBrowserClient _directory;
     private readonly LibraryService _library;
     private readonly SettingsService _settings;
+    private readonly HttpClient _http;
 
     private List<Station> _found = new();
     private DateTime? _updated;
@@ -114,11 +118,14 @@ public sealed class WeatherService : ObservableObject
     private string? _error;
     private Task? _refreshTask;
 
-    public WeatherService(RadioBrowserClient directory, LibraryService library, SettingsService settings)
+    public WeatherService(RadioBrowserClient directory, LibraryService library, SettingsService settings, HttpClient http)
     {
         _directory = directory;
         _library = library;
         _settings = settings;
+        _http = http;
+        // 160 km was the old default: in miles that's 99, so make it the 100 miles it was meant to be
+        if (UsesMiles && Area.RadiusKm == 160) Area.RadiusKm = 161;
         _library.StationsChanged += (_, _) => MatchLibrary();
     }
 
@@ -133,6 +140,17 @@ public sealed class WeatherService : ObservableObject
 
     public string CountryName => Regions.CountryName(CountryCode);
     public bool HasCoordinates => Area.Latitude != null && Area.Longitude != null;
+
+    /// <summary>The shortest and longest distance the user can choose: 20 and 150 miles.</summary>
+    public const int MinRadiusKm = 32, MaxRadiusKm = 241;
+
+    /// <summary>How far to look for local stations, within the limits.</summary>
+    public int RadiusKm => Math.Clamp(Area.RadiusKm, MinRadiusKm, MaxRadiusKm);
+
+    /// <summary>What the distance is measured from: "ZIP code 07666" or "your location".</summary>
+    public string CenterText => HasCoordinates && !string.IsNullOrWhiteSpace(Area.PostalCode)
+        ? $"{PostalLabel(CountryCode)} {Area.PostalCode}"
+        : "your location";
     public bool HasLocalArea => HasCoordinates || !string.IsNullOrWhiteSpace(Area.State) || !string.IsNullOrWhiteSpace(Area.Town);
     public static bool UsesMiles => !RegionInfo.CurrentRegion.IsMetric;
 
@@ -176,7 +194,7 @@ public sealed class WeatherService : ObservableObject
         get
         {
             var place = string.Join(", ", new[] { Area.Town, Area.State, CountryName }.Where(s => !string.IsNullOrWhiteSpace(s)));
-            if (HasCoordinates) return $"{place} · within {FormatDistance(Area.RadiusKm)} of your location";
+            if (HasCoordinates) return $"{place} · within {FormatDistance(RadiusKm)} of {CenterText}";
             if (!string.IsNullOrWhiteSpace(Area.State) || !string.IsNullOrWhiteSpace(Area.Town)) return place;
             return $"{CountryName} (choose your state or use your location for local stations)";
         }
@@ -324,11 +342,12 @@ public sealed class WeatherService : ObservableObject
         a.CountryCode = newCountry;
         a.State = string.IsNullOrWhiteSpace(state) ? null : state.Trim();
         a.Town = string.IsNullOrWhiteSpace(town) ? null : town.Trim();
-        a.RadiusKm = Math.Clamp(radiusKm, 10, 2000);
+        a.RadiusKm = Math.Clamp(radiusKm, MinRadiusKm, MaxRadiusKm);
         if (!keepCoordinates || countryChanged)
         {
             a.Latitude = null;
             a.Longitude = null;
+            a.PostalCode = null;
         }
         _settings.Save();
         Reclassify();
@@ -365,6 +384,7 @@ public sealed class WeatherService : ObservableObject
             var a = Area;
             a.Latitude = lat;
             a.Longitude = lon;
+            a.PostalCode = null;
             if (country != null) a.CountryCode = country;
             if (state != null) a.State = state;
             if (country != null || state != null) a.Town = null;
@@ -392,6 +412,106 @@ public sealed class WeatherService : ObservableObject
     {
         Area.Latitude = null;
         Area.Longitude = null;
+        Area.PostalCode = null;
+        _settings.Save();
+        Reclassify();
+    }
+
+    // ------------------------------------------------------------------ ZIP and postal codes
+
+    /// <summary>A place found from a ZIP or postal code.</summary>
+    public sealed record PostalPlace(string Code, double Latitude, double Longitude, string? State, string? Town);
+
+    /// <summary>The countries whose postal codes the lookup service knows.</summary>
+    private static readonly HashSet<string> PostalCountries = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "AD", "AR", "AS", "AT", "AU", "BD", "BE", "BG", "BR", "CA", "CH", "CZ", "DE", "DK", "DO", "ES", "FI", "FO", "FR", "GB",
+        "GF", "GG", "GL", "GP", "GT", "GU", "GY", "HR", "HU", "IM", "IN", "IS", "IT", "JE", "JP", "LI", "LK", "LT", "LU", "MC",
+        "MD", "MH", "MK", "MP", "MQ", "MX", "MY", "NL", "NO", "NZ", "PH", "PK", "PL", "PM", "PR", "PT", "RE", "RU", "SE", "SI",
+        "SJ", "SK", "SM", "TH", "TR", "US", "VA", "VI", "YT", "ZA",
+    };
+
+    public static bool HasPostalCodes(string? countryCode) => countryCode != null && PostalCountries.Contains(countryCode);
+
+    /// <summary>"ZIP code" in the US, "postal code" elsewhere.</summary>
+    public static string PostalLabel(string? countryCode) =>
+        string.Equals(countryCode, "US", StringComparison.OrdinalIgnoreCase) ? "ZIP code" : "postal code";
+
+    /// <summary>
+    /// Finds where a ZIP or postal code is, with the free Zippopotam.us service (only the code and country are sent).
+    /// Returns the place, or a message for the user when it can't be found.
+    /// </summary>
+    public async Task<(PostalPlace? Place, string? Problem)> LookUpPostalCodeAsync(string countryCode, string code)
+    {
+        string label = PostalLabel(countryCode);
+        code = Regex.Replace(code.Trim().ToUpperInvariant(), @"\s+", " ");
+        if (string.Equals(countryCode, "US", StringComparison.OrdinalIgnoreCase))
+        {
+            var m = Regex.Match(code, @"^(\d{5})(?:\s*-?\s*\d{4})?$");
+            if (!m.Success) return (null, "A ZIP code has 5 digits, like 10001.");
+            code = m.Groups[1].Value;
+        }
+        if (code.Length == 0) return (null, $"Type a {label}.");
+
+        // The service knows only the first part of some codes: "SW1A" of "SW1A 1AA", "M5V" of "M5V 3L9"
+        var tries = new List<string> { code };
+        if (code.Contains(' ')) tries.Add(code[..code.IndexOf(' ')]);
+        else if (string.Equals(countryCode, "CA", StringComparison.OrdinalIgnoreCase) && code.Length > 3) tries.Add(code[..3]);
+
+        foreach (var attempt in tries.Distinct())
+        {
+            string url = $"https://api.zippopotam.us/{Uri.EscapeDataString(countryCode.ToLowerInvariant())}/{Uri.EscapeDataString(attempt)}";
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var response = await _http.GetAsync(url, cts.Token);
+                if (response.StatusCode == HttpStatusCode.NotFound) continue;
+                if (!response.IsSuccessStatusCode)
+                    return (null, $"Couldn't look up the {label}: the lookup service answered {(int)response.StatusCode}. Try again later, or choose your state and town instead.");
+                using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cts.Token));
+                var places = doc.RootElement.TryGetProperty("places", out var p) && p.ValueKind == JsonValueKind.Array
+                    ? p.EnumerateArray().ToList() : new List<JsonElement>();
+                var points = places.Select(pl => (Lat: Number(pl, "latitude"), Lon: Number(pl, "longitude")))
+                                   .Where(x => x.Lat != null && x.Lon != null).ToList();
+                if (points.Count == 0) continue;
+                string? state = places.Select(pl => Text(pl, "state")).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+                string? town = places.Select(pl => Text(pl, "place name")).FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
+                // "Downtown Toronto (CN Tower / King and Spadina / …)" is just Downtown Toronto
+                if (town != null && town.IndexOf(" (", StringComparison.Ordinal) is > 0 and var cut) town = town[..cut];
+                // A code that covers several places: the middle of them
+                return (new PostalPlace(code, points.Average(x => x.Lat!.Value), points.Average(x => x.Lon!.Value),
+                    Regions.Normalize(countryCode, state) ?? state?.Trim(), town?.Trim()), null);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                Log.Error("Looking up a postal code failed", ex);
+                return (null, $"Couldn't look up the {label}. Check your internet connection, or choose your state and town instead.");
+            }
+        }
+        return (null, $"Couldn't find {label} {code} in {Regions.CountryName(countryCode)}. Check it, or choose your state and town instead.");
+
+        static double? Number(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && double.TryParse(v.ValueKind == JsonValueKind.Number ? v.GetRawText() : v.GetString(),
+                NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+
+        static string? Text(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+    }
+
+    /// <summary>
+    /// Sets the area from a ZIP or postal code: its position (rounded to about 10 km, like a location from Windows) and
+    /// its state, and its town unless the user gave one.
+    /// </summary>
+    public void SetPostalArea(string countryCode, PostalPlace place, string? town, int radiusKm)
+    {
+        var a = Area;
+        a.CountryCode = countryCode.ToUpperInvariant();
+        a.PostalCode = place.Code;
+        a.Latitude = Math.Round(place.Latitude, 1);
+        a.Longitude = Math.Round(place.Longitude, 1);
+        if (!string.IsNullOrWhiteSpace(place.State)) a.State = place.State;
+        a.Town = !string.IsNullOrWhiteSpace(town) ? town.Trim() : place.Town;
+        a.RadiusKm = Math.Clamp(radiusKm, MinRadiusKm, MaxRadiusKm);
         _settings.Save();
         Reclassify();
     }
@@ -454,7 +574,7 @@ public sealed class WeatherService : ObservableObject
     {
         var a = Area;
         string country = CountryCode;
-        double radius = Math.Max(10, a.RadiusKm);
+        double radius = RadiusKm;
         var userState = Regions.Find(country, a.State);
         Regex? stateText = userState == null && !string.IsNullOrWhiteSpace(a.State) ? WholeWord(a.State!) : null;
         Regex? townText = !string.IsNullOrWhiteSpace(a.Town) && a.Town!.Trim().Length >= 3 ? WholeWord(a.Town!) : null;

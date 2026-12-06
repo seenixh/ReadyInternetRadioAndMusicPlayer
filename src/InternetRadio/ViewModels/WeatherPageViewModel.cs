@@ -19,7 +19,9 @@ public sealed class WeatherPageViewModel : ObservableObject
     private Regions.CountryOption? _editCountry;
     private string _editState = "";
     private string _editTown = "";
-    private FilterOption? _editRadius;
+    private string _editPostalCode = "";
+    private double _editDistance = 100;
+    private bool _isLookingUp;
     private string? _locationMessage;
     private bool _showLocationSettings;
     private string? _statesFor;
@@ -31,17 +33,10 @@ public sealed class WeatherPageViewModel : ObservableObject
         _player = app.Player;
         _library = app.Library;
 
-        int[] radii = WeatherService.UsesMiles ? new[] { 25, 50, 100, 150, 250 } : new[] { 50, 100, 150, 250, 400 };
-        RadiusOptions = radii.Select(r =>
-        {
-            int km = WeatherService.UsesMiles ? (int)Math.Round(r * 1.609344) : r;
-            return new FilterOption($"Within {r} {(WeatherService.UsesMiles ? "miles" : "km")}", km.ToString());
-        }).ToList();
-
         RefreshCommand = AsyncRelayCommand.From(() => _weather.RefreshAsync(), () => !_weather.IsSearching);
         UseLocationCommand = AsyncRelayCommand.From(UseLocationAsync, () => !_weather.IsLocating);
         EditAreaCommand = RelayCommand.From(OpenEditor);
-        SaveAreaCommand = RelayCommand.From(SaveArea);
+        SaveAreaCommand = AsyncRelayCommand.From(SaveAreaAsync, () => !_isLookingUp);
         CancelEditCommand = RelayCommand.From(() => ShowAreaEditor = false);
         ForgetLocationCommand = RelayCommand.From(() => _weather.ForgetCoordinates(), () => _weather.HasCoordinates);
         OpenLocationSettingsCommand = RelayCommand.From(Shell.OpenLocationSettings);
@@ -64,7 +59,11 @@ public sealed class WeatherPageViewModel : ObservableObject
     public ObservableCollection<WeatherStation> Items { get; } = new();
     public IReadOnlyList<Regions.CountryOption> Countries => Regions.Countries;
     public ObservableCollection<string> StateSuggestions { get; } = new();
-    public IReadOnlyList<FilterOption> RadiusOptions { get; }
+    // How far to look, in the units the user reads: 20 to 150 miles, or 30 to 240 km
+    private const double KmPerMile = 1.609344;
+    public static double DistanceMin => WeatherService.UsesMiles ? 20 : 30;
+    public static double DistanceMax => WeatherService.UsesMiles ? 150 : 240;
+    public static double DistanceStep => WeatherService.UsesMiles ? 5 : 10;
 
     public ICommand RefreshCommand { get; }
     public ICommand UseLocationCommand { get; }
@@ -136,13 +135,47 @@ public sealed class WeatherPageViewModel : ObservableObject
         set
         {
             if (!Set(ref _editCountry, value) || value == null) return;
+            OnPropertyChanged(nameof(ShowPostalCode));
+            OnPropertyChanged(nameof(PostalCodeLabel));
+            OnPropertyChanged(nameof(PostalCodeTip));
             _ = LoadStatesAsync(value.Code);
         }
     }
 
     public string EditState { get => _editState; set => Set(ref _editState, value ?? ""); }
     public string EditTown { get => _editTown; set => Set(ref _editTown, value ?? ""); }
-    public FilterOption? EditRadius { get => _editRadius; set => Set(ref _editRadius, value); }
+
+    /// <summary>A ZIP or postal code, which sets the position, state and town in one go.</summary>
+    public string EditPostalCode
+    {
+        get => _editPostalCode;
+        set
+        {
+            if (!Set(ref _editPostalCode, value ?? "")) return;
+            OnPropertyChanged(nameof(CanEditState));
+        }
+    }
+
+    /// <summary>The state comes from the ZIP code when there is one.</summary>
+    public bool CanEditState => !(ShowPostalCode && _editPostalCode.Trim().Length > 0);
+
+    public bool ShowPostalCode => WeatherService.HasPostalCodes(EditCountry?.Code);
+    public string PostalCodeLabel => EditCountry?.Code == "US" ? "ZIP code (optional)" : "Postal code (optional)";
+    public string PostalCodeTip =>
+        $"Your {WeatherService.PostalLabel(EditCountry?.Code)} sets your state, town and where the distance is measured from";
+
+    /// <summary>How far to look, in miles or km (the slider's value).</summary>
+    public double EditDistance
+    {
+        get => _editDistance;
+        set
+        {
+            if (!Set(ref _editDistance, Math.Clamp(Math.Round(value / DistanceStep) * DistanceStep, DistanceMin, DistanceMax))) return;
+            OnPropertyChanged(nameof(EditDistanceText));
+        }
+    }
+
+    public string EditDistanceText => $"How far to look: {_editDistance:0} {(WeatherService.UsesMiles ? "miles" : "km")}";
 
     public string? LocationMessage
     {
@@ -154,7 +187,8 @@ public sealed class WeatherPageViewModel : ObservableObject
     public bool ShowLocationSettings { get => _showLocationSettings; private set => Set(ref _showLocationSettings, value); }
 
     public string PrivacyNote =>
-        "Your location is rounded to about 10 km, kept on this PC, and only used to search the Radio Browser station directory.";
+        "Your location is rounded to about 10 km, kept on this PC, and only used to search the Radio Browser station directory. " +
+        "A ZIP or postal code is looked up once with Zippopotam.us to find where it is.";
 
     /// <summary>Called when the page is opened.</summary>
     public void OnShown()
@@ -218,19 +252,62 @@ public sealed class WeatherPageViewModel : ObservableObject
         EditCountry = Countries.FirstOrDefault(c => c.Code.Equals(_weather.CountryCode, StringComparison.OrdinalIgnoreCase));
         EditState = a.State ?? "";
         EditTown = a.Town ?? "";
-        EditRadius = RadiusOptions.OrderBy(o => Math.Abs(int.Parse(o.Value!) - a.RadiusKm)).First();
+        EditPostalCode = _weather.HasCoordinates ? a.PostalCode ?? "" : "";
+        EditDistance = WeatherService.UsesMiles ? _weather.RadiusKm / KmPerMile : _weather.RadiusKm;
         ShowAreaEditor = true;
     }
 
-    private void SaveArea()
+    private async Task SaveAreaAsync()
     {
         var country = EditCountry?.Code;
-        var state = Regions.Normalize(country, EditState) ?? EditState;
-        int radius = int.TryParse(EditRadius?.Value, out var km) ? km : 160;
+        var a = _weather.Area;
+        int radius = (int)Math.Round(WeatherService.UsesMiles ? EditDistance * KmPerMile : EditDistance);
         bool sameCountry = string.Equals(country, _weather.CountryCode, StringComparison.OrdinalIgnoreCase);
-        bool sameState = string.Equals(state?.Trim() ?? "", _weather.Area.State ?? "", StringComparison.OrdinalIgnoreCase);
-        // Coordinates from "Use my location" stay valid unless the user picked a different place.
-        _weather.SetArea(country, state, EditTown, radius, keepCoordinates: sameCountry && sameState);
+        string zip = ShowPostalCode ? EditPostalCode.Trim() : "";
+
+        if (zip.Length > 0)
+        {
+            // The town the user typed, unless it's just the one the last ZIP code gave
+            string? town = string.Equals(EditTown.Trim(), a.Town ?? "", StringComparison.OrdinalIgnoreCase) && a.PostalCode != null
+                ? null : EditTown;
+            if (sameCountry && _weather.HasCoordinates && string.Equals(zip, a.PostalCode, StringComparison.OrdinalIgnoreCase))
+            {
+                // Same ZIP code: only the town or distance changed
+                _weather.SetArea(country, a.State, EditTown, radius, keepCoordinates: true);
+            }
+            else
+            {
+                _isLookingUp = true;
+                LocationMessage = $"Looking up {WeatherService.PostalLabel(country)} {zip}…";
+                ShowLocationSettings = false;
+                try
+                {
+                    var (place, problem) = await _weather.LookUpPostalCodeAsync(country ?? _weather.CountryCode, zip);
+                    if (place == null)
+                    {
+                        LocationMessage = problem;
+                        return;
+                    }
+                    _weather.SetPostalArea(country ?? _weather.CountryCode, place, town, radius);
+                    LocationMessage = null;
+                }
+                finally
+                {
+                    _isLookingUp = false;
+                    CommandManager.InvalidateRequerySuggested();
+                }
+            }
+        }
+        else
+        {
+            var state = Regions.Normalize(country, EditState) ?? EditState;
+            bool sameState = string.Equals(state?.Trim() ?? "", a.State ?? "", StringComparison.OrdinalIgnoreCase);
+            // Coordinates from "Use my location" stay valid unless the user picked a different place; ones from a ZIP
+            // code go with it when it's cleared.
+            bool keep = sameCountry && sameState && a.PostalCode == null;
+            _weather.SetArea(country, state, EditTown, radius, keepCoordinates: keep);
+        }
+        LocationMessage = null;
         ShowAreaEditor = false;
         _ = _weather.EnsureFreshAsync();
     }

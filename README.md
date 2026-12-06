@@ -88,15 +88,16 @@ Without them the app still builds, but they're left out.
 - The app needs to be running, but it can sit in the notification area. If the PC was asleep or the app was closed at the start time, it records what's left of the show once it's back. A one-off recording that was missed altogether is switched off.
 
 **Local stations.** The radio stations that broadcast near you, in a group of their own. Open **Local stations** in the sidebar.
-- The list fills itself. Set your area once (country and state, a town, or **Use my location**) and the app finds the stations within that distance of you, plus the ones listed in your state or town. It shares the area with **Local weather**.
+- The list fills itself. Set your area once with **Change area**: type your **ZIP code** (or postal code, in about 70 countries), click **Use my location**, or pick your country and state, and a town if you like. Then choose how far to look, from 20 to 150 miles (30 to 240 km). The area is shared with **Local weather**.
+- The app finds the stations within that distance of you, plus the ones listed in your state or town. Many stations have no map position in the directory, only a state, so the ones listed in a neighbouring state count too when most of that state's stations are within your distance. Near New York City, for example, that takes in New Jersey and Connecticut but not Pennsylvania.
 - It looks again every 3 days and whenever you change your area, or click **Search again**. The most listened-to stations come first, each with where it is and, when the directory knows its position, how far away.
 - Play a station, add it (or **Add all to library**), make it a favorite, or search the list by name, genre or place. Next and previous step through the list.
 - On the radio, the **LOCAL** band tunes through them.
-- Only your area (rounded to about 10 km when it comes from your location) is sent, to the Radio Browser directory.
+- Only your area (rounded to about 10 km when it comes from your location or ZIP code) is sent, to the Radio Browser directory. A ZIP or postal code is looked up once with Zippopotam.us to find where it is.
 
 **Local weather.** Finds weather stations for your area.
 - Includes NOAA Weather Radio and other weather services, plus stations that carry local weather.
-- Set your area by country, state or region, town and distance. Or click **Use my location**: the location is rounded to about 10 km and stays on this PC.
+- Set your area by ZIP or postal code, or by country, state or region and town, and choose how far to look (20 to 150 miles). Or click **Use my location**: the location is rounded to about 10 km and stays on this PC.
 - **Near me** shows stations close to you; when none are found it shows the whole country. **All of {country}** and **Everywhere** widen the search.
 - The search runs again every 3 days, or click **Search again**. The directory lists only a few hundred weather streams, so many areas have no local station.
 
