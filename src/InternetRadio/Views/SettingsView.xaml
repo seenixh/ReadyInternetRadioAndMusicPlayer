@@ -19,6 +19,8 @@
                     <CheckBox Content="Keep playing in the notification area when I close the window" IsChecked="{Binding CloseToTray}" Margin="0,4" />
                     <CheckBox Content="Show a notification when the song changes" IsChecked="{Binding ShowNotifications}" Margin="0,4" />
                     <CheckBox Content="Resume the last station when the app starts" IsChecked="{Binding ResumeOnStartup}" Margin="0,4" />
+                    <CheckBox Content="Rate songs and stations in partial stars (¼, ½ and ¾), not just whole stars" IsChecked="{Binding PartialStars}" Margin="0,4"
+                              ToolTip="With this on, click the left part of a star for a quarter or half star. Ratings you've already given keep their stars either way." />
                 </StackPanel>
             </Border>
 

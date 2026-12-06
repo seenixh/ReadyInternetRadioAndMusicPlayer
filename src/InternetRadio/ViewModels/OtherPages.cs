@@ -991,6 +991,17 @@ public sealed class SettingsPageViewModel : ObservableObject
     public bool CloseToTray { get => S.CloseToTray; set { S.CloseToTray = value; Save(); } }
     public bool ShowNotifications { get => S.ShowNotifications; set { S.ShowNotifications = value; Save(); } }
     public bool ResumeOnStartup { get => S.ResumeOnStartup; set { S.ResumeOnStartup = value; Save(); } }
+
+    public bool PartialStars
+    {
+        get => S.PartialStars;
+        set
+        {
+            S.PartialStars = value;
+            Controls.StarRating.AllowPartial = value;
+            Save();
+        }
+    }
     public bool TuningStatic { get => S.TuningStatic; set { S.TuningStatic = value; Save(); } }
 
     public bool WidgetTopmost

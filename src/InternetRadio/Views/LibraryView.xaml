@@ -174,7 +174,7 @@
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <controls:StarRating Value="{Binding Rating, BindingGroupName=Rating, UpdateSourceTrigger=PropertyChanged}" StarSize="13" VerticalAlignment="Center" HorizontalAlignment="Left"
-                                                 Margin="4,0" AutomationProperties.Name="Rating" />
+                                                 Margin="4,0" AutomationProperties.Name="Rating" Subject="station" />
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>

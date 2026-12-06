@@ -195,6 +195,9 @@ public sealed class AppSettings
     public bool Muted { get; set; }
     public string? LastStationId { get; set; }
     public bool ResumeOnStartup { get; set; }
+
+    /// <summary>Ratings can be given in quarter stars (¼, ½, ¾), not just whole stars.</summary>
+    public bool PartialStars { get; set; }
     public int NetworkCachingMs { get; set; } = 1500;
     /// <summary>The LibVLC preset the equalizer's faders came from; -1 once they've been moved (or never set).</summary>
     public int EqualizerPreset { get; set; } = -1;

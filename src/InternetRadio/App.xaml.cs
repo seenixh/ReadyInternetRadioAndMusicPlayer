@@ -138,6 +138,7 @@ public partial class App : Application
         Visualizer = new VisualizerService(Settings);
         Visualizer.OutputGain = () => Player.OutputGain;
         Controls.DrawClock.Rate = Controls.DrawClock.Valid(Settings.Current.WidgetFps);
+        Controls.StarRating.AllowPartial = Settings.Current.PartialStars;
 
         Tray = new TrayService(this);
         MediaControls = MediaControlsService.TryCreate(Player);

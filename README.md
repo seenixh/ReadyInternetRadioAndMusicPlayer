@@ -76,9 +76,10 @@ Without them the app still builds, but they're left out.
 - In **Song history**, right-click a song and choose **Add to liked songs**.
 - Search by song, artist, album or station. Double-click a song to find it on YouTube. The buttons and the right-click menu also play the station, find the song on Spotify or the web, copy it, or remove it (**Del**). **Export** saves the list as a text or CSV file.
 
-**Rate your songs.** Give any song from a quarter star to five stars, in quarter-star steps.
+**Rate your songs.** Give any song one to five stars, or from a quarter star up in quarter-star steps if you turn on partial stars.
 - The stars sit beside the song in the player bar and on the modern radio, and in a **Rating** column in **My music**, **Liked songs** and **Song history**.
-- Each star is split into four: click the left part of a star for a quarter, further right for a half or three quarters, or its right edge for the whole star. The stars light up under the mouse to show what a click gives. Click the same rating again to clear it.
+- Click a star to give that many stars. The stars light up under the mouse to show what a click gives. Click the same rating again to clear it.
+- For finer ratings, turn on **Rate songs and stations in partial stars** in **Settings** (it's off at first). Each star is then split into four: click the left part of a star for a quarter, further right for a half or three quarters, or its right edge for the whole star. Turning it off again doesn't change ratings you've already given.
 - A rating belongs to the song (its artist and title), so a song rated on the radio shows the same stars in My music and the other lists. Sort My music by **Rating** to see your favorites first. The ratings are kept by the app; your music files aren't changed.
 - Stations can be rated the same way, in the **Rating** column of **All stations** (and Favorites and your lists) and **Local stations**. A station keeps its stars wherever it's listed: rate a local station and it still has them after you add it to your library. Sort by **Rating** to put your best-rated stations first.
 

@@ -9,15 +9,19 @@ using System.Windows.Media;
 namespace InternetRadio.Controls;
 
 /// <summary>
-/// Five stars for rating a song, in quarter-star steps (0 = not rated, up to 5). Each star is split into four:
-/// clicking the left quarter of a star gives a quarter star, the middle a half, and so on, and the stars fill in to
-/// show it as the mouse moves over them. Clicking the rating it already has clears it. Screen readers and UI
-/// Automation see it as a slider from 0 to 5.
+/// Five stars for rating a song or station (0 = not rated, up to 5). Clicking a star gives that many whole stars;
+/// with partial stars turned on in Settings, each star is split into four instead: clicking the left quarter of a star
+/// gives a quarter star, the middle a half, and so on. The stars fill in to show it as the mouse moves over them, and
+/// clicking the rating it already has clears it. A rating given in quarters still shows in quarters when partial
+/// stars are off. Screen readers and UI Automation see it as a slider from 0 to 5.
 /// </summary>
 public sealed class StarRating : FrameworkElement
 {
     public const double Stars = 5;
     public const double Step = 0.25;
+
+    /// <summary>Whether a click can give part of a star (¼, ½, ¾), or only whole stars. The "partial stars" setting.</summary>
+    public static bool AllowPartial { get; set; }
 
     public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(
         nameof(Value), typeof(double), typeof(StarRating),
@@ -53,9 +57,14 @@ public sealed class StarRating : FrameworkElement
     {
         ToolTip = _tip;
         ToolTipService.SetInitialShowDelay(this, 300);
+        // The setting may have changed since the tip was written
+        ToolTipOpening += (_, _) => UpdateTip();
         Cursor = Cursors.Hand;
         UpdateTip();
     }
+
+    /// <summary>What's being rated, for the tooltip: "song" or "station".</summary>
+    public string Subject { get; set; } = "song";
 
     /// <summary>The rating: 0 (none) to 5 stars, in quarter steps.</summary>
     public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
@@ -171,13 +180,15 @@ public sealed class StarRating : FrameworkElement
     // ------------------------------------------------------------------ mouse
 
     /// <summary>
-    /// The rating a click at this point gives: the quarter of the star's width it's in, rounded up. The four parts are
-    /// equally wide so each is easy to hit; the stars light up to show what a click there gives.
+    /// The rating a click at this point gives: the star it's on, or with partial stars the quarter of the star's width
+    /// it's in, rounded up. The four parts are equally wide so each is easy to hit; the stars light up to show what a
+    /// click there gives.
     /// </summary>
     private double ValueAt(double x)
     {
         double pitch = StarSize + Spacing;
         int star = (int)Math.Clamp(Math.Floor(x / pitch), 0, Stars - 1);
+        if (!AllowPartial) return star + 1;
         double within = Math.Clamp((x - star * pitch) / StarSize, 0, 1);
         double quarters = Math.Clamp(Math.Ceiling(within * 4), 1, 4);
         return star + quarters * Step;
@@ -221,7 +232,10 @@ public sealed class StarRating : FrameworkElement
         if (IsReadOnly) _tip.Content = Describe(Value);
         else if (_hover is { } h)
             _tip.Content = Math.Abs(h - Value) < 0.001 ? $"{Describe(h)} · click to clear the rating" : $"Rate it {Describe(h)}";
-        else _tip.Content = Value > 0 ? $"{Describe(Value)} · click to change" : "Rate this song: click a star (the left part of a star for a quarter or half star)";
+        else if (Value > 0) _tip.Content = $"{Describe(Value)} · click to change";
+        else _tip.Content = AllowPartial
+            ? $"Rate this {Subject}: click a star (the left part of a star for a quarter or half star)"
+            : $"Rate this {Subject}: click a star";
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new StarRatingPeer(this);
@@ -257,7 +271,7 @@ public sealed class StarRating : FrameworkElement
         public void SetValue(double value)
         {
             if (!IsEnabled() || Rating.IsReadOnly) throw new ElementNotEnabledException();
-            Rating.Value = value;
+            Rating.Value = AllowPartial ? value : Math.Round(value, MidpointRounding.AwayFromZero);
         }
 
         public double Value => Rating.Value;
@@ -265,6 +279,6 @@ public sealed class StarRating : FrameworkElement
         public double Maximum => Stars;
         public double Minimum => 0;
         public double LargeChange => 1;
-        public double SmallChange => Step;
+        public double SmallChange => AllowPartial ? Step : 1;
     }
 }
