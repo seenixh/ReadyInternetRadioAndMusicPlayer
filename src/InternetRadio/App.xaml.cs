@@ -40,6 +40,7 @@ public partial class App : Application
     public WeatherService Weather { get; private set; } = null!;
     public LocalStationsService Local { get; private set; } = null!;
     public SongRatingsService Ratings { get; private set; } = null!;
+    public StationRatingsService StationRatings { get; private set; } = null!;
     public AlbumArtService AlbumArt { get; private set; } = null!;
     public VolumeLeveler Leveler { get; private set; } = null!;
     public LikedSongsService Liked { get; private set; } = null!;
@@ -128,6 +129,9 @@ public partial class App : Application
         Ratings = new SongRatingsService(Player);
         Ratings.Load();
         Ratings.Changed += (_, key) => ShowRating(key);
+        StationRatings = new StationRatingsService();
+        StationRatings.Load();
+        StationRatings.Changed += (_, _) => ShowStationRatings();
         Scheduler = new RecordingScheduler(Http, Settings, Player);
         StationMap = new StationMapService(Library, Directory);
         SongProbe = new StationSongProbe(Http, Player);
@@ -221,6 +225,17 @@ public partial class App : Application
         foreach (var t in Music.Tracks) if (t.RatingKey == key) t.RaiseRating();
         foreach (var s in Liked.Songs) if (s.RatingKey == key) s.RaiseRating();
         foreach (var h in Library.History) if (h.RatingKey == key) h.RaiseRating();
+    }
+
+    /// <summary>A station's rating changed: every copy of it (in the library and in Local stations) redraws its stars.</summary>
+    private void ShowStationRatings()
+    {
+        foreach (var s in Library.Stations) s.RaiseRating();
+        foreach (var i in Local.Items)
+        {
+            i.Station.RaiseRating();
+            if (!ReferenceEquals(i.Source, i.Station)) i.Source.RaiseRating();
+        }
     }
 
     public void ShowLocalStationsPage()
@@ -337,6 +352,7 @@ public partial class App : Application
             Music?.SaveNow();
             Liked?.SaveNow();
             Ratings?.SaveNow();
+            StationRatings?.SaveNow();
             (_widget as IRadioWidget)?.CloseFromApp();
             _visualizerWindow?.Close();
             _mainWindow?.Close();
@@ -364,6 +380,7 @@ public partial class App : Application
                 Music?.SaveNow();
                 Liked?.SaveNow();
                 Ratings?.SaveNow();
+                StationRatings?.SaveNow();
                 Tray?.Dispose();
             }
             catch { }

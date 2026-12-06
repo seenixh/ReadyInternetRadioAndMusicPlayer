@@ -15,6 +15,7 @@ public partial class LocalStationsView : UserControl
 
     private void Grid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is Controls.StarRating) return; // rating the station, not playing it
         if (e.OriginalSource is System.Windows.DependencyObject d && ItemsControl.ContainerFromElement(Grid, d) is DataGridRow)
             Vm?.PlayCommand.Execute(null);
     }

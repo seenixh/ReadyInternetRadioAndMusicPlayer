@@ -170,6 +170,14 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="Rating" Width="92" SortMemberPath="Rating">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <controls:StarRating Value="{Binding Rating, BindingGroupName=Rating, UpdateSourceTrigger=PropertyChanged}" StarSize="13" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                 Margin="4,0" AutomationProperties.Name="Rating" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
 
                 <DataGridTextColumn Header="Country" Width="*" Binding="{Binding Country}" ElementStyle="{StaticResource CellText}" />
                 <DataGridTextColumn Header="Language" Width="0.8*" Binding="{Binding Language}" ElementStyle="{StaticResource CellTextSecondary}" />

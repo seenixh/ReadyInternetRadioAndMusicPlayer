@@ -84,6 +84,14 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="Rating" Width="92" SortMemberPath="Station.Rating">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <controls:StarRating Value="{Binding Station.Rating, BindingGroupName=Rating, UpdateSourceTrigger=PropertyChanged}" StarSize="13" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                                 Margin="4,0" AutomationProperties.Name="Rating" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Where" Width="1.4*" Binding="{Binding LocationText}" SortMemberPath="DistanceKm" ElementStyle="{StaticResource CellText}" />
                 <DataGridTextColumn Header="Quality" Width="115" Binding="{Binding Quality}" ElementStyle="{StaticResource CellTextSecondary}" />
                 <DataGridTemplateColumn Width="96" CanUserSort="False">

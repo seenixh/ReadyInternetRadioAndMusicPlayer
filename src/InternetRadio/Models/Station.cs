@@ -105,6 +105,19 @@ public sealed class Station : ObservableObject
 
     [JsonIgnore] public bool IsLocal => Track != null;
 
+    /// <summary>
+    /// How the user rated the station: 0 (not rated) to 5 stars, in quarter steps. Kept in station-ratings.json by
+    /// the station's directory id or stream address, so every copy of the station shows the same stars.
+    /// </summary>
+    [JsonIgnore]
+    public double Rating
+    {
+        get => Services.StationRatingsService.Shared?.Get(this) ?? 0;
+        set => Services.StationRatingsService.Shared?.Set(this, value);
+    }
+
+    public void RaiseRating() => OnPropertyChanged(nameof(Rating));
+
     [JsonIgnore] public string TagsDisplay => string.Join(", ", SplitTags(Tags).Take(6));
 
     public override string ToString() => Name;

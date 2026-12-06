@@ -26,6 +26,7 @@ public partial class LibraryView : UserControl
 
     private void Grid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is Controls.StarRating) return; // rating the station, not playing it
         if (e.OriginalSource is DependencyObject source &&
             ItemsControl.ContainerFromElement(Grid, source) is DataGridRow row &&
             row.Item is Station station)

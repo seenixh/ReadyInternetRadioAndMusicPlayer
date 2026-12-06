@@ -80,6 +80,7 @@ Without them the app still builds, but they're left out.
 - The stars sit beside the song in the player bar and on the modern radio, and in a **Rating** column in **My music**, **Liked songs** and **Song history**.
 - Each star is split into four: click the left part of a star for a quarter, further right for a half or three quarters, or its right edge for the whole star. The stars light up under the mouse to show what a click gives. Click the same rating again to clear it.
 - A rating belongs to the song (its artist and title), so a song rated on the radio shows the same stars in My music and the other lists. Sort My music by **Rating** to see your favorites first. The ratings are kept by the app; your music files aren't changed.
+- Stations can be rated the same way, in the **Rating** column of **All stations** (and Favorites and your lists) and **Local stations**. A station keeps its stars wherever it's listed: rate a local station and it still has them after you add it to your library. Sort by **Rating** to put your best-rated stations first.
 
 **Scheduled recordings.** Record a show at a set time. Open **Recordings** and click **Schedule a recording…**.
 - Pick the station, then **Once, on** a date or **Every week** on the days you choose, the start time and how long (15 minutes to 6 hours).
@@ -223,6 +224,7 @@ Keyboard shortcuts are listed in **Settings**.
 | Covers you picked with **Find a different cover** or found by name | `%APPDATA%\InternetRadio\covers.json` |
 | Liked songs | `%APPDATA%\InternetRadio\liked.json`, with their covers in `%APPDATA%\InternetRadio\Liked covers` |
 | Song ratings | `%APPDATA%\InternetRadio\ratings.json` |
+| Station ratings | `%APPDATA%\InternetRadio\station-ratings.json` |
 | Local stations | `%APPDATA%\InternetRadio\local.json` |
 | Station logo and album art cache | `%LOCALAPPDATA%\InternetRadio\Cache` (album art in `Cache\art`, up to 400 covers) |
 | World map station list | `%LOCALAPPDATA%\InternetRadio\Cache\map-stations.json.gz` (about 2.5 MB, refreshed weekly) |
