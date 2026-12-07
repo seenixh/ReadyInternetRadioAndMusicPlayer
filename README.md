@@ -49,7 +49,7 @@ A Windows desktop app for finding, collecting and playing internet radio station
 
 ## Install it
 
-Download **`ReadyRadio-Setup-<version>.exe`** from [Releases](https://github.com/seenixh/ReadyInternetRadioAndMusicPlayer/releases) and run it. It installs for your Windows account only (no administrator needed), with a Start menu shortcut. Uninstall from Windows Settings › Apps; your stations, settings and recordings are kept.
+Download **`ReadyRadio-Setup-<version>.exe`** from [Releases](https://github.com/seenixh/ReadyRadio/releases) and run it. It installs for your Windows account only (no administrator needed), with a Start menu shortcut. Uninstall from Windows Settings › Apps; your stations, settings and recordings are kept.
 
 It includes .NET, so nothing else needs installing. Windows 10 (version 1809 or later) or 11, 64-bit. The installer isn't code-signed, so SmartScreen may say "Windows protected your PC" the first time: choose **More info › Run anyway**.
 

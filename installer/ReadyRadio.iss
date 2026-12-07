@@ -13,7 +13,7 @@
 #define AppName "Ready Radio"
 #define AppExe "ReadyRadio.exe"
 #define OldName "Ready Internet Radio and Music Player"
-#define RepoUrl "https://github.com/seenixh/ReadyInternetRadioAndMusicPlayer"
+#define RepoUrl "https://github.com/seenixh/ReadyRadio"
 
 [Setup]
 AppId={{EB103815-52FA-4E50-B5C8-03A323F0F548}
