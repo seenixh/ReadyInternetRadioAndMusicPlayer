@@ -123,7 +123,8 @@ internal static class WidgetMenu
         menu.Items.Add(FinishMenu());
         menu.Items.Add(BacklightMenu());
         var sizes = new[] { ("Small", 0.7), ("Medium", 0.9), ("Large", 1.1), ("Extra large", 1.35) };
-        var size = Submenu("Size", SizeIcon, sizes.FirstOrDefault(x => Math.Abs(s.WidgetScale - x.Item2) < 0.01).Item1 ?? "Custom");
+        var size = Submenu("Size", SizeIcon, sizes.FirstOrDefault(x => Math.Abs(s.WidgetScale - x.Item2) < 0.01).Item1
+            ?? $"{Math.Round(RadioResize.Clamp(s.WidgetScale) * 100)}%");
         foreach (var (label, value) in sizes)
         {
             double v = value;
@@ -134,6 +135,7 @@ internal static class WidgetMenu
                 applyLayout();
             }));
         }
+        Section(size, "Or drag the radio's corner, or Ctrl + scroll");
         menu.Items.Add(size);
 
         Section(menu);

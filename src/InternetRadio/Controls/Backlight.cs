@@ -127,7 +127,7 @@ public sealed class Backlight : IDisposable
     private Window? _glow;
     private IntPtr _radioHwnd, _glowHwnd;
     private HwndSource? _source;
-    private bool _disposed, _pending, _shapeDirty = true, _running, _dimmed, _lit;
+    private bool _disposed, _pending, _shapeDirty = true, _running, _dimmed, _lit, _resizing, _reveal;
     private long _slot = -1;
     private double _last;
 
@@ -219,6 +219,23 @@ public sealed class Backlight : IDisposable
     /// <summary>The radio's always-on-top setting changed: the light has to stay right behind it.</summary>
     public void Refresh() => Later();
 
+    /// <summary>
+    /// The radio is being resized. Working out the glow's shape at every step would make the dragging stutter, so the
+    /// light fades out while the size changes and comes back in the new shape once it's done.
+    /// </summary>
+    public void Resizing(bool resizing)
+    {
+        if (_resizing == resizing) return;
+        _resizing = resizing;
+        if (resizing)
+            _glow?.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(120)));
+        else
+        {
+            _reveal = true;
+            Reshape();
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -287,6 +304,12 @@ public sealed class Backlight : IDisposable
             }
             return;
         }
+        // While the radio is being resized the light stays out, and still, until it has its new size
+        if (_resizing)
+        {
+            StopFrames();
+            return;
+        }
         // A new glow size needs a new shape; the radio's own size changing is caught by Reshape
         if ((_shapeDirty || _builtSize != Settings.BacklightSize) && !BuildShape()) return;
         _shapeDirty = false;
@@ -294,6 +317,11 @@ public sealed class Backlight : IDisposable
         _lit = true;
         Draw();
         StartFrames();
+        if (_reveal)
+        {
+            _reveal = false;
+            if (!_dimmed) _glow?.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, TimeSpan.FromMilliseconds(320)));
+        }
     }
 
     // ------------------------------------------------------------------ the window behind the radio
@@ -354,7 +382,7 @@ public sealed class Backlight : IDisposable
         int maskWidth = (radioWidth + Quarter - 1) / Quarter, maskHeight = (radioHeight + Quarter - 1) / Quarter;
         var solid = Outline(maskWidth, maskHeight, dpi);
 
-        double scale = Math.Clamp(Settings.WidgetScale, 0.5, 2.0);
+        double scale = RadioResize.Clamp(Settings.WidgetScale);
         _pad = Math.Max(4, (int)Math.Round(FindSize(Settings.BacklightSize).Spread * scale * dpi / Quarter));
         _width = maskWidth + 2 * _pad;
         _height = maskHeight + 2 * _pad;
@@ -430,7 +458,7 @@ public sealed class Backlight : IDisposable
         }
         if (any)
         {
-            CloseGaps(solid, width, height, (int)Math.Ceiling(24 * Math.Clamp(Settings.WidgetScale, 0.5, 2.0) * dpi / Quarter));
+            CloseGaps(solid, width, height, (int)Math.Ceiling(24 * RadioResize.Clamp(Settings.WidgetScale) * dpi / Quarter));
             return solid;
         }
 

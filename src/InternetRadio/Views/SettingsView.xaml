@@ -144,7 +144,7 @@
                         </DockPanel>
                     </StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                               Text="Tip: drag the radio anywhere. On the modern radio, click the tuning bar to jump, scroll over it to change station, and hover the screen to switch between album art and the visualizer. Press M (or the gauge button) on either radio to show or hide the VU meters, S (or the chart button) for the spectrum analyzer, and E (or the sliders button) for the equalizer, and W (or the globe button) for the world map. Click the analyzer's right half for the next look and its left half for the next pattern. On the equalizer, drag a fader or the LEVEL knob, scroll over it, or double-click it for 0 dB. On the map, hover over a dot to see what's on and click it to play; MINE and ALL switch between your stations and every station. On the vintage radio, scroll over the knobs and press BAND to switch between all stations, favorites, local weather (WX) and your lists. Right-click either one for more." />
+                               Text="Tip: drag the radio anywhere, and drag its bottom-right corner (or hold Ctrl and scroll over it) to resize it. On the modern radio, click the tuning bar to jump, scroll over it to change station, and hover the screen to switch between album art and the visualizer. Press M (or the gauge button) on either radio to show or hide the VU meters, S (or the chart button) for the spectrum analyzer, and E (or the sliders button) for the equalizer, and W (or the globe button) for the world map. Click the analyzer's right half for the next look and its left half for the next pattern. On the equalizer, drag a fader or the LEVEL knob, scroll over it, or double-click it for 0 dB. On the map, hover over a dot to see what's on and click it to play; MINE and ALL switch between your stations and every station. On the vintage radio, scroll over the knobs and press BAND to switch between all stations, favorites, local weather (WX) and your lists. Right-click either one for more." />
                 </StackPanel>
             </Border>
 
@@ -300,7 +300,7 @@
                         Ctrl+Space play / stop · Ctrl+← / → previous / next station · Ctrl+↑ / ↓ volume · Ctrl+M mute<LineBreak />
                         Ctrl+D favorite · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio widget · F11 visualizer · Enter play · Del remove<LineBreak />
                         Page tabs (Stations, History): drag a tab to move it, or Ctrl+Shift+← / → on the selected tab<LineBreak />
-                        Radio widget: Space play / stop · ← / → station · ↑ / ↓ volume · B band · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight<LineBreak />
+                        Radio widget: Space play / stop · ← / → station · ↑ / ↓ volume · B band · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
                         Modern radio: W world map · V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover<LineBreak />
                         Visualizer: ← / → change preset · L keep this preset · Space play / stop · Esc close<LineBreak />
                         Your keyboard's media keys (play/pause, next, previous) work even when the app is in the background.

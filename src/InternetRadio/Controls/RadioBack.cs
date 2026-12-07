@@ -809,7 +809,7 @@ public sealed class RadioBack : FrameworkElement
             HideLights();
             return;
         }
-        double scale = Math.Clamp(App.Instance.Settings.Current.WidgetScale, 0.5, 2.0) * VisualTreeHelper.GetDpi(this).DpiScaleX;
+        double scale = RadioResize.Clamp(App.Instance.Settings.Current.WidgetScale) * VisualTreeHelper.GetDpi(this).DpiScaleX;
         int density = scale > 1.3 ? 2 : 1;
         if (_patches.Length == 0 || density != _density)
         {

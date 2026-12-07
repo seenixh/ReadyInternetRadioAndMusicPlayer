@@ -50,6 +50,7 @@ public partial class ModernRadio : Window, IRadioWidget
         InitializeComponent();
         _vm = vm;
         _backlight = new Backlight(this, vm);
+        RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
         Back.Light = _backlight;
         _art = vm.Art;
         _vis = vm.Visualizer;
@@ -130,7 +131,7 @@ public partial class ModernRadio : Window, IRadioWidget
     public void ApplyLayoutSettings()
     {
         var s = App.Instance.Settings.Current;
-        double scale = Math.Clamp(s.WidgetScale, 0.5, 2.0);
+        double scale = RadioResize.Clamp(s.WidgetScale);
         Scale.ScaleX = scale;
         Scale.ScaleY = scale;
         Topmost = s.WidgetTopmost;

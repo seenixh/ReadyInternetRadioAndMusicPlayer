@@ -688,10 +688,26 @@ public sealed class SettingsPageViewModel : ObservableObject
         new FilterOption("Low latency (0.5 s)", "500"), new FilterOption("Normal (1.5 s)", "1500"),
         new FilterOption("Stable (3 s)", "3000"), new FilterOption("Very stable (6 s)", "6000"),
     };
-    public IReadOnlyList<FilterOption> WidgetSizes { get; } = new[]
+    private static readonly FilterOption[] SizePresets =
     {
         new FilterOption("Small", "0.7"), new FilterOption("Medium", "0.9"), new FilterOption("Large", "1.1"), new FilterOption("Extra large", "1.35"),
     };
+    private FilterOption? _customSize;
+
+    /// <summary>The size presets, and the radio's own size when it was resized by hand to something in between.</summary>
+    public IReadOnlyList<FilterOption> WidgetSizes
+    {
+        get
+        {
+            double scale = Controls.RadioResize.Clamp(S.WidgetScale);
+            if (SizePresets.Any(o => Math.Abs(ScaleOf(o) - scale) < 0.01)) return SizePresets;
+            var value = scale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            if (_customSize?.Value != value) _customSize = new FilterOption($"Custom ({Math.Round(scale * 100)}%)", value);
+            return SizePresets.Append(_customSize).ToArray();
+        }
+    }
+
+    private static double ScaleOf(FilterOption size) => double.Parse(size.Value!, System.Globalization.CultureInfo.InvariantCulture);
 
     public ICommand OpenDataFolderCommand { get; }
     public ICommand OpenVisualizerCommand { get; }
@@ -1035,7 +1051,7 @@ public sealed class SettingsPageViewModel : ObservableObject
 
     public FilterOption? SelectedWidgetSize
     {
-        get => WidgetSizes.FirstOrDefault(o => Math.Abs(double.Parse(o.Value!, System.Globalization.CultureInfo.InvariantCulture) - S.WidgetScale) < 0.01) ?? WidgetSizes[1];
+        get => WidgetSizes.FirstOrDefault(o => Math.Abs(ScaleOf(o) - Controls.RadioResize.Clamp(S.WidgetScale)) < 0.01) ?? SizePresets[1];
         set
         {
             if (value?.Value == null) return;
