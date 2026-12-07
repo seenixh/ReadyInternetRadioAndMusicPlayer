@@ -101,7 +101,7 @@
                     <CheckBox Content="Keep the widget on top of other windows" IsChecked="{Binding WidgetTopmost}" Margin="0,4" />
                     <CheckBox Content="Stamp a groove in the metal between the modern radio's units" IsChecked="{Binding WidgetGrooves}" Margin="0,4" />
                     <CheckBox Content="Play a burst of static when turning the tuning knob" IsChecked="{Binding TuningStatic}" Margin="0,4" />
-                    <CheckBox Content="Show the WX key on the radio: the weather band, and the light for weather alerts" IsChecked="{Binding WidgetWxKey}" Margin="0,4" />
+                    <CheckBox Content="Show the WX key on the radio, for the weather band (on the modern radio it's also the weather alert light)" IsChecked="{Binding WidgetWxKey}" Margin="0,4" />
                     <CheckBox Content="Show VU meters with the radio" IsChecked="{Binding VuMeters}" Margin="0,4" />
                     <StackPanel Margin="24,4,0,0" IsEnabled="{Binding VuMeters}">
                         <DockPanel Margin="0,0,0,8">
@@ -165,7 +165,7 @@
                     <TextBlock Text="Weather alerts" Style="{StaticResource SectionTitle}" />
                     <CheckBox Content="Check for weather alerts for my area" IsChecked="{Binding WeatherAlerts}" Margin="0,4" />
                     <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="24,0,0,8"
-                               Text="Warnings, watches and advisories from the US National Weather Service, for the area set on the Local weather page (by ZIP code or with Use my location). While this is on, that area, rounded to about 10 km, is sent to the weather service every 5 minutes. A new alert makes the radio's WX light blink (on the vintage radio, the bulb above its WX key) until you press WX or look at the alert. It only works while the app is running and online, so it doesn't replace a weather radio or your phone's emergency alerts." />
+                               Text="Warnings, watches and advisories from the US National Weather Service, for the area set on the Local weather page (by ZIP code or with Use my location). While this is on, that area, rounded to about 10 km, is sent to the weather service every 5 minutes. A new alert makes the radio's WX light blink (on the vintage radio, the bulb above its keys) until you press WX or look at the alert. It only works while the app is running and online, so it doesn't replace a weather radio or your phone's emergency alerts." />
                     <StackPanel Margin="24,0,0,0" IsEnabled="{Binding WeatherAlerts}">
                         <DockPanel Margin="0,0,0,8">
                             <TextBlock Text="Alerts to show" VerticalAlignment="Center" Width="136" />
@@ -174,6 +174,15 @@
                                       AutomationProperties.Name="Alerts to show" />
                         </DockPanel>
                         <CheckBox Content="Show a Windows notification when a new alert arrives" IsChecked="{Binding WeatherAlertNotify}" Margin="0,4" />
+                        <CheckBox Content="Severe weather alerts interrupt broadcast" IsChecked="{Binding WeatherAlertInterrupt}" Margin="0,8,0,4" />
+                        <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="24,0,0,8"
+                                   Text="When a new warning the weather service rates severe or extreme arrives while the radio is playing, such as a tornado, severe thunderstorm or flash flood warning, the radio switches to the weather band. Press WX to go back to what was playing. Watches and advisories never interrupt." />
+                        <DockPanel Margin="24,0,0,8" IsEnabled="{Binding WeatherAlertInterrupt}">
+                            <TextBlock Text="Interrupt for" VerticalAlignment="Center" Width="112" />
+                            <ComboBox Width="260" HorizontalAlignment="Left" ItemsSource="{Binding InterruptChoices}"
+                                      SelectedItem="{Binding SelectedInterruptChoice}" DisplayMemberPath="Display"
+                                      AutomationProperties.Name="Interrupt for" />
+                        </DockPanel>
                         <TextBlock Text="{Binding AlertStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
                     </StackPanel>
                 </StackPanel>

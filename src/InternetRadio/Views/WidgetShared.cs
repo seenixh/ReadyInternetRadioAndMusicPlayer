@@ -222,6 +222,7 @@ internal static class WidgetMenu
                 () => alerts.SetLevel(WeatherAlertService.Everything)));
             root.Items.Add(show);
             root.Items.Add(Toggle("Notify me of new alerts", alerts.Notifies, () => alerts.SetNotifies(!alerts.Notifies)));
+            root.Items.Add(InterruptMenu(alerts));
             root.Items.Add(Toggle("Check for weather alerts", true, () => alerts.SetEnabled(false)));
         }
 
@@ -232,6 +233,57 @@ internal static class WidgetMenu
             app.Settings.Save();
             app.RefreshWidgetLayout();
         }));
+        return root;
+    }
+
+    /// <summary>
+    /// The vintage radio's menu button in its corner: keeping the radio on top, the units on it, the library and hiding
+    /// the radio. Everything else is on its right-click menu.
+    /// </summary>
+    public static void PopulateCorner(ContextMenu menu, Action applyLayout)
+    {
+        var app = App.Instance;
+        var settings = app.Settings;
+        var s = settings.Current;
+        menu.Items.Clear();
+        menu.Items.Add(Toggle("Keep on top of other windows", s.WidgetTopmost, () =>
+        {
+            settings.Current.WidgetTopmost = !settings.Current.WidgetTopmost;
+            settings.Save();
+            applyLayout();
+        }));
+        Section(menu, "On the radio");
+        menu.Items.Add(Toggle("VU meters", s.VuMeters, ToggleMeters, "M"));
+        menu.Items.Add(Toggle("Spectrum analyzer", s.SpectrumAnalyzer, ToggleSpectrum, "S"));
+        menu.Items.Add(Toggle("Equalizer", s.EqualizerUnit, ToggleEqualizer, "E"));
+        menu.Items.Add(Toggle("World map", s.WidgetMap, ToggleMap, "W"));
+        Section(menu);
+        menu.Items.Add(Command("Open the library", LibraryIcon, app.ShowMainWindow));
+        menu.Items.Add(Command("Hide the radio (it keeps playing)", HideIcon, app.HideWidget));
+    }
+
+    /// <summary>
+    /// Whether severe weather alerts interrupt the broadcast (switching the radio to the weather band), and which: severe
+    /// and extreme warnings, or only one of the two.
+    /// </summary>
+    private static MenuItem InterruptMenu(WeatherAlertService alerts)
+    {
+        string which = alerts.InterruptsFor;
+        var root = Submenu("Severe alerts interrupt broadcast", null, !alerts.Interrupts ? "Off" : which switch
+        {
+            WeatherAlertService.ExtremeOnly => "Extreme",
+            WeatherAlertService.SevereOnly => "Severe",
+            _ => "Severe and extreme",
+        });
+        root.Items.Add(Choice("Don't interrupt", !alerts.Interrupts, () => alerts.SetInterrupts(false)));
+        void Add(string name, string value) => root.Items.Add(Choice(name, alerts.Interrupts && which == value, () =>
+        {
+            alerts.SetInterruptsFor(value);
+            alerts.SetInterrupts(true);
+        }));
+        Add("Severe and extreme warnings", WeatherAlertService.SevereAndExtreme);
+        Add("Extreme warnings only", WeatherAlertService.ExtremeOnly);
+        Add("Severe warnings only", WeatherAlertService.SevereOnly);
         return root;
     }
 

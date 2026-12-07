@@ -65,10 +65,8 @@
             <GradientStop Color="#1C0F06" Offset="1" />
         </LinearGradientBrush>
 
-        <!-- The ink on the piano keys and on the round buttons; the radio's text color takes them over when
-             it's chosen for the keys (a deeper shade of it on the cream keys) -->
+        <!-- The ink on the piano keys; the radio's text color takes it over, in a deeper shade, when it's chosen for the keys -->
         <SolidColorBrush x:Key="KeyText" Color="#4A2E14" />
-        <SolidColorBrush x:Key="ChromeInk" Color="#F6E6C4" />
 
         <!-- Ivory piano-key push buttons -->
         <Style x:Key="KeyButton" TargetType="Button">
@@ -124,26 +122,43 @@
             <Setter Property="HorizontalAlignment" Value="Center" />
         </Style>
 
-        <!-- Small round buttons that appear on hover -->
-        <Style x:Key="ChromeButton" TargetType="Button">
-            <Setter Property="Width" Value="18" />
-            <Setter Property="Height" Value="18" />
-            <Setter Property="Margin" Value="4,0,0,0" />
-            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
-            <Setter Property="FontSize" Value="8.5" />
-            <Setter Property="Foreground" Value="{DynamicResource ChromeInk}" />
+        <!-- The menu key: a small ivory push key like the piano keys, lying flat in a brass frame, with MENU printed on it.
+             It sinks into its frame when pressed. -->
+        <Style x:Key="MenuKey" TargetType="Button">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="15" />
+            <Setter Property="Foreground" Value="{DynamicResource KeyText}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Grid>
-                            <Ellipse x:Name="Bg" Fill="#70000000" Stroke="#40F6E3A6" StrokeThickness="1" />
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Grid>
+                        <!-- Brass frame and the dark slot the key sits in -->
+                        <Border CornerRadius="3.5" Background="{StaticResource Brass}" Padding="1.3">
+                            <Border.Effect>
+                                <DropShadowEffect ShadowDepth="1" BlurRadius="2" Opacity="0.55" Direction="270" />
+                            </Border.Effect>
+                            <Border CornerRadius="2.5" Background="#140A04">
+                                <Border x:Name="Key" CornerRadius="2" BorderBrush="#9C8460" BorderThickness="0.7" Margin="0.7,0.5,0.7,1.6">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#FFF9E8" Offset="0" />
+                                            <GradientStop Color="#EFE1BF" Offset="0.65" />
+                                            <GradientStop Color="#D4BF95" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <TextBlock Text="MENU" FontFamily="Segoe UI" FontSize="6.5" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,0.5" />
+                                </Border>
+                            </Border>
+                        </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Fill" Value="#C0000000" />
+                                <Setter TargetName="Key" Property="BorderBrush" Value="#C8A060" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Key" Property="Margin" Value="0.7,1.4,0.7,0.7" />
+                                <Setter TargetName="Key" Property="Opacity" Value="0.9" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -504,8 +519,8 @@
                             <!-- Piano keys -->
                             <StackPanel x:Name="KeyRow" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,8">
                                 <!-- The weather band: the key stays down while the radio tunes through the local weather stations.
-                                     With weather alerts on, a pilot bulb above it lights in the alert's color, blinking until the
-                                     alert has been seen. -->
+                                     The pilot bulb above it lights in a weather alert's color, blinking until the alert has been
+                                     seen; with the WX key hidden, it sits above BAND. -->
                                 <Grid x:Name="WxHost">
                                     <Button x:Name="WxKey" Style="{StaticResource KeyButton}" Click="Wx_Click"
                                             AutomationProperties.Name="Weather band">
@@ -515,7 +530,7 @@
                                         </StackPanel>
                                     </Button>
                                     <Grid x:Name="AlertBulb" Width="13" Height="13" VerticalAlignment="Top" HorizontalAlignment="Center"
-                                          IsHitTestVisible="False" Visibility="Collapsed">
+                                          IsHitTestVisible="False">
                                         <Grid.RenderTransform>
                                             <TranslateTransform Y="-18" />
                                         </Grid.RenderTransform>
@@ -542,12 +557,14 @@
                                         </Ellipse>
                                     </Grid>
                                 </Grid>
-                                <Button Style="{StaticResource KeyButton}" Click="Band_Click" ToolTip="Band: switch between all stations, favorites and your lists">
-                                    <StackPanel>
-                                        <TextBlock Text="&#xE8FD;" Style="{StaticResource KeyGlyph}" />
-                                        <TextBlock Text="BAND" Style="{StaticResource KeyCaption}" />
-                                    </StackPanel>
-                                </Button>
+                                <Grid x:Name="BandHost">
+                                    <Button x:Name="BandKey" Style="{StaticResource KeyButton}" Click="Band_Click" ToolTip="Band: switch between all stations, favorites and your lists">
+                                        <StackPanel>
+                                            <TextBlock Text="&#xE8FD;" Style="{StaticResource KeyGlyph}" />
+                                            <TextBlock Text="BAND" Style="{StaticResource KeyCaption}" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
                                 <Button Style="{StaticResource KeyButton}" Click="Prev_Click" ToolTip="Previous station">
                                     <StackPanel>
                                         <TextBlock Text="&#xE892;" Style="{StaticResource KeyGlyph}" />
@@ -615,21 +632,11 @@
                     </Grid>
                 </Grid>
 
-                <!-- Hover controls -->
-                <StackPanel x:Name="HoverBar" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
-                            Margin="0,1,28,0" Opacity="0">
-                    <Button x:Name="PinButton" Style="{StaticResource ChromeButton}" Content="&#xE718;" Click="Pin_Click" ToolTip="Keep on top" />
-                    <Button x:Name="MetersButton" Style="{StaticResource ChromeButton}" Content="&#xEC4A;" Click="Meters_Click"
-                            AutomationProperties.Name="VU meters" />
-                    <Button x:Name="SpectrumButton" Style="{StaticResource ChromeButton}" Content="&#xE9D2;" Click="Spectrum_Click"
-                            AutomationProperties.Name="Spectrum analyzer" />
-                    <Button x:Name="EqualizerButton" Style="{StaticResource ChromeButton}" Content="&#xE9E9;" Click="Equalizer_Click"
-                            AutomationProperties.Name="Equalizer" />
-                    <Button x:Name="MapButton" Style="{StaticResource ChromeButton}" Content="&#xE909;" Click="Map_Click"
-                            AutomationProperties.Name="World map" />
-                    <Button Style="{StaticResource ChromeButton}" Content="&#xE8F1;" Click="Library_Click" ToolTip="Open the library" />
-                    <Button Style="{StaticResource ChromeButton}" Content="&#xE8BB;" Click="Close_Click" ToolTip="Hide the radio (it keeps playing)" />
-                </StackPanel>
+                <!-- The menu key in the corner: keeping the radio on top, the units on it, the library and hiding it -->
+                <Button x:Name="MenuButton" Style="{StaticResource MenuKey}" Click="MenuButton_Click"
+                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2.5,30,0"
+                        AutomationProperties.Name="Radio menu"
+                        ToolTip="Menu: keep the radio on top, show the VU meters, analyzer, equalizer or map, open the library, or hide the radio" />
             </Grid>
         </Border>
         </Grid>

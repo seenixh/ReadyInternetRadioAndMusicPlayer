@@ -359,6 +359,12 @@ public sealed class AppSettings
 
     /// <summary>A Windows notification when a new alert arrives.</summary>
     public bool WeatherAlertNotify { get; set; } = true;
+
+    /// <summary>A severe warning that arrives while the radio plays switches it to the weather band.</summary>
+    public bool WeatherAlertInterrupt { get; set; }
+
+    /// <summary>Which warnings interrupt: "Both" (severe and extreme), "Extreme" or "Severe".</summary>
+    public string WeatherAlertInterruptFor { get; set; } = "Both";
 }
 
 /// <summary>Where the user is, for finding local weather stations. Coordinates are stored rounded to about 10 km.</summary>

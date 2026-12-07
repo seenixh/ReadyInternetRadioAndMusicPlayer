@@ -678,6 +678,8 @@ public sealed class SettingsPageViewModel : ObservableObject
             OnPropertyChanged(nameof(WeatherAlerts));
             OnPropertyChanged(nameof(SelectedAlertLevel));
             OnPropertyChanged(nameof(WeatherAlertNotify));
+            OnPropertyChanged(nameof(WeatherAlertInterrupt));
+            OnPropertyChanged(nameof(SelectedInterruptChoice));
             OnPropertyChanged(nameof(AlertStatus));
         };
         // The radio's menu and the color wheel change the same settings; show them once the change is done
@@ -1060,6 +1062,21 @@ public sealed class SettingsPageViewModel : ObservableObject
     }
 
     public bool WeatherAlertNotify { get => _app.Alerts.Notifies; set => _app.Alerts.SetNotifies(value); }
+
+    public bool WeatherAlertInterrupt { get => _app.Alerts.Interrupts; set => _app.Alerts.SetInterrupts(value); }
+
+    public IReadOnlyList<FilterOption> InterruptChoices { get; } = new[]
+    {
+        new FilterOption("Severe and extreme warnings", Services.WeatherAlertService.SevereAndExtreme),
+        new FilterOption("Extreme warnings only", Services.WeatherAlertService.ExtremeOnly),
+        new FilterOption("Severe warnings only", Services.WeatherAlertService.SevereOnly),
+    };
+
+    public FilterOption? SelectedInterruptChoice
+    {
+        get => InterruptChoices.FirstOrDefault(o => o.Value == _app.Alerts.InterruptsFor) ?? InterruptChoices[0];
+        set { if (value?.Value != null && value.Value != _app.Alerts.InterruptsFor) _app.Alerts.SetInterruptsFor(value.Value); }
+    }
 
     public string AlertStatus => _app.Alerts.Status;
 

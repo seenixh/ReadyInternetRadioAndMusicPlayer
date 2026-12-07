@@ -110,10 +110,11 @@ Without them the app still builds, but they're left out.
 
 **Weather alerts.** Warnings, watches and advisories for your area from the US National Weather Service, on the radio. They're off until you turn them on in **Settings** (**Weather alerts**), because while they're on, your area is sent to the weather service.
 - They use the area set on **Local weather**, by ZIP code or with **Use my location**, rounded to about 10 km. The weather service is asked every 5 minutes while the app runs. Alerts are for the United States and its territories only.
-- A new alert makes the radio's WX light blink in the alert's color: red for a warning, orange for a watch, yellow for an advisory. On the vintage radio it's a pilot bulb above the WX key. Press **WX** (it tunes to the weather band, where NOAA Weather Radio reads the alert), or open **Local weather**, and the light stops blinking and stays on until the alert ends.
-- Hover over the WX key for the alerts, or right-click the radio and open **Weather**: the alerts, which ones to show (warnings only, warnings and watches, or everything), notifications, and turning alerts off. **Local weather** has each alert's details and what to do.
+- A new alert makes the radio's WX light blink in the alert's color: red for a warning, orange for a watch, yellow for an advisory. On the vintage radio it's a pilot bulb above its keys, there all the time and dark until an alert comes. Press **WX** (it tunes to the weather band, where NOAA Weather Radio reads the alert), or open **Local weather**, and the light stops blinking and stays on until the alert ends.
+- Hover over the WX key for the alerts, or right-click the radio and open **Weather**: the alerts, which ones to show (warnings only, warnings and watches, or everything), notifications, whether severe alerts interrupt the broadcast, and turning alerts off. **Local weather** has each alert's details and what to do.
 - A Windows notification tells you when a new alert arrives; click it for **Local weather**. You can turn notifications off and keep the light.
-- To take the WX key off the radio, untick **Show the WX key** in **Settings**, or in the radio's **Weather** menu. The weather band is still in **Band**, and **X** still plays it.
+- **Severe weather alerts interrupt broadcast** (in **Settings**, or **Severe alerts interrupt broadcast** in the radio's **Weather** menu) is off until you turn it on. Then, when a new warning the weather service rates severe or extreme arrives while the radio is playing, such as a tornado, severe thunderstorm or flash flood warning, the radio switches to the weather band and plays your local weather station. Press **WX** once to go back to what was playing. **Interrupt for** chooses which warnings do it: severe and extreme, extreme only, or severe only. Watches and advisories never interrupt, and an update to a warning that already interrupted doesn't interrupt again. With the radio hidden, the app switches to the weather station all the same.
+- To take the WX key off the radio, untick **Show the WX key** in **Settings**, or in the radio's **Weather** menu. The weather band is still in **Band**, and **X** still plays it. On the vintage radio the bulb moves over to sit above **BAND**.
 - It only works while the app is running and online, and the weather streams can lag or drop, so it doesn't replace a weather radio or your phone's emergency alerts.
 
 **World map.** Shows stations as dots on a map of the world. Open **World map** in the sidebar.
@@ -145,7 +146,8 @@ Without them the app still builds, but they're left out.
   - **POWER** plays or stops. **BACK** and **NEXT** step through stations.
   - Turn or scroll the tuning knob to move the needle; the station starts when the knob stops. Click the dial to jump. Scroll the volume knob to change volume.
   - **BAND** switches between all stations, favorites, **LOCAL** (the stations near you), **WX** (the local weather stations), **MUSIC** (your own songs) and each of your lists.
-  - **WX**, to the left of **BAND**, plays your local weather stations and stays down while the weather band is on. Press it again to go back to the band and station from before. The **X** key does the same. With **Weather alerts** on, a small pilot bulb sits above it.
+  - **WX**, to the left of **BAND**, plays your local weather stations and stays down while the weather band is on. Press it again to go back to the band and station from before. The **X** key does the same. A small pilot bulb sits above it (above **BAND** when the WX key is hidden), lit while there's a weather alert.
+  - **MENU**, the small ivory key in the cabinet's top-right corner, opens a menu: keep the radio on top of other windows, the VU meters, spectrum analyzer, equalizer and world map, opening the library, and hiding the radio. Everything else is in the right-click menu.
 - **Animation** in **Settings** sets how often the meters, analyzer, equalizer and backlight move: **Smooth** (30 frames a second), **Lighter** (20) or **Lightest** (15). While the radio plays, most of what it costs the computer is redrawing its see-through window, so fewer frames use less: on a test PC the radio with its map, meters, analyzer and equalizer took about 19% of one processor core at 30 frames, 15% at 20 and 12% at 15. The needles and lights keep their speed at any setting.
 - Drag either radio to move it. Right-click it for its menu, in three parts:
   - What's playing: play or stop, the band, **Weather** (the weather band and weather alerts), favorite, like the song, a different cover or one found by name, recording, the sleep timer and the sound (where it plays, leveling and the equalizer per station).
@@ -159,13 +161,13 @@ Without them the app still builds, but they're left out.
 - Colors: pick one, or several to mix (in **Settings**, click the colors; the numbers show their order around the radio). There are ready-made sets such as Synthwave, Sunset, Ocean and Party, or the light can take its colors from the album art.
 - Brightness goes from dim to bright, the speed from slow to fast, and the glow comes in three sizes.
 
-**VU meters.** A pair of analog VU meters that sit with the radio. Turn them on with **Options** on the modern radio (the gauge button on the vintage one), the **M** key, the right-click menu or **Settings**.
+**VU meters.** A pair of analog VU meters that sit with the radio. Turn them on with **Options** on the modern radio (**MENU** on the vintage one), the **M** key, the right-click menu or **Settings**.
 - On the modern radio they share its panel, above or below the radio. On the vintage radio they sit on their own plate.
 - The needles show left and right, or bass and treble. Click **MODE** on the meters to switch. **POWER** plays or stops the radio.
 - Looks: Emerald, Vintage amber, Ruby, Synthwave, Silver emerald, Silver ruby, Classic, and Album colors (the lamps take the cover's color).
 - The meters allow for the volume setting, so turning the radio down doesn't drop the needles. The red PEAK light flashes on loud peaks.
 
-**Spectrum analyzer.** Shows what's playing split into frequency bands, from deep bass to 16 kHz. Turn it on with **Options** on the modern radio (the chart button on the vintage one), the **S** key, the right-click menu or **Settings**.
+**Spectrum analyzer.** Shows what's playing split into frequency bands, from deep bass to 16 kHz. Turn it on with **Options** on the modern radio (**MENU** on the vintage one), the **S** key, the right-click menu or **Settings**.
 - It sits on the radio's panel like the VU meters, above or below the radio, and fills the panel's width. If both are on, the analyzer goes nearer the radio.
 - Click the right half of the display for the next look, and the left half for the next pattern. The new name shows for a moment.
 - Ten looks:
@@ -186,7 +188,7 @@ Without them the app still builds, but they're left out.
   - Stereo, up and down: left channel above the line, right channel below.
 - Peaks are held for a moment and then drop. Like the meters, it allows for the volume setting.
 
-**Equalizer.** A 10-band graphic equalizer in the style of a rack EQ, with one fader per octave from 31 Hz to 16 kHz. Turn it on with **Options** on the modern radio (the sliders button on the vintage one), the **E** key, the right-click menu or **Settings**.
+**Equalizer.** A 10-band graphic equalizer in the style of a rack EQ, with one fader per octave from 31 Hz to 16 kHz. Turn it on with **Options** on the modern radio (**MENU** on the vintage one), the **E** key, the right-click menu or **Settings**.
 - It sits on the radio's panel like the VU meters, below the radio by default. If several units are on, the equalizer goes nearest the radio.
 - Drag a fader up or down, scroll over it, or double-click it to put it back to 0 dB. Moving a fader switches the equalizer in.
 - **LEVEL** sets the output level from −12 to +6 dB: drag up or down, scroll, or double-click for 0 dB.
@@ -198,7 +200,7 @@ Without them the app still builds, but they're left out.
 - The **Equalizer** setting in **Settings** switches the same equalizer off, to your own faders, or to a preset.
 - **Each station keeps its own equalizer** (in **Settings**, or in the equalizer's submenu on the radio's right-click menu): change the equalizer while a station plays and that station keeps it, for example less bass on a talk station and more on a dance one. Stations you haven't changed use the standard equalizer, and the songs in My music share one. The same submenu puts a station back on the standard equalizer, or makes the one you hear the standard.
 
-**World map unit.** The world map, on the radio's panel. Turn it on with **Options** on the modern radio (the globe button on the vintage one), the **W** key, the right-click menu or **Settings**.
+**World map unit.** The world map, on the radio's panel. Turn it on with **Options** on the modern radio (**MENU** on the vintage one), the **W** key, the right-click menu or **Settings**.
 - It sits on the radio's panel like the VU meters, above the radio by default. On the vintage radio it has its own plate.
 - It works like the **World map** page: scroll to zoom in and see more stations, drag to move, hover over a dot to see what's on and click it to play.
 - **ZOOM +** and **−** zoom in and out, **WORLD** shows the whole world, and **SHOW MINE / ALL** switches between your stations and every station with a location. The lamp shows which.

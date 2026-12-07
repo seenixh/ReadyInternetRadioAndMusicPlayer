@@ -31,6 +31,24 @@ public sealed class WeatherAlert
 
     public AlertLevel Level { get; init; }
 
+    /// <summary>The service's rating: "Extreme", "Severe", "Moderate", "Minor" or "Unknown".</summary>
+    public string? Severity { get; init; }
+
+    /// <summary>The earlier messages this one updates: an update is the same alert, not a new one.</summary>
+    public IReadOnlyList<string> References { get; init; } = Array.Empty<string>();
+
+    /// <summary>
+    /// A warning the service rates severe or extreme, such as a tornado, severe thunderstorm or flash flood warning: what
+    /// can interrupt the broadcast. Watches can be rated severe too, but they only say a storm may come.
+    /// </summary>
+    public bool IsSevere => IsWarningRated("Severe");
+
+    /// <summary>A warning the service rates extreme: the most dangerous, such as some tornado warnings.</summary>
+    public bool IsExtreme => IsWarningRated("Extreme");
+
+    private bool IsWarningRated(string severity) =>
+        Level == AlertLevel.Warning && string.Equals(Severity, severity, StringComparison.OrdinalIgnoreCase);
+
     public Color Color => WeatherAlertService.ColorOf(Level);
     public Brush Brush => WeatherAlertService.BrushOf(Level);
 
@@ -64,6 +82,9 @@ public sealed class WeatherAlert
 public sealed class WeatherAlertService : ObservableObject
 {
     public const string WarningsOnly = "Warnings", WarningsAndWatches = "Watches", Everything = "All";
+
+    /// <summary>Which warnings interrupt the broadcast, by the service's rating.</summary>
+    public const string SevereAndExtreme = "Both", ExtremeOnly = "Extreme", SevereOnly = "Severe";
     public static readonly TimeSpan CheckEvery = TimeSpan.FromMinutes(5);
 
     /// <summary>Where the National Weather Service issues alerts: the US and its territories.</summary>
@@ -122,6 +143,21 @@ public sealed class WeatherAlertService : ObservableObject
 
     public bool Notifies => S.WeatherAlertNotify;
 
+    /// <summary>A severe warning that arrives while the radio plays switches it to the weather band.</summary>
+    public bool Interrupts => S.WeatherAlertInterrupt;
+
+    /// <summary><see cref="SevereAndExtreme"/>, <see cref="ExtremeOnly"/> or <see cref="SevereOnly"/>.</summary>
+    public string InterruptsFor =>
+        S.WeatherAlertInterruptFor is ExtremeOnly or SevereOnly ? S.WeatherAlertInterruptFor : SevereAndExtreme;
+
+    /// <summary>The alert is one that interrupts the broadcast, with interrupting on.</summary>
+    public bool Interrupting(WeatherAlert alert) => Interrupts && InterruptsFor switch
+    {
+        ExtremeOnly => alert.IsExtreme,
+        SevereOnly => alert.IsSevere,
+        _ => alert.IsSevere || alert.IsExtreme,
+    };
+
     /// <summary>The active alerts at the level chosen, the most serious first.</summary>
     public IReadOnlyList<WeatherAlert> Alerts => _shown;
 
@@ -129,7 +165,17 @@ public sealed class WeatherAlertService : ObservableObject
     public bool HasAlerts => _shown.Count > 0;
 
     /// <summary>An alert the user hasn't seen yet: the WX light blinks.</summary>
-    public bool HasUnseen => _shown.Any(a => !_seen.Contains(a.Id));
+    public bool HasUnseen => _shown.Any(a => !Knows(_seen, a));
+
+    /// <summary>The alert, or an earlier message it updates, is in the set.</summary>
+    private static bool Knows(HashSet<string> ids, WeatherAlert alert) =>
+        ids.Contains(alert.Id) || alert.References.Any(ids.Contains);
+
+    private static void Remember(HashSet<string> ids, WeatherAlert alert)
+    {
+        ids.Add(alert.Id);
+        foreach (var id in alert.References) ids.Add(id);
+    }
 
     public bool IsCovered => Covered.Contains(_weather.CountryCode);
 
@@ -221,11 +267,25 @@ public sealed class WeatherAlertService : ObservableObject
         Raise();
     }
 
+    public void SetInterrupts(bool on)
+    {
+        S.WeatherAlertInterrupt = on;
+        _settings.Save();
+        Raise();
+    }
+
+    public void SetInterruptsFor(string which)
+    {
+        S.WeatherAlertInterruptFor = which is ExtremeOnly or SevereOnly ? which : SevereAndExtreme;
+        _settings.Save();
+        Raise();
+    }
+
     /// <summary>The user has seen the alerts (pressed WX, or looked at them): the light stops blinking and stays on.</summary>
     public void MarkSeen()
     {
         if (!HasUnseen) return;
-        foreach (var alert in _shown) _seen.Add(alert.Id);
+        foreach (var alert in _shown) Remember(_seen, alert);
         Raise();
     }
 
@@ -300,9 +360,16 @@ public sealed class WeatherAlertService : ObservableObject
             if (!feature.TryGetProperty("properties", out var p) || p.ValueKind != JsonValueKind.Object) continue;
             string? Text(string name) => p.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
+            // An update or a continuation names the messages it replaces: those leave, and it counts as the same alert
+            var earlier = new List<string>();
             if (p.TryGetProperty("references", out var refs) && refs.ValueKind == JsonValueKind.Array)
                 foreach (var r in refs.EnumerateArray())
-                    if (r.TryGetProperty("identifier", out var rid) && rid.GetString() is { } old) replaced.Add(old);
+                    if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("identifier", out var rid) &&
+                        rid.ValueKind == JsonValueKind.String && rid.GetString() is { } old)
+                    {
+                        replaced.Add(old);
+                        earlier.Add(old);
+                    }
 
             string? id = Text("id"), name = Text("event");
             if (id == null || string.IsNullOrWhiteSpace(name)) continue;
@@ -319,6 +386,8 @@ public sealed class WeatherAlertService : ObservableObject
                 Area = Text("areaDesc"),
                 Ends = ends,
                 Level = LevelOf(name),
+                Severity = Text("severity"),
+                References = earlier,
             });
         }
         return alerts.Where(a => !replaced.Contains(a.Id))
@@ -359,7 +428,8 @@ public sealed class WeatherAlertService : ObservableObject
         _shown = IsEnabled
             ? _all.Where(a => a.Level >= least && (a.Ends == null || a.Ends > DateTimeOffset.Now)).ToList()
             : Array.Empty<WeatherAlert>();
-        var arrived = _shown.Where(a => _announced.Add(a.Id)).ToList();
+        var arrived = _shown.Where(a => !Knows(_announced, a)).ToList();
+        foreach (var alert in arrived) Remember(_announced, alert);
         Raise();
         if (arrived.Count > 0) Arrived?.Invoke(this, arrived);
     }

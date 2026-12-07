@@ -108,8 +108,6 @@ public partial class RadioWidget : Window, IRadioWidget
             _saveTimer.Stop();
             _saveTimer.Start();
         };
-        MouseEnter += (_, _) => FadeHoverBar(1);
-        MouseLeave += (_, _) => FadeHoverBar(0);
         KeyDown += OnKeyDown;
     }
 
@@ -126,16 +124,10 @@ public partial class RadioWidget : Window, IRadioWidget
         Scale.ScaleY = scale;
         Topmost = s.WidgetTopmost;
         ApplyWxKey(s.WidgetWxKey);
-        PinButton.Content = s.WidgetTopmost ? "" : "";
-        PinButton.ToolTip = s.WidgetTopmost ? "Stop keeping on top" : "Keep on top of other windows";
-        MetersButton.ToolTip = s.VuMeters ? "Hide the VU meters (M)" : "Show VU meters (M)";
-        SpectrumButton.ToolTip = s.SpectrumAnalyzer ? "Hide the spectrum analyzer (S)" : "Show the spectrum analyzer (S)";
         MeterPlate.ThemeKey = s.VuMeterTheme;
-        EqualizerButton.ToolTip = s.EqualizerUnit ? "Hide the equalizer (E)" : "Show the equalizer (E)";
         SpectrumPlate.ThemeKey = s.VuMeterTheme;
         EqualizerPlate.ThemeKey = s.VuMeterTheme;
         MapPlate.ThemeKey = s.VuMeterTheme;
-        MapButton.ToolTip = s.WidgetMap ? "Hide the world map (W)" : "Show the world map (W)";
         WidgetUnits.Apply(this, RadioPart, MeterHost, Meters, SpectrumHost, Spectrum, EqualizerHost, Equalizer, MapHost, WorldMapDeck,
             above: new Thickness(0, 0, 0, FootDrop), below: new Thickness(0, FootDrop, 0, 0));
         // The lowest piece stands on its feet too: they hang below it, so leave room for them in the layout or the
@@ -190,13 +182,13 @@ public partial class RadioWidget : Window, IRadioWidget
     // ------------------------------------------------------------------ text color
 
     private static readonly Color OwnLine = Color.FromRgb(0xD9, 0x9A, 0x4A), OwnGlow = Color.FromRgb(0xFF, 0x8A, 0x1A),
-        OwnKeyText = Color.FromRgb(0x4A, 0x2E, 0x14), OwnChrome = Color.FromRgb(0xF6, 0xE6, 0xC4);
+        OwnKeyText = Color.FromRgb(0x4A, 0x2E, 0x14);
 
     private void OnTextColorChanged(object? sender, EventArgs e) => ApplyTextColor();
 
     /// <summary>
     /// The display's text takes the chosen color (amber is the radio's own), with its glow and a dimmer second line.
-    /// When the keys take it too, the cream piano keys get a deeper shade of it and the round buttons the color itself.
+    /// When the keys take it too, the cream piano keys get a deeper shade of it.
     /// </summary>
     private void ApplyTextColor()
     {
@@ -211,7 +203,6 @@ public partial class RadioWidget : Window, IRadioWidget
         LineText.Foreground = Frozen(new SolidColorBrush(chosen is { } line ? RadioText.Mix(line, Colors.Black, 0.15) : OwnLine));
         var keys = RadioText.KeyInk;
         Resources["KeyText"] = Frozen(new SolidColorBrush(keys is { } onCream ? RadioText.OnCream(onCream) : OwnKeyText));
-        Resources["ChromeInk"] = Frozen(new SolidColorBrush(keys ?? OwnChrome));
     }
 
     // ------------------------------------------------------------------ panel finish
@@ -241,9 +232,6 @@ public partial class RadioWidget : Window, IRadioWidget
         VolumeLabel.Foreground = label;
         TuningLabel.Foreground = label;
     }
-
-    private void FadeHoverBar(double to) =>
-        HoverBar.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(180)));
 
     // ------------------------------------------------------------------ view-model sync
 
@@ -282,27 +270,35 @@ public partial class RadioWidget : Window, IRadioWidget
 
     private void OnAlertsChanged(object? sender, EventArgs e) => UpdateWxLight();
 
-    /// <summary>Shows or hides the WX key. With it there, the keys slim down a little so all seven fit between the knobs.</summary>
+    /// <summary>
+    /// Shows or hides the WX key. With it there, the keys slim down a little so all seven fit between the knobs; without
+    /// it, the alert bulb moves over to sit above BAND.
+    /// </summary>
     private void ApplyWxKey(bool show)
     {
         WxHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         var margin = new Thickness(show ? 1 : 1.5, 0, show ? 1 : 1.5, 0);
-        foreach (var key in KeyRow.Children.OfType<Button>().Append(WxKey))
+        foreach (var key in KeyRow.Children.OfType<Button>().Append(WxKey).Append(BandKey))
         {
             key.Width = show ? 25 : 28;
             key.Margin = margin;
         }
         VolumeColumn.Width = TuningColumn.Width = new GridLength(show ? 76 : 82);
+        var home = show ? WxHost : BandHost;
+        if (AlertBulb.Parent is Panel from && from != home)
+        {
+            from.Children.Remove(AlertBulb);
+            home.Children.Add(AlertBulb);
+        }
     }
 
     /// <summary>
-    /// The pilot bulb above the WX key, there while weather alerts are on: lit in the alert's color while there's an
-    /// alert, blinking until it's been seen, and dark otherwise.
+    /// The pilot bulb above the WX key (or BAND, with the WX key hidden), always there: lit in the alert's color while
+    /// there's a weather alert, blinking until it's been seen, and a dark red jewel otherwise.
     /// </summary>
     private void UpdateWxLight()
     {
         var alerts = App.Instance.Alerts;
-        AlertBulb.Visibility = alerts.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         var color = alerts.Top?.Color ?? BulbOffColor;
         BulbGlass.Fill = BulbBrush(0.4, 0.35, (RadioText.Mix(color, Colors.Black, 0.45), 0), (RadioText.Mix(color, Colors.Black, 0.7), 0.6),
             (RadioText.Mix(color, Colors.Black, 0.85), 1));
@@ -530,20 +526,12 @@ public partial class RadioWidget : Window, IRadioWidget
     private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
     private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
     private void Like_Click(object sender, RoutedEventArgs e) => _vm.ToggleLike();
-    private void Library_Click(object sender, RoutedEventArgs e) => App.Instance.ShowMainWindow();
-    private void Meters_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleMeters();
-    private void Spectrum_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleSpectrum();
-    private void Equalizer_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleEqualizer();
-
-    private void Map_Click(object sender, RoutedEventArgs e) => WidgetMenu.ToggleMap();
-    private void Close_Click(object sender, RoutedEventArgs e) => App.Instance.HideWidget();
-
-    private void Pin_Click(object sender, RoutedEventArgs e)
+    /// <summary>The menu button in the corner: keeping the radio on top, the units on it, the library and hiding it.</summary>
+    private void MenuButton_Click(object sender, RoutedEventArgs e)
     {
-        var s = App.Instance.Settings.Current;
-        s.WidgetTopmost = !s.WidgetTopmost;
-        App.Instance.Settings.Save();
-        ApplyLayoutSettings();
+        var menu = new ContextMenu { PlacementTarget = MenuButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        WidgetMenu.PopulateCorner(menu, ApplyLayoutSettings);
+        menu.IsOpen = true;
     }
 
     // ------------------------------------------------------------------ right-click menu

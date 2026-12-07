@@ -42,6 +42,9 @@ public sealed class WidgetViewModel : ObservableObject
     private string? _returnBand;
     private Station? _returnStation;
 
+    // A severe weather alert switched the radio to the weather band: the WX key goes back at once
+    private bool _interrupted;
+
     public WidgetViewModel(App app)
     {
         _app = app;
@@ -107,6 +110,7 @@ public sealed class WidgetViewModel : ObservableObject
             // Leaving for the weather band remembers what to come back to; any other change forgets it
             _returnBand = value.Id == "wx" ? _band.Id : null;
             _returnStation = value.Id == "wx" && Player.IsActive ? Player.CurrentStation : null;
+            _interrupted = false;
             Set(ref _band, value);
             _app.Settings.Current.WidgetBand = value.Id;
             _app.Settings.Save();
@@ -320,25 +324,21 @@ public sealed class WidgetViewModel : ObservableObject
     /// <summary>
     /// The WX key: tunes to the local weather stations and plays the first. Pressed again, it goes back to the band from
     /// before, and to the station that was playing then; if the radio was off then, it turns off. While a new weather
-    /// alert blinks, it tunes to the weather (or keeps it on) and stops the blinking.
+    /// alert blinks, it tunes to the weather (or keeps it on) and stops the blinking; after a severe alert switched to the
+    /// weather on its own, it goes straight back.
     /// </summary>
     public void ToggleWeather()
     {
         bool newAlert = _app.Alerts.HasUnseen;
         _app.Alerts.MarkSeen();
-        if (IsWeatherBand && newAlert)
+        if (IsWeatherBand && newAlert && !_interrupted)
         {
             if (!Player.IsActive && _stations.Count > 0) Player.Play(_stations[0], _stations);
             return;
         }
         if (!IsWeatherBand)
         {
-            var weather = Bands.FirstOrDefault(b => b.Id == "wx");
-            if (weather == null) return;
-            Band = weather;
-            // None known yet: search for them, then play
-            if (_stations.Count == 0) _ = FindWeatherThenPlayAsync(evenIfPlaying: true);
-            else Player.Play(_stations[0], _stations);
+            PlayWeather();
             return;
         }
         string? back = _returnBand;
@@ -350,6 +350,33 @@ public sealed class WidgetViewModel : ObservableObject
         else if (back != null) Player.Stop();
         else if (_stations.Count > 0) Player.Play(_stations[0], _stations);
         else Player.Stop();
+    }
+
+    /// <summary>
+    /// A severe weather alert interrupts the broadcast: tunes to the weather band and plays the first weather station,
+    /// remembering the band and station from before, so the WX key goes back to them. Already on the weather band, it
+    /// makes sure a weather station is the one playing.
+    /// </summary>
+    public void InterruptForWeather()
+    {
+        if (IsWeatherBand)
+        {
+            if (_stations.Count > 0 && (!Player.IsActive || Player.CurrentStation is not { } now || !_stations.Contains(now)))
+                Player.Play(_stations[0], _stations);
+            return;
+        }
+        PlayWeather();
+        _interrupted = IsWeatherBand;
+    }
+
+    /// <summary>Tunes to the weather band and plays its first station, searching for them first when none are known.</summary>
+    private void PlayWeather()
+    {
+        var weather = Bands.FirstOrDefault(b => b.Id == "wx");
+        if (weather == null) return;
+        Band = weather;
+        if (_stations.Count == 0) _ = FindWeatherThenPlayAsync(evenIfPlaying: true);
+        else Player.Play(_stations[0], _stations);
     }
 
     public void NextBand()
