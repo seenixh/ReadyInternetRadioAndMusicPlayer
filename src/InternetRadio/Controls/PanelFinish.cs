@@ -20,6 +20,9 @@ public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color
     /// <summary>The setting's value for "match the VU meters' metal".</summary>
     public const string MatchKey = "Match";
 
+    /// <summary>The vintage radio cabinet's own wood.</summary>
+    public const string CabinetKey = "Cabinet";
+
     public static IReadOnlyList<PanelFinish> All { get; } = new PanelFinish[]
     {
         // Brushed metals
@@ -38,7 +41,7 @@ public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color
         Wood("Oak", "Light oak", 0xE8C792, 0xD2A767, 0xAA8350, 0x34230F, true),
         Wood("Pine", "Pine", 0xF2D6A0, 0xE2B872, 0xB88A4E, 0x3A2410, true),
         // Dark woods. The vintage radio's own cabinet comes first: its wood, its grain and its polish, to the color
-        Wood("Cabinet", "Vintage radio cabinet", 0x8C5531, 0x6C3B1E, 0x4A2510, 0xECD8BC, false) with
+        Wood(CabinetKey, "Vintage radio cabinet", 0x8C5531, 0x6C3B1E, 0x4A2510, 0xECD8BC, false) with
             { Highlight = Hex(0x7D4826), RimTop = Hex(0xA8724A), RimBottom = Hex(0x3A1E0D) },
         Wood("Walnut", "Walnut", 0x7E5B3E, 0x5C3F28, 0x3B2717, 0xE8D8C4, false),
         Wood("Mahogany", "Mahogany", 0x924A33, 0x6E3021, 0x4A1F12, 0xF2D6C8, false),

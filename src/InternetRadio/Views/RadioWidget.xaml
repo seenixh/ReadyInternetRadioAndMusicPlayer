@@ -284,6 +284,10 @@
             </Border.Effect>
         </Border>
 
+        <!-- The cabinet in the chosen panel finish, like the units on it. With no finish chosen, or the cabinet's own,
+             this stays hidden and the cabinet below shows its walnut. -->
+        <controls:BrushedPlate x:Name="CabinetPlate" Width="600" Height="330" CornerRadius="34" Visibility="Collapsed" IsHitTestVisible="False" />
+
         <!-- Cabinet -->
         <Border x:Name="Cabinet" Width="600" Height="330" CornerRadius="34" BorderThickness="3"
                 MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
@@ -306,35 +310,38 @@
             </Border.ContextMenu>
 
             <Grid>
-                <!-- Wood grain -->
-                <Border CornerRadius="31" Opacity="0.16" IsHitTestVisible="False">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0.015,0.075" SpreadMethod="Reflect">
-                            <GradientStop Color="#000000" Offset="0" />
-                            <GradientStop Color="#00000000" Offset="0.35" />
-                            <GradientStop Color="#40000000" Offset="0.6" />
-                            <GradientStop Color="#00000000" Offset="1" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
-                <Border CornerRadius="31" Opacity="0.10" IsHitTestVisible="False">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="-0.02,0.19" SpreadMethod="Reflect">
-                            <GradientStop Color="#FFE0B0" Offset="0" />
-                            <GradientStop Color="#00FFE0B0" Offset="0.5" />
-                            <GradientStop Color="#00000000" Offset="1" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
-                <!-- Varnish gloss -->
-                <Border CornerRadius="31,31,120,120" Height="130" VerticalAlignment="Top" IsHitTestVisible="False">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                            <GradientStop Color="#3CFFFFFF" Offset="0" />
-                            <GradientStop Color="#00FFFFFF" Offset="1" />
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
+                <!-- The walnut's grain and varnish, hidden while the cabinet takes a panel finish -->
+                <Grid x:Name="CabinetWood" IsHitTestVisible="False">
+                    <!-- Wood grain -->
+                    <Border CornerRadius="31" Opacity="0.16" IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0.015,0.075" SpreadMethod="Reflect">
+                                <GradientStop Color="#000000" Offset="0" />
+                                <GradientStop Color="#00000000" Offset="0.35" />
+                                <GradientStop Color="#40000000" Offset="0.6" />
+                                <GradientStop Color="#00000000" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <Border CornerRadius="31" Opacity="0.10" IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="-0.02,0.19" SpreadMethod="Reflect">
+                                <GradientStop Color="#FFE0B0" Offset="0" />
+                                <GradientStop Color="#00FFE0B0" Offset="0.5" />
+                                <GradientStop Color="#00000000" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <!-- Varnish gloss -->
+                    <Border CornerRadius="31,31,120,120" Height="130" VerticalAlignment="Top" IsHitTestVisible="False">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#3CFFFFFF" Offset="0" />
+                                <GradientStop Color="#00FFFFFF" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                </Grid>
 
                 <!-- Front face -->
                 <Grid Margin="22,20,22,20">
@@ -486,7 +493,7 @@
                                         </Ellipse.Fill>
                                     </Ellipse>
                                 </Grid>
-                                <TextBlock Text="VOLUME" FontSize="8" FontWeight="Bold" Foreground="#F0DCB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                <TextBlock x:Name="VolumeLabel" Text="VOLUME" FontSize="8" FontWeight="Bold" Foreground="#F0DCB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
                             </StackPanel>
 
                             <!-- Piano keys -->
@@ -558,7 +565,7 @@
                                         </Ellipse.Fill>
                                     </Ellipse>
                                 </Grid>
-                                <TextBlock Text="TUNING" FontSize="8" FontWeight="Bold" Foreground="#F0DCB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                <TextBlock x:Name="TuningLabel" Text="TUNING" FontSize="8" FontWeight="Bold" Foreground="#F0DCB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
                             </StackPanel>
                         </Grid>
                     </Grid>

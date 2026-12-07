@@ -78,6 +78,8 @@ public partial class RadioWidget : Window, IRadioWidget
         vm.Art.PropertyChanged += OnArtChanged;
 
         ApplyLayoutSettings();
+        ApplyFinish();
+        PanelFinish.Changed += OnFinishChanged;
         UpdateOnState(animate: false);
         UpdateRecLamp();
 
@@ -169,7 +171,36 @@ public partial class RadioWidget : Window, IRadioWidget
         _vm.PropertyChanged -= OnVmChanged;
         _vm.Recorder.PropertyChanged -= OnRecorderChanged;
         _vm.Art.PropertyChanged -= OnArtChanged;
+        PanelFinish.Changed -= OnFinishChanged;
         base.OnClosed(e);
+    }
+
+    // ------------------------------------------------------------------ panel finish
+
+    private Brush? _ownWood, _ownRim;
+    private static readonly Brush OwnLabel = Frozen(new SolidColorBrush(Color.FromRgb(0xF0, 0xDC, 0xB0)));
+
+    private void OnFinishChanged(object? sender, EventArgs e) => ApplyFinish();
+
+    /// <summary>
+    /// The cabinet takes the chosen panel finish, like the units on it, and its VOLUME and TUNING labels take the
+    /// finish's ink so they stay readable. With no finish chosen (the panel matching the VU meters), or the cabinet's
+    /// own wood, it keeps its walnut.
+    /// </summary>
+    private void ApplyFinish()
+    {
+        _ownWood ??= Cabinet.Background;
+        _ownRim ??= Cabinet.BorderBrush;
+        var finish = PanelFinish.Current;
+        bool own = finish == null || finish.Key == PanelFinish.CabinetKey;
+        CabinetPlate.Visibility = own ? Visibility.Collapsed : Visibility.Visible;
+        CabinetWood.Visibility = own ? Visibility.Visible : Visibility.Collapsed;
+        // Transparent rather than none, so the cabinet still takes clicks to drag the radio and open its menu
+        Cabinet.Background = own ? _ownWood : Brushes.Transparent;
+        Cabinet.BorderBrush = own ? _ownRim : Brushes.Transparent;
+        var label = own ? OwnLabel : Frozen(new SolidColorBrush(finish!.Label));
+        VolumeLabel.Foreground = label;
+        TuningLabel.Foreground = label;
     }
 
     private void FadeHoverBar(double to) =>
