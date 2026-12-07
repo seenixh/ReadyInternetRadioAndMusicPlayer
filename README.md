@@ -4,6 +4,49 @@ Called Ready Internet Radio and Music Player before version 1.1.0. Installing 1.
 
 A Windows desktop app for finding, collecting and playing internet radio stations, and the music on your PC. The app is a radio, in two styles: a modern one that shows the song's album art or a projectM music visualizer, and a vintage table radio. Behind it is a library for finding and organizing stations. In **Widget mode** the radio sits on the desktop as a widget instead.
 
+<p align="center">
+  <img src="docs/screenshots/radio.png" width="440" alt="The modern radio with every unit on: the world map, VU meters, spectrum analyzer, the radio showing a song's album art, and the equalizer, with the backlight glowing green behind it">
+</p>
+
+## Screenshots
+
+**Make it yours.** Panel finishes, VU meter and analyzer looks, and backlight colors and effects. Left to right: walnut with amber meters, black with synthwave meters, and the vintage table radio.
+
+![Three radios side by side: walnut with amber VU meters and an amber glow, black with synthwave meters and a pink and blue glow, and the vintage wooden table radio with a warm glow](docs/screenshots/themes.png)
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/album-art.png" alt="The modern radio showing a song's album cover, title, artist and album, with the play key and tuning bar in the cover's green"></td>
+    <td width="50%"><img src="docs/screenshots/visualizer.png" alt="The projectM visualizer spread across the whole modern radio"></td>
+  </tr>
+  <tr>
+    <td><b>Album art</b> for the song that's playing, with its album and year. The play key and tuning bar take the cover's color.</td>
+    <td><b>Visualizer.</b> projectM's Milkdrop presets, in place of the album art or spread across the whole radio.</td>
+  </tr>
+</table>
+
+**Pick a station off the map.** Every station in the directory with a location, about 25,000. Hover over a dot to see the station and the song it's playing; click it to play.
+
+![The World map page zoomed in on Europe, with a station's details and current song shown over its dot](docs/screenshots/world-map.png)
+
+**Weather alerts** (in the US, once you turn them on). When the National Weather Service issues an alert for your area, the WX key blinks in the alert's color. Hover over it for the alert, or open **Local weather** for the details and your local weather stations.
+
+<p align="center"><img src="docs/screenshots/weather-alert-radio.png" width="560" alt="The radio's WX key lit red, with a tooltip: Flash Flood Warning until tomorrow at 2:00 AM"></p>
+
+![The Local weather page with a flash flood warning expanded to show the weather service's full text, the area, and two weather radio stations](docs/screenshots/weather-alert-details.png)
+
+**Your library.** Favorites, star ratings, play counts and your own lists, sorted however you like.
+
+![The Stations page sorted by rating, with favorites starred and lists in the sidebar](docs/screenshots/library.png)
+
+**Discover.** Search about 64,000 stations from the Radio Browser directory by name, genre, country, language, format and quality.
+
+![The Discover page filtered to jazz stations](docs/screenshots/discover.png)
+
+**Light or dark.** The library follows the Windows theme, or pick light or dark.
+
+![The Favorites page in the light theme](docs/screenshots/library-light.png)
+
 ## Install it
 
 Download **`ReadyRadio-Setup-<version>.exe`** from [Releases](https://github.com/seenixh/ReadyInternetRadioAndMusicPlayer/releases) and run it. It installs for your Windows account only (no administrator needed), with a Start menu shortcut. Uninstall from Windows Settings › Apps; your stations, settings and recordings are kept.
