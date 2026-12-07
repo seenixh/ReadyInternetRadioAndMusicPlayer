@@ -349,9 +349,9 @@
                                 <Button x:Name="BandButton" Style="{StaticResource PanelKey}" Click="Band_Click"
                                         ToolTip="Choose which stations to tune through (B)">
                                     <StackPanel Orientation="Horizontal">
-                                        <!-- A lit indicator in the album's color -->
+                                        <!-- A lit indicator in the album's color, dark while WX plays the weather -->
                                         <Grid Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,6,0">
-                                            <Ellipse Margin="-4" Fill="{DynamicResource Accent}">
+                                            <Ellipse x:Name="BandGlow" Margin="-4" Fill="{DynamicResource Accent}">
                                                 <Ellipse.OpacityMask>
                                                     <RadialGradientBrush>
                                                         <GradientStop Color="#A0000000" Offset="0.25" />
@@ -359,7 +359,7 @@
                                                     </RadialGradientBrush>
                                                 </Ellipse.OpacityMask>
                                             </Ellipse>
-                                            <Ellipse Fill="{DynamicResource Accent}" />
+                                            <Ellipse x:Name="BandLed" Fill="{DynamicResource Accent}" />
                                         </Grid>
                                         <TextBlock Text="{Binding BandName}" FontSize="11.5" FontWeight="SemiBold" MaxWidth="120"
                                                    TextTrimming="CharacterEllipsis" />

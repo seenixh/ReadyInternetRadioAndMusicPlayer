@@ -519,6 +519,18 @@ public partial class ModernRadio : Window, IRadioWidget
         _blink.Blink(alerts.HasUnseen);
         WxLight.Opacity = _blink.IsLit ? 1 : 0.18;
         WxButton.ToolTip = WidgetMenu.WxToolTip();
+
+        // The band key's light goes dark while the weather is on, so only one of the two is lit
+        if (_vm.IsWeatherOn)
+        {
+            BandLed.Fill = WxOff;
+            BandGlow.Visibility = Visibility.Hidden;
+        }
+        else
+        {
+            BandLed.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent");
+            BandGlow.Visibility = Visibility.Visible;
+        }
     }
 
     private static Brush FrozenBrush(Color color)
