@@ -86,6 +86,9 @@ public partial class RadioWidget : Window, IRadioWidget
         ApplyTextColor();
         UpdateOnState(animate: false);
         WxKey.Tag = _vm.IsWeatherBand ? "Down" : null;
+        App.Instance.Alerts.Changed += OnAlertsChanged;
+        _blink.Changed += lit => ShowBulb(App.Instance.Alerts.HasAlerts && lit, animate: true);
+        UpdateWxLight();
         UpdateRecLamp();
 
         Loaded += (_, _) =>
@@ -122,6 +125,7 @@ public partial class RadioWidget : Window, IRadioWidget
         Scale.ScaleX = scale;
         Scale.ScaleY = scale;
         Topmost = s.WidgetTopmost;
+        ApplyWxKey(s.WidgetWxKey);
         PinButton.Content = s.WidgetTopmost ? "" : "";
         PinButton.ToolTip = s.WidgetTopmost ? "Stop keeping on top" : "Keep on top of other windows";
         MetersButton.ToolTip = s.VuMeters ? "Hide the VU meters (M)" : "Show VU meters (M)";
@@ -178,6 +182,8 @@ public partial class RadioWidget : Window, IRadioWidget
         _vm.Art.PropertyChanged -= OnArtChanged;
         PanelFinish.Changed -= OnFinishChanged;
         RadioText.Changed -= OnTextColorChanged;
+        App.Instance.Alerts.Changed -= OnAlertsChanged;
+        _blink.Blink(false);
         base.OnClosed(e);
     }
 
@@ -265,6 +271,72 @@ public partial class RadioWidget : Window, IRadioWidget
                 WxKey.Tag = _vm.IsWeatherBand ? "Down" : null;
                 break;
         }
+    }
+
+    // ------------------------------------------------------------------ WX key and its alert bulb
+
+    private readonly AlertBlinker _blink = new();
+
+    /// <summary>The bulb's glass with no alert: a dark red jewel.</summary>
+    private static readonly Color BulbOffColor = Color.FromRgb(0xC8, 0x2A, 0x18);
+
+    private void OnAlertsChanged(object? sender, EventArgs e) => UpdateWxLight();
+
+    /// <summary>Shows or hides the WX key. With it there, the keys slim down a little so all seven fit between the knobs.</summary>
+    private void ApplyWxKey(bool show)
+    {
+        WxHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        var margin = new Thickness(show ? 1 : 1.5, 0, show ? 1 : 1.5, 0);
+        foreach (var key in KeyRow.Children.OfType<Button>().Append(WxKey))
+        {
+            key.Width = show ? 25 : 28;
+            key.Margin = margin;
+        }
+        VolumeColumn.Width = TuningColumn.Width = new GridLength(show ? 76 : 82);
+    }
+
+    /// <summary>
+    /// The pilot bulb above the WX key, there while weather alerts are on: lit in the alert's color while there's an
+    /// alert, blinking until it's been seen, and dark otherwise.
+    /// </summary>
+    private void UpdateWxLight()
+    {
+        var alerts = App.Instance.Alerts;
+        AlertBulb.Visibility = alerts.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        var color = alerts.Top?.Color ?? BulbOffColor;
+        BulbGlass.Fill = BulbBrush(0.4, 0.35, (RadioText.Mix(color, Colors.Black, 0.45), 0), (RadioText.Mix(color, Colors.Black, 0.7), 0.6),
+            (RadioText.Mix(color, Colors.Black, 0.85), 1));
+        BulbLit.Fill = BulbBrush(0.45, 0.4, (RadioText.Mix(color, Colors.White, 0.85), 0), (RadioText.Mix(color, Colors.White, 0.3), 0.35),
+            (color, 0.75), (RadioText.Mix(color, Colors.Black, 0.3), 1));
+        BulbGlow.Fill = BulbBrush(0.5, 0.5, (RadioText.WithAlpha(color, 0xB0), 0), (RadioText.WithAlpha(color, 0x48), 0.4),
+            (RadioText.WithAlpha(color, 0), 1));
+        _blink.Blink(alerts.HasUnseen);
+        ShowBulb(alerts.HasAlerts && _blink.IsLit, animate: false);
+        WxKey.ToolTip = WidgetMenu.WxToolTip();
+    }
+
+    /// <summary>Lights the bulb or puts it out: its filament glows up quickly and fades a little slower.</summary>
+    private void ShowBulb(bool lit, bool animate)
+    {
+        double to = lit ? 1 : 0;
+        foreach (UIElement part in new UIElement[] { BulbLit, BulbGlow })
+        {
+            if (animate) part.BeginAnimation(OpacityProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(lit ? 80 : 160)));
+            else
+            {
+                part.BeginAnimation(OpacityProperty, null);
+                part.Opacity = to;
+            }
+        }
+    }
+
+    private static Brush BulbBrush(double originX, double originY, params (Color Color, double Offset)[] stops)
+    {
+        var brush = new RadialGradientBrush { GradientOrigin = new Point(originX, originY), Center = new Point(originX, originY), RadiusX = 0.6, RadiusY = 0.6 };
+        if (originX == 0.5) brush.RadiusX = brush.RadiusY = 0.5;
+        foreach (var (color, offset) in stops) brush.GradientStops.Add(new GradientStop(color, offset));
+        brush.Freeze();
+        return brush;
     }
 
     private void OnArtChanged(object? sender, PropertyChangedEventArgs e)

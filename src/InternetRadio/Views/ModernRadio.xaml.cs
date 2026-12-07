@@ -99,6 +99,9 @@ public partial class ModernRadio : Window, IRadioWidget
         RadioText.Watch();
         RadioText.Changed += OnTextColorChanged;
         ApplyTextColor();
+        App.Instance.Alerts.Changed += OnAlertsChanged;
+        _blink.Changed += lit => WxLight.Opacity = lit ? 1 : 0.18;
+        UpdateWxLight();
         ShowArt(_art.Art, animate: false);
         SetAccent(_art.Accent, animate: false);
         UpdateLogo();
@@ -142,6 +145,7 @@ public partial class ModernRadio : Window, IRadioWidget
         WidgetUnits.Apply(this, RadioPart, Meters, Meters, Spectrum, Spectrum, Equalizer, Equalizer, WorldMapDeck, WorldMapDeck,
             above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20));
         UpdateScreenMode();
+        WxButton.Visibility = s.WidgetWxKey ? Visibility.Visible : Visibility.Collapsed;
         _backlight?.Refresh();
     }
 
@@ -194,6 +198,8 @@ public partial class ModernRadio : Window, IRadioWidget
         _vis.PropertyChanged -= OnVisualizerChanged;
         _vm.Player.PropertyChanged -= OnPlayerChanged;
         RadioText.Changed -= OnTextColorChanged;
+        App.Instance.Alerts.Changed -= OnAlertsChanged;
+        _blink.Blink(false);
         base.OnClosed(e);
     }
 
@@ -473,7 +479,53 @@ public partial class ModernRadio : Window, IRadioWidget
             case nameof(WidgetViewModel.IsOn):
                 UpdateLive();
                 break;
+            case nameof(WidgetViewModel.IsWeatherBand):
+                UpdateWxLight();
+                break;
         }
+    }
+
+    // ------------------------------------------------------------------ WX key
+
+    private readonly AlertBlinker _blink = new();
+    private static readonly Brush WxOff = FrozenBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF));
+
+    private void OnAlertsChanged(object? sender, EventArgs e) => UpdateWxLight();
+
+    /// <summary>
+    /// The WX key's light: an alert's color while there's a weather alert, blinking until it's been seen; the album's
+    /// color while the weather band is on; otherwise off.
+    /// </summary>
+    private void UpdateWxLight()
+    {
+        var alerts = App.Instance.Alerts;
+        if (alerts.Top is { } alert)
+        {
+            WxLed.Fill = alert.Brush;
+            WxGlow.Fill = alert.Brush;
+            WxGlow.Visibility = Visibility.Visible;
+        }
+        else if (_vm.IsWeatherBand)
+        {
+            WxLed.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent");
+            WxGlow.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent");
+            WxGlow.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            WxLed.Fill = WxOff;
+            WxGlow.Visibility = Visibility.Hidden;
+        }
+        _blink.Blink(alerts.HasUnseen);
+        WxLight.Opacity = _blink.IsLit ? 1 : 0.18;
+        WxButton.ToolTip = WidgetMenu.WxToolTip();
+    }
+
+    private static Brush FrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
     }
 
     private void OnArtChanged(object? sender, PropertyChangedEventArgs e)

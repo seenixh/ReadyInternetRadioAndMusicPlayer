@@ -319,10 +319,18 @@ public sealed class WidgetViewModel : ObservableObject
 
     /// <summary>
     /// The WX key: tunes to the local weather stations and plays the first. Pressed again, it goes back to the band from
-    /// before, and to the station that was playing then; if the radio was off then, it turns off.
+    /// before, and to the station that was playing then; if the radio was off then, it turns off. While a new weather
+    /// alert blinks, it tunes to the weather (or keeps it on) and stops the blinking.
     /// </summary>
     public void ToggleWeather()
     {
+        bool newAlert = _app.Alerts.HasUnseen;
+        _app.Alerts.MarkSeen();
+        if (IsWeatherBand && newAlert)
+        {
+            if (!Player.IsActive && _stations.Count > 0) Player.Play(_stations[0], _stations);
+            return;
+        }
         if (!IsWeatherBand)
         {
             var weather = Bands.FirstOrDefault(b => b.Id == "wx");

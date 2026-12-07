@@ -101,6 +101,7 @@
                     <CheckBox Content="Keep the widget on top of other windows" IsChecked="{Binding WidgetTopmost}" Margin="0,4" />
                     <CheckBox Content="Stamp a groove in the metal between the modern radio's units" IsChecked="{Binding WidgetGrooves}" Margin="0,4" />
                     <CheckBox Content="Play a burst of static when turning the tuning knob" IsChecked="{Binding TuningStatic}" Margin="0,4" />
+                    <CheckBox Content="Show the WX key on the radio: the weather band, and the light for weather alerts" IsChecked="{Binding WidgetWxKey}" Margin="0,4" />
                     <CheckBox Content="Show VU meters with the radio" IsChecked="{Binding VuMeters}" Margin="0,4" />
                     <StackPanel Margin="24,4,0,0" IsEnabled="{Binding VuMeters}">
                         <DockPanel Margin="0,0,0,8">
@@ -154,7 +155,27 @@
                         </DockPanel>
                     </StackPanel>
                     <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
-                               Text="Tip: drag the radio anywhere, and drag its bottom-right corner (or hold Ctrl and scroll over it) to resize it. On the modern radio, click the tuning bar to jump, scroll over it to change station, and hover the screen to switch between album art and the visualizer. Press M (or the gauge button) on either radio to show or hide the VU meters, S (or the chart button) for the spectrum analyzer, and E (or the sliders button) for the equalizer, and W (or the globe button) for the world map. Click the analyzer's right half for the next look and its left half for the next pattern. On the equalizer, drag a fader or the LEVEL knob, scroll over it, or double-click it for 0 dB. On the map, hover over a dot to see what's on and click it to play; MINE and ALL switch between your stations and every station. On the vintage radio, scroll over the knobs and press BAND to switch between all stations, favorites, local weather (WX) and your lists. Right-click either one for more." />
+                               Text="Tip: drag the radio anywhere, and drag its bottom-right corner (or hold Ctrl and scroll over it) to resize it. On the modern radio, click the tuning bar to jump, scroll over it to change station, and hover the screen to switch between album art and the visualizer. Press M (or the gauge button) on either radio to show or hide the VU meters, S (or the chart button) for the spectrum analyzer, and E (or the sliders button) for the equalizer, and W (or the globe button) for the world map. Click the analyzer's right half for the next look and its left half for the next pattern. On the equalizer, drag a fader or the LEVEL knob, scroll over it, or double-click it for 0 dB. On the map, hover over a dot to see what's on and click it to play; MINE and ALL switch between your stations and every station. On the vintage radio, scroll over the knobs and press BAND to switch between all stations, favorites, local stations and your lists. WX, on either radio, plays the weather band and lights up for weather alerts. Right-click either one for more." />
+                </StackPanel>
+            </Border>
+
+            <!-- Weather alerts: off until turned on, since they send the area to the weather service -->
+            <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Text="Weather alerts" Style="{StaticResource SectionTitle}" />
+                    <CheckBox Content="Check for weather alerts for my area" IsChecked="{Binding WeatherAlerts}" Margin="0,4" />
+                    <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="24,0,0,8"
+                               Text="Warnings, watches and advisories from the US National Weather Service, for the area set on the Local weather page (by ZIP code or with Use my location). While this is on, that area, rounded to about 10 km, is sent to the weather service every 5 minutes. A new alert makes the radio's WX light blink (on the vintage radio, the bulb above its WX key) until you press WX or look at the alert. It only works while the app is running and online, so it doesn't replace a weather radio or your phone's emergency alerts." />
+                    <StackPanel Margin="24,0,0,0" IsEnabled="{Binding WeatherAlerts}">
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock Text="Alerts to show" VerticalAlignment="Center" Width="136" />
+                            <ComboBox Width="260" HorizontalAlignment="Left" ItemsSource="{Binding AlertLevels}"
+                                      SelectedItem="{Binding SelectedAlertLevel}" DisplayMemberPath="Display"
+                                      AutomationProperties.Name="Alerts to show" />
+                        </DockPanel>
+                        <CheckBox Content="Show a Windows notification when a new alert arrives" IsChecked="{Binding WeatherAlertNotify}" Margin="0,4" />
+                        <TextBlock Text="{Binding AlertStatus}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

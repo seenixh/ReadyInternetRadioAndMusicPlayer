@@ -38,6 +38,7 @@ public partial class App : Application
     public AlarmService Alarm { get; private set; } = null!;
     public HealthCheckService Health { get; private set; } = null!;
     public WeatherService Weather { get; private set; } = null!;
+    public WeatherAlertService Alerts { get; private set; } = null!;
     public LocalStationsService Local { get; private set; } = null!;
     public SongRatingsService Ratings { get; private set; } = null!;
     public StationRatingsService StationRatings { get; private set; } = null!;
@@ -119,6 +120,7 @@ public partial class App : Application
         Health = new HealthCheckService(Http);
         Weather = new WeatherService(Directory, Library, Settings, Http);
         Weather.Load();
+        Alerts = new WeatherAlertService(Weather, Settings, Http);
         Local = new LocalStationsService(Directory, Library, Weather, Settings);
         Local.Load();
         Player.FindStation = id => Weather.Find(id) ?? Local.Find(id) ?? Music.FindStation(id);
@@ -159,6 +161,16 @@ public partial class App : Application
             if (result.Error != null) Tray?.Notify("Recording stopped", result.Error);
             else if (result.File != null) Tray?.Notify("Recording saved", Path.GetFileName(result.File));
         };
+        Alerts.Arrived += (_, arrived) =>
+        {
+            if (!Alerts.Notifies) return;
+            var first = arrived[0];
+            string title = arrived.Count == 1 ? first.Event : $"{arrived.Count} weather alerts";
+            string text = arrived.Count == 1
+                ? first.Headline ?? first.Summary
+                : string.Join(Environment.NewLine, arrived.Take(3).Select(a => a.Summary));
+            Tray?.NotifyAlert(title, text, ShowWeatherPage);
+        };
         Scheduler.Started += (_, r) => Tray?.Notify("Recording started", $"{r.StationName}, as scheduled.");
         Scheduler.Finished += (_, result) =>
         {
@@ -186,6 +198,9 @@ public partial class App : Application
         // Look for songs added to (or changed in) the music folders since last time, once the app has settled
         if (Music.Folders.Count > 0 || Music.Files.Count > 0)
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _ = Music.ScanAsync());
+
+        // Weather alerts, when they're turned on
+        Alerts.Start();
 
         // The local stations fill themselves in: look again when the list is a few days old
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _ = Local.EnsureFreshAsync());

@@ -320,6 +320,25 @@
                                 </StackPanel>
                             </Button>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- The weather band: its light is on while the radio tunes through the local weather stations, and
+                                     with weather alerts on it takes the alert's color, blinking until the alert has been seen -->
+                                <Button x:Name="WxButton" Style="{StaticResource PanelKey}" Margin="0,0,6,0" Padding="8,3,9,4" Click="Wx_Click"
+                                        AutomationProperties.Name="Weather band">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Grid x:Name="WxLight" Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,6,0">
+                                            <Ellipse x:Name="WxGlow" Margin="-4" Visibility="Hidden">
+                                                <Ellipse.OpacityMask>
+                                                    <RadialGradientBrush>
+                                                        <GradientStop Color="#A0000000" Offset="0.25" />
+                                                        <GradientStop Color="#00000000" Offset="1" />
+                                                    </RadialGradientBrush>
+                                                </Ellipse.OpacityMask>
+                                            </Ellipse>
+                                            <Ellipse x:Name="WxLed" Fill="#33FFFFFF" />
+                                        </Grid>
+                                        <TextBlock Text="WX" FontSize="11.5" FontWeight="SemiBold" />
+                                    </StackPanel>
+                                </Button>
                                 <Button x:Name="BandButton" Style="{StaticResource PanelKey}" Click="Band_Click"
                                         ToolTip="Choose which stations to tune through (B)">
                                     <StackPanel Orientation="Horizontal">
@@ -338,46 +357,6 @@
                                         <TextBlock Text="{Binding BandName}" FontSize="11.5" FontWeight="SemiBold" MaxWidth="120"
                                                    TextTrimming="CharacterEllipsis" />
                                         <TextBlock Text="&#xE70D;" FontFamily="{StaticResource Icons}" FontSize="8.5" Margin="6,2,0,0" />
-                                    </StackPanel>
-                                </Button>
-                                <!-- The weather band: its light is on while the radio tunes through the local weather stations -->
-                                <Button x:Name="WxButton" Style="{StaticResource PanelKey}" Margin="6,0,0,0" Padding="8,3,9,4" Click="Wx_Click"
-                                        ToolTip="Weather band: play your local weather stations, or go back to the band you were on (X)"
-                                        AutomationProperties.Name="Weather band">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Grid Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,6,0">
-                                            <Ellipse Margin="-4" Fill="{DynamicResource Accent}">
-                                                <Ellipse.OpacityMask>
-                                                    <RadialGradientBrush>
-                                                        <GradientStop Color="#A0000000" Offset="0.25" />
-                                                        <GradientStop Color="#00000000" Offset="1" />
-                                                    </RadialGradientBrush>
-                                                </Ellipse.OpacityMask>
-                                                <Ellipse.Style>
-                                                    <Style TargetType="Ellipse">
-                                                        <Setter Property="Visibility" Value="Hidden" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsWeatherBand}" Value="True">
-                                                                <Setter Property="Visibility" Value="Visible" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Ellipse.Style>
-                                            </Ellipse>
-                                            <Ellipse>
-                                                <Ellipse.Style>
-                                                    <Style TargetType="Ellipse">
-                                                        <Setter Property="Fill" Value="#33FFFFFF" />
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsWeatherBand}" Value="True">
-                                                                <Setter Property="Fill" Value="{DynamicResource Accent}" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Ellipse.Style>
-                                            </Ellipse>
-                                        </Grid>
-                                        <TextBlock Text="WX" FontSize="11.5" FontWeight="SemiBold" />
                                     </StackPanel>
                                 </Button>
                                 <TextBlock Text="{Binding PositionText}" Foreground="{DynamicResource InkDim}" FontSize="11.5"

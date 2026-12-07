@@ -672,6 +672,14 @@ public sealed class SettingsPageViewModel : ObservableObject
             Shell.Open(AppPaths.PresetsDir);
         });
         PickTextColorCommand = RelayCommand.From(() => Views.TextColorWindow.Open(app.MainWindow));
+        // The radio's Weather menu changes the same settings, and the status follows the checks
+        app.Alerts.Changed += (_, _) =>
+        {
+            OnPropertyChanged(nameof(WeatherAlerts));
+            OnPropertyChanged(nameof(SelectedAlertLevel));
+            OnPropertyChanged(nameof(WeatherAlertNotify));
+            OnPropertyChanged(nameof(AlertStatus));
+        };
         // The radio's menu and the color wheel change the same settings; show them once the change is done
         Controls.RadioText.SettingChanged += (_, _) => app.Dispatcher.BeginInvoke(() =>
         {
@@ -1027,6 +1035,33 @@ public sealed class SettingsPageViewModel : ObservableObject
         }
     }
     public bool TuningStatic { get => S.TuningStatic; set { S.TuningStatic = value; Save(); } }
+
+    public bool WidgetWxKey
+    {
+        get => S.WidgetWxKey;
+        set { S.WidgetWxKey = value; Save(); _app.RefreshWidgetLayout(); }
+    }
+
+    // ---- weather alerts
+
+    public bool WeatherAlerts { get => _app.Alerts.IsEnabled; set => _app.Alerts.SetEnabled(value); }
+
+    public IReadOnlyList<FilterOption> AlertLevels { get; } = new[]
+    {
+        new FilterOption("Warnings only", Services.WeatherAlertService.WarningsOnly),
+        new FilterOption("Warnings and watches", Services.WeatherAlertService.WarningsAndWatches),
+        new FilterOption("Warnings, watches and advisories", Services.WeatherAlertService.Everything),
+    };
+
+    public FilterOption? SelectedAlertLevel
+    {
+        get => AlertLevels.FirstOrDefault(o => o.Value == _app.Alerts.Level) ?? AlertLevels[1];
+        set { if (value?.Value != null && value.Value != _app.Alerts.Level) _app.Alerts.SetLevel(value.Value); }
+    }
+
+    public bool WeatherAlertNotify { get => _app.Alerts.Notifies; set => _app.Alerts.SetNotifies(value); }
+
+    public string AlertStatus => _app.Alerts.Status;
 
     public bool WidgetTopmost
     {

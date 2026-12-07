@@ -347,6 +347,18 @@ public sealed class AppSettings
 
     // Local weather
     public WeatherSettings Weather { get; set; } = new();
+
+    /// <summary>The radio has a WX key for the weather band (and, with alerts on, the alert light).</summary>
+    public bool WidgetWxKey { get; set; } = true;
+
+    /// <summary>Check the US National Weather Service for alerts at the user's area. Off until the user turns it on.</summary>
+    public bool WeatherAlerts { get; set; }
+
+    /// <summary>Which alerts to show: "Warnings", "Watches" (warnings and watches) or "All".</summary>
+    public string WeatherAlertLevel { get; set; } = "Watches";
+
+    /// <summary>A Windows notification when a new alert arrives.</summary>
+    public bool WeatherAlertNotify { get; set; } = true;
 }
 
 /// <summary>Where the user is, for finding local weather stations. Coordinates are stored rounded to about 10 km.</summary>

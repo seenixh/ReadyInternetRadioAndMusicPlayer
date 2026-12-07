@@ -30,6 +30,9 @@ public sealed class WeatherPageViewModel : ObservableObject
     public WeatherPageViewModel(App app)
     {
         _weather = app.Weather;
+        Alerts = app.Alerts;
+        OpenAlertSettingsCommand = RelayCommand.From(app.ShowSettingsPage);
+        Alerts.Changed += (_, _) => OnPropertyChanged(nameof(PrivacyNote));
         _player = app.Player;
         _library = app.Library;
 
@@ -186,13 +189,23 @@ public sealed class WeatherPageViewModel : ObservableObject
     public bool HasLocationMessage => !string.IsNullOrEmpty(_locationMessage);
     public bool ShowLocationSettings { get => _showLocationSettings; private set => Set(ref _showLocationSettings, value); }
 
-    public string PrivacyNote =>
-        "Your location is rounded to about 10 km, kept on this PC, and only used to search the Radio Browser station directory. " +
-        "A ZIP or postal code is looked up once with Zippopotam.us to find where it is.";
+    /// <summary>The weather alerts for the area, when they're turned on.</summary>
+    public WeatherAlertService Alerts { get; }
+
+    public ICommand OpenAlertSettingsCommand { get; }
+
+    public string PrivacyNote => Alerts.IsEnabled
+        ? "Your location is rounded to about 10 km and kept on this PC. It's used to search the Radio Browser station directory, " +
+          "and, with weather alerts on, sent to the US National Weather Service every 5 minutes to check for alerts. " +
+          "A ZIP or postal code is looked up once with Zippopotam.us to find where it is."
+        : "Your location is rounded to about 10 km, kept on this PC, and only used to search the Radio Browser station directory. " +
+          "A ZIP or postal code is looked up once with Zippopotam.us to find where it is.";
 
     /// <summary>Called when the page is opened.</summary>
     public void OnShown()
     {
+        // The alerts are on the page: the radio's WX light stops blinking
+        Alerts.MarkSeen();
         _ = _weather.EnsureFreshAsync();
         if (!_shownOnce && !_weather.HasLocalArea) OpenEditor();
         _shownOnce = true;

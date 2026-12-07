@@ -72,9 +72,9 @@
 
         <!-- Ivory piano-key push buttons -->
         <Style x:Key="KeyButton" TargetType="Button">
-            <Setter Property="Width" Value="25" />
+            <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="52" />
-            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="Margin" Value="1.5,0" />
             <Setter Property="Foreground" Value="{DynamicResource KeyText}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
@@ -464,9 +464,9 @@
                         <!-- Knobs and keys -->
                         <Grid Grid.Row="3" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="76" />
+                                <ColumnDefinition x:Name="VolumeColumn" Width="82" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="76" />
+                                <ColumnDefinition x:Name="TuningColumn" Width="82" />
                             </Grid.ColumnDefinitions>
 
                             <!-- Volume knob -->
@@ -502,20 +502,50 @@
                             </StackPanel>
 
                             <!-- Piano keys -->
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,8">
+                            <StackPanel x:Name="KeyRow" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,8">
+                                <!-- The weather band: the key stays down while the radio tunes through the local weather stations.
+                                     With weather alerts on, a pilot bulb above it lights in the alert's color, blinking until the
+                                     alert has been seen. -->
+                                <Grid x:Name="WxHost">
+                                    <Button x:Name="WxKey" Style="{StaticResource KeyButton}" Click="Wx_Click"
+                                            AutomationProperties.Name="Weather band">
+                                        <StackPanel>
+                                            <TextBlock Text="&#xE753;" Style="{StaticResource KeyGlyph}" />
+                                            <TextBlock Text="WX" Style="{StaticResource KeyCaption}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Grid x:Name="AlertBulb" Width="13" Height="13" VerticalAlignment="Top" HorizontalAlignment="Center"
+                                          IsHitTestVisible="False" Visibility="Collapsed">
+                                        <Grid.RenderTransform>
+                                            <TranslateTransform Y="-18" />
+                                        </Grid.RenderTransform>
+                                        <!-- Its light on the cabinet around it -->
+                                        <Ellipse x:Name="BulbGlow" Margin="-10" Opacity="0" />
+                                        <!-- Brass bezel and its seat -->
+                                        <Ellipse Fill="{StaticResource BrassCap}">
+                                            <Ellipse.Effect>
+                                                <DropShadowEffect ShadowDepth="1" BlurRadius="2" Opacity="0.6" Direction="270" />
+                                            </Ellipse.Effect>
+                                        </Ellipse>
+                                        <Ellipse Margin="1.5" Fill="#2A1408" />
+                                        <!-- The glass dome: dark when off, lit from inside when on -->
+                                        <Ellipse x:Name="BulbGlass" Margin="2" />
+                                        <Ellipse x:Name="BulbLit" Margin="2" Opacity="0" />
+                                        <!-- A highlight on the glass -->
+                                        <Ellipse Margin="3.6,3.2,6.4,6.6">
+                                            <Ellipse.Fill>
+                                                <RadialGradientBrush>
+                                                    <GradientStop Color="#C8FFFFFF" Offset="0" />
+                                                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                                                </RadialGradientBrush>
+                                            </Ellipse.Fill>
+                                        </Ellipse>
+                                    </Grid>
+                                </Grid>
                                 <Button Style="{StaticResource KeyButton}" Click="Band_Click" ToolTip="Band: switch between all stations, favorites and your lists">
                                     <StackPanel>
                                         <TextBlock Text="&#xE8FD;" Style="{StaticResource KeyGlyph}" />
                                         <TextBlock Text="BAND" Style="{StaticResource KeyCaption}" />
-                                    </StackPanel>
-                                </Button>
-                                <!-- The weather band: it stays down while the radio tunes through the local weather stations -->
-                                <Button x:Name="WxKey" Style="{StaticResource KeyButton}" Click="Wx_Click"
-                                        ToolTip="Weather band: play your local weather stations, or go back to the band you were on (X)"
-                                        AutomationProperties.Name="Weather band">
-                                    <StackPanel>
-                                        <TextBlock Text="&#xE753;" Style="{StaticResource KeyGlyph}" />
-                                        <TextBlock Text="WX" Style="{StaticResource KeyCaption}" />
                                     </StackPanel>
                                 </Button>
                                 <Button Style="{StaticResource KeyButton}" Click="Prev_Click" ToolTip="Previous station">

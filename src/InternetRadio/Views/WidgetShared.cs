@@ -76,7 +76,7 @@ internal static class WidgetMenu
         FinishIcon = "\uE771", SizeIcon = "\uE9A6", LibraryIcon = "\uE8F1", HideIcon = "\uE921", ExitIcon = "\uE7E8",
         FullScreenIcon = "\uE740", NextIcon = "\uE893", PreviousIcon = "\uE892", TimerIcon = "\uE916", PaletteIcon = "\uE790",
         ListIcon = "\uE8FD", ResetIcon = "\uE777", OffIcon = "\uE711", SearchIcon = "\uE721", LightIcon = "\uE82F",
-        SoundIcon = "\uE767", TextColorIcon = "\uE8D3";
+        SoundIcon = "\uE767", TextColorIcon = "\uE8D3", WeatherIcon = "\uE753", AlertIcon = "\uE7BA";
     public const string HeartIcon = "\uEB51", HeartFilledIcon = "\uEB52";
 
     public static void Populate(ContextMenu menu, WidgetViewModel vm, Action applyLayout, bool modern)
@@ -90,6 +90,7 @@ internal static class WidgetMenu
         bool active = vm.Player.IsActive;
         menu.Items.Add(Command(active ? "Stop" : "Play", active ? StopIcon : PlayIcon, vm.Power, "Space"));
         menu.Items.Add(BandMenu(vm));
+        menu.Items.Add(WeatherMenu(vm));
         if (vm.Player.CurrentStation is { IsLocal: false })
             menu.Items.Add(Command(vm.IsFavorite ? "Remove from favorites" : "Add to favorites", vm.IsFavorite ? StarFilledIcon : StarIcon, vm.ToggleFavorite, "F"));
         if (app.Liked.CanLikeCurrent)
@@ -178,6 +179,90 @@ internal static class WidgetMenu
         var root = Submenu("Band", BandIcon, vm.Band.Name);
         foreach (var item in BandChoices(vm)) root.Items.Add(item);
         return root;
+    }
+
+    /// <summary>
+    /// Weather submenu: the weather band, the weather alerts (what's on now, which to show, notifications) and whether
+    /// the radio has its WX key. Alerts are turned on in Settings, which says what they send where.
+    /// </summary>
+    public static MenuItem WeatherMenu(WidgetViewModel vm)
+    {
+        var app = App.Instance;
+        var alerts = app.Alerts;
+        var s = app.Settings.Current;
+        var root = Submenu("Weather", WeatherIcon, alerts.IsEnabled ? alerts.ShortStatus : vm.IsWeatherBand ? "Playing" : null);
+        root.Items.Add(Command(vm.IsWeatherBand ? "Back to the band I was on" : "Play the weather band", WeatherIcon, vm.ToggleWeather, "X"));
+        root.Items.Add(Command("Open Local weather", null, app.ShowWeatherPage));
+
+        Section(root, "Weather alerts");
+        if (!alerts.IsEnabled)
+        {
+            root.Items.Add(Command("Turn on weather alerts…", AlertIcon, app.ShowSettingsPage));
+        }
+        else
+        {
+            foreach (var alert in alerts.Alerts.Take(6)) root.Items.Add(AlertItem(alert));
+            if (!alerts.HasAlerts)
+            {
+                var none = Command(alerts.Status, null, () => { });
+                none.IsEnabled = false;
+                root.Items.Add(none);
+            }
+            var show = Submenu("Show", null, alerts.Level switch
+            {
+                WeatherAlertService.WarningsOnly => "Warnings",
+                WeatherAlertService.Everything => "Everything",
+                _ => "Warnings and watches",
+            });
+            show.Items.Add(Choice("Warnings only", alerts.Level == WeatherAlertService.WarningsOnly,
+                () => alerts.SetLevel(WeatherAlertService.WarningsOnly)));
+            show.Items.Add(Choice("Warnings and watches", alerts.Level == WeatherAlertService.WarningsAndWatches,
+                () => alerts.SetLevel(WeatherAlertService.WarningsAndWatches)));
+            show.Items.Add(Choice("Warnings, watches and advisories", alerts.Level == WeatherAlertService.Everything,
+                () => alerts.SetLevel(WeatherAlertService.Everything)));
+            root.Items.Add(show);
+            root.Items.Add(Toggle("Notify me of new alerts", alerts.Notifies, () => alerts.SetNotifies(!alerts.Notifies)));
+            root.Items.Add(Toggle("Check for weather alerts", true, () => alerts.SetEnabled(false)));
+        }
+
+        Section(root);
+        root.Items.Add(Toggle("Show the WX key", s.WidgetWxKey, () =>
+        {
+            s.WidgetWxKey = !s.WidgetWxKey;
+            app.Settings.Save();
+            app.RefreshWidgetLayout();
+        }));
+        return root;
+    }
+
+    /// <summary>An alert in the menu: a dot of its color, what it is and until when. It opens Local weather.</summary>
+    private static MenuItem AlertItem(WeatherAlert alert)
+    {
+        var dot = new System.Windows.Shapes.Ellipse
+        {
+            Width = 10, Height = 10, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
+            Fill = alert.Brush,
+        };
+        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        header.Children.Add(dot);
+        header.Children.Add(new TextBlock { Text = alert.Summary, VerticalAlignment = VerticalAlignment.Center });
+        var item = Command(alert.Summary, null, App.Instance.ShowWeatherPage);
+        item.Header = header;
+        System.Windows.Automation.AutomationProperties.SetName(item, alert.Summary);
+        return item;
+    }
+
+    /// <summary>What the WX key says when hovered: the alerts, when there are any.</summary>
+    public static string WxToolTip()
+    {
+        const string key = "Weather band: play your local weather stations, or go back to the band you were on (X)";
+        var alerts = App.Instance.Alerts;
+        if (!alerts.HasAlerts) return key;
+        var lines = alerts.Alerts.Take(4).Select(a => a.Summary).ToList();
+        if (alerts.Alerts.Count > 4) lines.Add($"and {alerts.Alerts.Count - 4} more");
+        lines.Add("");
+        lines.Add("Press WX to listen to the weather band. Local weather has the details.");
+        return string.Join(Environment.NewLine, lines);
     }
 
     public static IEnumerable<MenuItem> BandChoices(WidgetViewModel vm)

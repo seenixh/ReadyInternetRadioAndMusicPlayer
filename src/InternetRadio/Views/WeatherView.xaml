@@ -8,6 +8,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -25,11 +26,55 @@
             </StackPanel>
         </DockPanel>
 
+        <!-- Weather alerts: what's on for the area now, each opening to its details. Off, just a pointer to turning them on. -->
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,14,0,0"
+                Visibility="{Binding Alerts.IsEnabled, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+                <TextBlock Text="Weather alerts" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Alerts.Status}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                <ItemsControl ItemsSource="{Binding Alerts.Alerts}" Margin="0,4,0,0" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{Binding Brush}" BorderThickness="4,0,0,0" Padding="12,4,0,4" Margin="0,8,0,0">
+                                <Expander>
+                                    <Expander.Header>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Event}" FontSize="15" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding UntilLine}" Style="{StaticResource Caption}" />
+                                        </StackPanel>
+                                    </Expander.Header>
+                                    <ScrollViewer MaxHeight="300" VerticalScrollBarVisibility="Auto" Margin="0,6,0,4">
+                                    <StackPanel MaxWidth="900" HorizontalAlignment="Left" Margin="0,0,12,0">
+                                        <TextBlock Text="{Binding Headline}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                                   Visibility="{Binding Headline, Converter={StaticResource NullToVis}}" />
+                                        <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                                   Visibility="{Binding Description, Converter={StaticResource NullToVis}}" />
+                                        <TextBlock Text="{Binding Instruction}" TextWrapping="Wrap" Margin="0,8,0,0" FontWeight="SemiBold"
+                                                   Visibility="{Binding HasInstruction, Converter={StaticResource BoolToVis}}" />
+                                        <TextBlock Text="{Binding Area}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                                   Visibility="{Binding Area, Converter={StaticResource NullToVis}}" />
+                                    </StackPanel>
+                                    </ScrollViewer>
+                                </Expander>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+        <DockPanel Grid.Row="1" Margin="2,12,0,0" Visibility="{Binding Alerts.IsEnabled, Converter={StaticResource InverseBoolToVis}}">
+            <Button DockPanel.Dock="Left" Style="{StaticResource SoftButton}" Tag="&#xE7BA;" Content="Turn on weather alerts…"
+                    Command="{Binding OpenAlertSettingsCommand}" Margin="0,0,12,0"
+                    ToolTip="Weather alerts are turned on in Settings, which says what they send where" />
+            <TextBlock Style="{StaticResource Caption}" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Text="Get warnings and watches for your area from the US National Weather Service, with a light on the radio." />
+        </DockPanel>
+
         <!-- Your area -->
-        <local:AreaCard Grid.Row="1" Margin="0,14,0,0" />
+        <local:AreaCard Grid.Row="2" Margin="0,14,0,0" />
 
         <!-- Scope -->
-        <StackPanel Grid.Row="2" Margin="0,12,0,4">
+        <StackPanel Grid.Row="3" Margin="0,12,0,4">
             <WrapPanel>
                 <RadioButton Style="{StaticResource ChipToggle}" GroupName="WeatherScope" Tag="&#xE707;" Content="{Binding LocalChipText}"
                              IsChecked="{Binding IsLocalScope}" />
@@ -43,7 +88,7 @@
         </StackPanel>
 
         <!-- Stations -->
-        <DataGrid x:Name="Grid" Grid.Row="3" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
+        <DataGrid x:Name="Grid" Grid.Row="4" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
                   AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow"
                   HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" CanUserDeleteRows="False"
                   CanUserResizeRows="False" CanUserReorderColumns="False" RowHeight="46"
@@ -111,11 +156,11 @@
             </DataGrid.Columns>
         </DataGrid>
 
-        <ProgressBar Grid.Row="3" VerticalAlignment="Top" Height="3" IsIndeterminate="True"
+        <ProgressBar Grid.Row="4" VerticalAlignment="Top" Height="3" IsIndeterminate="True"
                      Visibility="{Binding IsSearching, Converter={StaticResource BoolToVis}}" />
 
         <!-- Nothing to show -->
-        <StackPanel Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" Margin="0,40,0,0"
+        <StackPanel Grid.Row="4" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" Margin="0,40,0,0"
                     Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
             <TextBlock Text="&#xE753;" Style="{StaticResource Glyph}" FontSize="44" HorizontalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" />

@@ -15,6 +15,7 @@ public sealed class TrayService : IDisposable
     private readonly App _app;
     private readonly WinForms.NotifyIcon _icon;
     private Window? _menuHost;
+    private Action? _balloonClicked;
 
     public TrayService(App app)
     {
@@ -34,7 +35,8 @@ public sealed class TrayService : IDisposable
         {
             if (e.Button == WinForms.MouseButtons.Right) ShowMenu();
         };
-        _icon.BalloonTipClicked += (_, _) => app.ShowMainWindow();
+        _icon.BalloonTipClicked += (_, _) => (_balloonClicked ?? app.ShowMainWindow)();
+        _icon.BalloonTipClosed += (_, _) => _balloonClicked = null;
     }
 
     private void ShowMenu()
@@ -118,7 +120,22 @@ public sealed class TrayService : IDisposable
         if (string.IsNullOrWhiteSpace(text)) return;
         try
         {
+            _balloonClicked = null;
             _icon.ShowBalloonTip(4000, Truncate(title, 60), Truncate(text, 250), WinForms.ToolTipIcon.None);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Tray notification failed", ex);
+        }
+    }
+
+    /// <summary>A weather alert: with the warning sign, and clicking it opens what <paramref name="clicked"/> shows.</summary>
+    public void NotifyAlert(string title, string text, Action clicked)
+    {
+        try
+        {
+            _balloonClicked = clicked;
+            _icon.ShowBalloonTip(10000, Truncate(title, 60), Truncate(text, 250), WinForms.ToolTipIcon.Warning);
         }
         catch (Exception ex)
         {
