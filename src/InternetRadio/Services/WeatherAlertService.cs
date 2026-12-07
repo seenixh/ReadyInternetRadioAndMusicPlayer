@@ -143,7 +143,7 @@ public sealed class WeatherAlertService : ObservableObject
 
     public bool Notifies => S.WeatherAlertNotify;
 
-    /// <summary>A severe warning that arrives while the radio plays switches it to the weather band.</summary>
+    /// <summary>A severe warning that arrives while the radio plays switches it to the local weather.</summary>
     public bool Interrupts => S.WeatherAlertInterrupt;
 
     /// <summary><see cref="SevereAndExtreme"/>, <see cref="ExtremeOnly"/> or <see cref="SevereOnly"/>.</summary>

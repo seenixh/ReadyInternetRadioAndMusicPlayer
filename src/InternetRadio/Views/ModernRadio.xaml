@@ -100,6 +100,17 @@
                                 <Setter TargetName="Shine" Property="Visibility" Value="Hidden" />
                                 <Setter TargetName="Face" Property="Background" Value="{DynamicResource KeyFacePressed}" />
                             </Trigger>
+                            <!-- A key that stays down, like PLAY while the radio plays -->
+                            <Trigger Property="Tag" Value="Down">
+                                <Setter TargetName="Cap" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <TranslateTransform Y="1" />
+                                    </Setter.Value>
+                                </Setter>
+                                <Setter TargetName="Shadow" Property="Visibility" Value="Hidden" />
+                                <Setter TargetName="Shine" Property="Visibility" Value="Hidden" />
+                                <Setter TargetName="Face" Property="Background" Value="{DynamicResource KeyFacePressed}" />
+                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Cap" Property="Opacity" Value="0.45" />
                             </Trigger>
@@ -116,18 +127,14 @@
             <Setter Property="FontSize" Value="15" />
         </Style>
 
-        <!-- Play and stop: a metal knob like the equalizer's LEVEL knob, that turns to the mark for what it's doing -->
-        <Style x:Key="KnobButton" TargetType="Button">
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <controls:PowerKnob IsOn="{Binding Player.IsActive}" IsPushed="{TemplateBinding IsPressed}"
-                                            Accent="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <!-- PLAY: a transport key that stays down, its symbol lit in the accent color, while the radio plays -->
+        <Style x:Key="PlayKey" TargetType="Button" BasedOn="{StaticResource IconKey}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Player.IsActive}" Value="True">
+                    <Setter Property="Tag" Value="Down" />
+                    <Setter Property="Foreground" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Volume: a fader like the equalizer's, on its side, in a slot with a scale either side -->
@@ -320,7 +327,7 @@
                                 </StackPanel>
                             </Button>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <!-- The weather band: its light is on while the radio tunes through the local weather stations, and
+                                <!-- WX: plays the local weather without changing the band; its light is on while it does, and
                                      with weather alerts on it takes the alert's color, blinking until the alert has been seen -->
                                 <Button x:Name="WxButton" Style="{StaticResource PanelKey}" Margin="0,0,6,0" Padding="8,3,9,4" Click="Wx_Click"
                                         AutomationProperties.Name="Weather band">
@@ -397,7 +404,7 @@
                                               IsOn="{Binding IsOn}" Accent="{DynamicResource Accent}"
                                               MouseWheel="Tuner_MouseWheel" />
 
-                        <!-- Transport: keys like the equalizer's, a knob for play and stop, and a fader for the volume -->
+                        <!-- Transport: keys like the equalizer's (PLAY stays down while the radio plays), and a fader for the volume -->
                         <DockPanel Grid.Row="3" Margin="0,0,0,1">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
                                         MouseWheel="Volume_MouseWheel" Background="Transparent">
@@ -411,9 +418,10 @@
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Button Style="{StaticResource IconKey}" Content="&#xE892;" ToolTip="Previous station (←)" Click="Prev_Click"
                                         AutomationProperties.Name="Previous station" />
-                                <Button x:Name="PlayButton" Style="{StaticResource KnobButton}"
-                                        ToolTip="{Binding Player.IsActive, Converter={StaticResource PlayTip}}" Click="Power_Click"
-                                        AutomationProperties.Name="Play or stop" />
+                                <Button Style="{StaticResource PlayKey}" Content="&#xE768;" Margin="4,0,0,0" Click="Play_Click"
+                                        ToolTip="Play (Space)" AutomationProperties.Name="Play" />
+                                <Button Style="{StaticResource IconKey}" Content="&#xE71A;" Margin="4,0,4,0" Click="Stop_Click"
+                                        ToolTip="Stop (Space)" AutomationProperties.Name="Stop" />
                                 <Button Style="{StaticResource IconKey}" Content="&#xE893;" ToolTip="Next station (→)" Click="Next_Click"
                                         AutomationProperties.Name="Next station" />
                                 <Button Style="{StaticResource IconKey}" Margin="6,0,0,0" Click="Fav_Click"

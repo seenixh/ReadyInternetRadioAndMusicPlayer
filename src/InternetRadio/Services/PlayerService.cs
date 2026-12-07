@@ -593,6 +593,24 @@ public sealed class PlayerService : ObservableObject, IDisposable
         Play(list[next]);
     }
 
+    /// <summary>
+    /// Makes a station the current one again without playing it, while the player is stopped: the radio shows it and
+    /// play starts it. For putting the radio back as it was after the weather played on it.
+    /// </summary>
+    public void Restore(Station? station, IReadOnlyList<Station>? queue = null)
+    {
+        if (_disposed || IsActive) return;
+        if (queue != null) _queueList = queue;
+        if (ReferenceEquals(station, _currentStation)) return;
+        CurrentStation = station;
+        if (station != null)
+        {
+            _settings.Current.LastStationId = station.Id;
+            _settings.Save();
+        }
+        StationChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Swap the current station object without restarting (used when a previewed station is saved to the library).</summary>
     public void ReplaceCurrentStation(Station station)
     {

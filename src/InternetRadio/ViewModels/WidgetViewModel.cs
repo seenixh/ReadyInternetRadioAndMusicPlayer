@@ -37,12 +37,19 @@ public sealed class WidgetViewModel : ObservableObject
     private bool _isTuning;
     private double _tuningAngle;
 
-    // What the WX key goes back to: the band before the weather band, and the station that was playing then (null when
-    // the radio was off). Unknown after the app starts on the weather band.
-    private string? _returnBand;
-    private Station? _returnStation;
+    // WX plays the local weather on top of the band, which stays as it was: the dial keeps its stations, and its needle
+    // stays on the station from before. What WX (or BAND) goes back to: the station that was playing (null when the
+    // radio was off), the one the radio showed, and what next and previous stepped through.
+    private bool _weather;
+    private Station? _returnStation, _returnShown;
+    private IReadOnlyList<Station>? _returnQueue;
 
-    // A severe weather alert switched the radio to the weather band: the WX key goes back at once
+    // Tuned to the weather band itself, with BAND: the band and station WX goes back to. Unknown after the app starts
+    // on the weather band.
+    private string? _returnBand;
+    private Station? _bandReturnStation;
+
+    // A severe weather alert put the weather on by itself: the WX key goes back at once, even while the alert is new
     private bool _interrupted;
 
     public WidgetViewModel(App app)
@@ -82,7 +89,7 @@ public sealed class WidgetViewModel : ObservableObject
         };
         app.Weather.PropertyChanged += (_, e) =>
         {
-            if (_band.Id == "wx" && e.PropertyName == nameof(WeatherService.IsSearching)) RaiseAll();
+            if ((_band.Id == "wx" || _weather) && e.PropertyName == nameof(WeatherService.IsSearching)) RaiseAll();
         };
         if (_band.Id == "wx") _ = app.Weather.EnsureFreshAsync();
         app.Local.Changed += (_, _) =>
@@ -107,9 +114,11 @@ public sealed class WidgetViewModel : ObservableObject
         set
         {
             if (value == null || value == _band) return;
-            // Leaving for the weather band remembers what to come back to; any other change forgets it
+            // Picking a band while the weather plays goes back to what was playing first
+            ReturnFromWeather();
+            // Tuning to the weather band remembers what to come back to; any other change forgets it
             _returnBand = value.Id == "wx" ? _band.Id : null;
-            _returnStation = value.Id == "wx" && Player.IsActive ? Player.CurrentStation : null;
+            _bandReturnStation = value.Id == "wx" && Player.IsActive ? Player.CurrentStation : null;
             _interrupted = false;
             Set(ref _band, value);
             _app.Settings.Current.WidgetBand = value.Id;
@@ -155,6 +164,9 @@ public sealed class WidgetViewModel : ObservableObject
         get
         {
             if (_isTuning) return "Tuning…";
+            // WX pressed, and the weather stations are still being looked for
+            if (_weather && !IsWeatherStation(Player.CurrentStation))
+                return _app.Weather.IsSearching ? "Searching for local weather stations…" : "Tuning to the weather…";
             if (_band.Id == "wx" && Player.CurrentStation == null)
             {
                 var wx = _app.Weather;
@@ -191,8 +203,13 @@ public sealed class WidgetViewModel : ObservableObject
 
     public bool IsFavorite => Player.CurrentStation is { } s && _app.Library.IsInLibrary(s) && s.IsFavorite;
 
-    /// <summary>The radio is tuning through the local weather stations: the WX key is lit.</summary>
+    /// <summary>The weather is on, with WX or on the weather band: the WX key is down and lit.</summary>
+    public bool IsWeatherOn => _weather || _band.Id == "wx";
+
+    /// <summary>The band itself is the weather band (picked with BAND), rather than WX playing the weather over a band.</summary>
     public bool IsWeatherBand => _band.Id == "wx";
+
+    private bool IsWeatherStation(Station? station) => station != null && _app.Weather.Find(station.Id) != null;
 
     /// <summary>The band is the user's own music rather than stations.</summary>
     public bool IsMusicBand => _band.Id == MusicBand;
@@ -282,7 +299,8 @@ public sealed class WidgetViewModel : ObservableObject
         }
         if (Player.CurrentStation != null)
         {
-            Player.Play(Player.CurrentStation, _stations.Count > 0 ? _stations : null);
+            if (_weather) Player.Play(Player.CurrentStation, _app.Weather.BandStations);
+            else Player.Play(Player.CurrentStation, _stations.Count > 0 ? _stations : null);
             return;
         }
         if (_stations.Count == 0)
@@ -322,27 +340,105 @@ public sealed class WidgetViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The WX key: tunes to the local weather stations and plays the first. Pressed again, it goes back to the band from
-    /// before, and to the station that was playing then; if the radio was off then, it turns off. While a new weather
-    /// alert blinks, it tunes to the weather (or keeps it on) and stops the blinking; after a severe alert switched to the
-    /// weather on its own, it goes straight back.
+    /// The WX key: plays the local weather (the first weather station) without changing the band, so the dial keeps its
+    /// stations and its needle on the station from before. Pressed again, or BAND pressed, it goes back to what was
+    /// playing; if the radio was off, it turns off again. On the weather band itself (picked with BAND), it goes back to
+    /// the band before. While a new weather alert blinks, it keeps the weather on (starting it if it was stopped) and
+    /// stops the blinking; after a severe alert put the weather on by itself, it goes straight back.
     /// </summary>
     public void ToggleWeather()
     {
         bool newAlert = _app.Alerts.HasUnseen;
         _app.Alerts.MarkSeen();
-        if (IsWeatherBand && newAlert && !_interrupted)
+        if (IsWeatherOn && newAlert && !_interrupted)
         {
-            if (!Player.IsActive && _stations.Count > 0) Player.Play(_stations[0], _stations);
+            if (Player.IsActive) return;
+            if (_weather) PlayWeatherStation();
+            else if (_stations.Count > 0) Player.Play(_stations[0], _stations);
             return;
         }
-        if (!IsWeatherBand)
+        if (_weather) ReturnFromWeather();
+        else if (IsWeatherBand) LeaveWeatherBand();
+        else StartWeather();
+    }
+
+    /// <summary>
+    /// A severe weather alert interrupts the broadcast: puts the weather on as WX does, so WX or BAND goes back to what
+    /// was playing. With the weather already on, it makes sure a weather station is the one playing.
+    /// </summary>
+    public void InterruptForWeather()
+    {
+        if (IsWeatherOn)
         {
-            PlayWeather();
+            if (Player.IsActive && IsWeatherStation(Player.CurrentStation)) return;
+            if (_weather) PlayWeatherStation();
+            else if (_stations.Count > 0) Player.Play(_stations[0], _stations);
             return;
         }
-        string? back = _returnBand;
+        StartWeather();
+        _interrupted = _weather;
+    }
+
+    /// <summary>
+    /// Ends the weather WX put on and goes back to what was playing before: that station again, or, if the radio was
+    /// off, the radio off and showing the station it showed then. False when the weather wasn't on.
+    /// </summary>
+    public bool ReturnFromWeather()
+    {
+        if (!_weather) return false;
         var station = _returnStation;
+        var shown = _returnShown;
+        var queue = _returnQueue;
+        ForgetWeather();
+        if (station != null) Player.Play(station, queue);
+        else
+        {
+            if (Player.IsActive) Player.Stop();
+            Player.Restore(shown, queue);
+        }
+        SyncIndex();
+        RaiseAll();
+        return true;
+    }
+
+    /// <summary>Puts the weather on over the band, remembering what to go back to.</summary>
+    private void StartWeather()
+    {
+        _returnStation = Player.IsActive ? Player.CurrentStation : null;
+        _returnShown = Player.CurrentStation;
+        _returnQueue = Player.Queue;
+        _weather = true;
+        _interrupted = false;
+        // None known yet: search for them, then play
+        if (PlayWeatherStation()) _ = _app.Weather.EnsureFreshAsync();
+        else _ = FindWeatherThenPlayAsync();
+        SyncIndex();
+        RaiseAll();
+    }
+
+    /// <summary>Plays the first local weather station, with the others to step through; false when none are known.</summary>
+    private bool PlayWeatherStation()
+    {
+        var stations = _app.Weather.BandStations;
+        if (stations.Count == 0) return false;
+        Player.Play(stations[0], stations);
+        return true;
+    }
+
+    /// <summary>The weather is over without going back (something else was played): forgets what to go back to.</summary>
+    private void ForgetWeather()
+    {
+        _weather = false;
+        _interrupted = false;
+        _returnStation = _returnShown = null;
+        _returnQueue = null;
+    }
+
+    /// <summary>WX on the weather band itself: back to the band before it, and the station that was playing then.</summary>
+    private void LeaveWeatherBand()
+    {
+        string? back = _returnBand;
+        var station = _bandReturnStation;
         bool playing = Player.IsActive;
         Band = Bands.FirstOrDefault(b => b.Id == back) ?? Bands[0];
         if (!playing) return;
@@ -352,35 +448,10 @@ public sealed class WidgetViewModel : ObservableObject
         else Player.Stop();
     }
 
-    /// <summary>
-    /// A severe weather alert interrupts the broadcast: tunes to the weather band and plays the first weather station,
-    /// remembering the band and station from before, so the WX key goes back to them. Already on the weather band, it
-    /// makes sure a weather station is the one playing.
-    /// </summary>
-    public void InterruptForWeather()
-    {
-        if (IsWeatherBand)
-        {
-            if (_stations.Count > 0 && (!Player.IsActive || Player.CurrentStation is not { } now || !_stations.Contains(now)))
-                Player.Play(_stations[0], _stations);
-            return;
-        }
-        PlayWeather();
-        _interrupted = IsWeatherBand;
-    }
-
-    /// <summary>Tunes to the weather band and plays its first station, searching for them first when none are known.</summary>
-    private void PlayWeather()
-    {
-        var weather = Bands.FirstOrDefault(b => b.Id == "wx");
-        if (weather == null) return;
-        Band = weather;
-        if (_stations.Count == 0) _ = FindWeatherThenPlayAsync(evenIfPlaying: true);
-        else Player.Play(_stations[0], _stations);
-    }
-
+    /// <summary>BAND: the next band. Right after WX, it goes back to what was playing instead, on the band it was on.</summary>
     public void NextBand()
     {
+        if (ReturnFromWeather()) return;
         int i = Bands.IndexOf(_band);
         Band = Bands[(i + 1) % Bands.Count];
     }
@@ -414,6 +485,16 @@ public sealed class WidgetViewModel : ObservableObject
     private async Task FindWeatherThenPlayAsync(bool evenIfPlaying = false)
     {
         await _app.Weather.RefreshAsync();
+        if (_weather)
+        {
+            if (IsWeatherStation(Player.CurrentStation) || PlayWeatherStation()) return;
+            // None for this area: the radio stays as it was, and Local weather opens to set the area
+            ForgetWeather();
+            SyncIndex();
+            RaiseAll();
+            _app.ShowWeatherPage();
+            return;
+        }
         if (_band.Id != "wx") return;
         if (_stations.Count > 0 && (evenIfPlaying || !Player.IsActive)) Player.Play(_stations[0], _stations);
         else if (_stations.Count == 0) _app.ShowWeatherPage();
@@ -451,6 +532,8 @@ public sealed class WidgetViewModel : ObservableObject
         switch (e.PropertyName)
         {
             case nameof(PlayerService.CurrentStation):
+                // Something else was played while the weather was on (tuned, or picked in the library): it's over
+                if (_weather && Player.CurrentStation is { } now && !IsWeatherStation(now)) ForgetWeather();
                 if (!_isTuning) SyncIndex();
                 if (Player.CurrentStation != null)
                 {
@@ -483,7 +566,8 @@ public sealed class WidgetViewModel : ObservableObject
 
     private void SyncIndex()
     {
-        var current = Player.CurrentStation;
+        // While the weather plays over the band, the needle stays on the station from before
+        var current = _weather ? _returnShown : Player.CurrentStation;
         _tunedIndex = -1;
         if (current == null) return;
         for (int i = 0; i < _stations.Count; i++)
@@ -553,6 +637,7 @@ public sealed class WidgetViewModel : ObservableObject
         OnPropertyChanged(nameof(BandLabel));
         OnPropertyChanged(nameof(PositionText));
         OnPropertyChanged(nameof(IsFavorite));
+        OnPropertyChanged(nameof(IsWeatherOn));
         OnPropertyChanged(nameof(IsWeatherBand));
         RaiseModern();
     }

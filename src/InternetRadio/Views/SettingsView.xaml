@@ -101,7 +101,7 @@
                     <CheckBox Content="Keep the widget on top of other windows" IsChecked="{Binding WidgetTopmost}" Margin="0,4" />
                     <CheckBox Content="Stamp a groove in the metal between the modern radio's units" IsChecked="{Binding WidgetGrooves}" Margin="0,4" />
                     <CheckBox Content="Play a burst of static when turning the tuning knob" IsChecked="{Binding TuningStatic}" Margin="0,4" />
-                    <CheckBox Content="Show the WX key on the radio, for the weather band (on the modern radio it's also the weather alert light)" IsChecked="{Binding WidgetWxKey}" Margin="0,4" />
+                    <CheckBox Content="Show the WX key on the radio, for your local weather (on the modern radio it's also the weather alert light)" IsChecked="{Binding WidgetWxKey}" Margin="0,4" />
                     <CheckBox Content="Show VU meters with the radio" IsChecked="{Binding VuMeters}" Margin="0,4" />
                     <StackPanel Margin="24,4,0,0" IsEnabled="{Binding VuMeters}">
                         <DockPanel Margin="0,0,0,8">
@@ -176,7 +176,7 @@
                         <CheckBox Content="Show a Windows notification when a new alert arrives" IsChecked="{Binding WeatherAlertNotify}" Margin="0,4" />
                         <CheckBox Content="Severe weather alerts interrupt broadcast" IsChecked="{Binding WeatherAlertInterrupt}" Margin="0,8,0,4" />
                         <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="24,0,0,8"
-                                   Text="When a new warning the weather service rates severe or extreme arrives while the radio is playing, such as a tornado, severe thunderstorm or flash flood warning, the radio switches to the weather band. Press WX to go back to what was playing. Watches and advisories never interrupt." />
+                                   Text="When a new warning the weather service rates severe or extreme arrives while the radio is playing, such as a tornado, severe thunderstorm or flash flood warning, the radio switches to your local weather station. Press WX or BAND to go back to what was playing. Watches and advisories never interrupt." />
                         <DockPanel Margin="24,0,0,8" IsEnabled="{Binding WeatherAlertInterrupt}">
                             <TextBlock Text="Interrupt for" VerticalAlignment="Center" Width="112" />
                             <ComboBox Width="260" HorizontalAlignment="Left" ItemsSource="{Binding InterruptChoices}"
@@ -340,7 +340,7 @@
                         Ctrl+Space play / stop · Ctrl+← / → previous / next station · Ctrl+↑ / ↓ volume · Ctrl+M mute<LineBreak />
                         Ctrl+D favorite · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio widget · F11 visualizer · Enter play · Del remove<LineBreak />
                         Page tabs (Stations, History): drag a tab to move it, or Ctrl+Shift+← / → on the selected tab<LineBreak />
-                        Radio widget: Space play / stop · ← / → station · ↑ / ↓ volume · B band · X weather band · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
+                        Radio widget: Space play / stop · ← / → station · ↑ / ↓ volume · B band · X local weather · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
                         Modern radio: W world map · V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover<LineBreak />
                         Visualizer: ← / → change preset · L keep this preset · Space play / stop · Esc close<LineBreak />
                         Your keyboard's media keys (play/pause, next, previous) work even when the app is in the background.

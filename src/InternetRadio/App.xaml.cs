@@ -163,9 +163,9 @@ public partial class App : Application
         };
         Alerts.Arrived += (_, arrived) =>
         {
-            // A severe warning interrupts the broadcast, when that's on: the radio switches to the weather band
+            // A severe warning interrupts the broadcast, when that's on: the radio plays the local weather
             bool interrupted = Player.IsActive && arrived.Any(Alerts.Interrupting) && InterruptForWeather();
-            if (interrupted) Log.Info("A severe weather alert switched the radio to the weather band");
+            if (interrupted) Log.Info("A severe weather alert switched the radio to the local weather");
             if (!Alerts.Notifies) return;
             var first = arrived[0];
             string title = arrived.Count == 1 ? first.Event : $"{arrived.Count} weather alerts";
@@ -173,7 +173,7 @@ public partial class App : Application
                 ? first.Headline ?? first.Summary
                 : string.Join(Environment.NewLine, arrived.Take(3).Select(a => a.Summary));
             if (interrupted)
-                text += Environment.NewLine + (_widget != null ? "Switched to the weather band: press WX to go back." : "Switched to the weather band.");
+                text += Environment.NewLine + (_widget != null ? "Switched to the local weather: press WX to go back." : "Switched to the local weather.");
             Tray?.NotifyAlert(title, text, ShowWeatherPage);
         };
         Scheduler.Started += (_, r) => Tray?.Notify("Recording started", $"{r.StationName}, as scheduled.");
@@ -323,7 +323,7 @@ public partial class App : Application
     public void RefreshWidgetLayout() => (_widget as IRadioWidget)?.ApplyLayoutSettings();
 
     /// <summary>
-    /// A severe weather alert interrupts the broadcast: the radio, when it's open, tunes to its weather band (and its WX
+    /// A severe weather alert interrupts the broadcast: the radio, when it's open, plays the local weather (and its WX
     /// key goes back); otherwise the first weather station plays. False when there's no weather station to switch to.
     /// </summary>
     private bool InterruptForWeather()
@@ -331,7 +331,7 @@ public partial class App : Application
         if (_widget?.DataContext is WidgetViewModel radio)
         {
             radio.InterruptForWeather();
-            return radio.IsWeatherBand;
+            return radio.IsWeatherOn;
         }
         if (Player.CurrentStation is { } now && Weather.Find(now.Id) != null) return true;
         var stations = Weather.BandStations;

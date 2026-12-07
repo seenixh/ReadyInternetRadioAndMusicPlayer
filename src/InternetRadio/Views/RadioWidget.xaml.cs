@@ -85,7 +85,7 @@ public partial class RadioWidget : Window, IRadioWidget
         RadioText.Changed += OnTextColorChanged;
         ApplyTextColor();
         UpdateOnState(animate: false);
-        WxKey.Tag = _vm.IsWeatherBand ? "Down" : null;
+        WxKey.Tag = _vm.IsWeatherOn ? "Down" : null;
         App.Instance.Alerts.Changed += OnAlertsChanged;
         _blink.Changed += lit => ShowBulb(App.Instance.Alerts.HasAlerts && lit, animate: true);
         UpdateWxLight();
@@ -267,8 +267,8 @@ public partial class RadioWidget : Window, IRadioWidget
             case nameof(WidgetViewModel.DisplayLine):
                 UpdateMarquee();
                 break;
-            case nameof(WidgetViewModel.IsWeatherBand):
-                WxKey.Tag = _vm.IsWeatherBand ? "Down" : null;
+            case nameof(WidgetViewModel.IsWeatherOn):
+                WxKey.Tag = _vm.IsWeatherOn ? "Down" : null;
                 break;
         }
     }

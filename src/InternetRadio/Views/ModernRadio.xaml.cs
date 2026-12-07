@@ -21,9 +21,9 @@ namespace InternetRadio.Views;
 public partial class ModernRadio : Window, IRadioWidget
 {
     /// <summary>
-    /// The album color, for the templates in the window's resources (the play button and the volume bar). WPF freezes a
-    /// brush that a template looks up with DynamicResource, and a frozen brush can't fade to the next color, so the
-    /// templates bind to this instead. Everything else uses the "Accent" resource; both hold the same brush.
+    /// The album color, for the styles in the window's resources (the PLAY key's lit symbol). WPF freezes a brush that a
+    /// style or template looks up with DynamicResource, and a frozen brush can't fade to the next color, so they bind to
+    /// this instead. Everything else uses the "Accent" resource; both hold the same brush.
     /// </summary>
     public static readonly DependencyProperty AccentBrushProperty = DependencyProperty.Register(
         nameof(AccentBrush), typeof(Brush), typeof(ModernRadio));
@@ -479,7 +479,7 @@ public partial class ModernRadio : Window, IRadioWidget
             case nameof(WidgetViewModel.IsOn):
                 UpdateLive();
                 break;
-            case nameof(WidgetViewModel.IsWeatherBand):
+            case nameof(WidgetViewModel.IsWeatherOn):
                 UpdateWxLight();
                 break;
         }
@@ -494,7 +494,7 @@ public partial class ModernRadio : Window, IRadioWidget
 
     /// <summary>
     /// The WX key's light: an alert's color while there's a weather alert, blinking until it's been seen; the album's
-    /// color while the weather band is on; otherwise off.
+    /// color while the weather is on (WX, or the weather band); otherwise off.
     /// </summary>
     private void UpdateWxLight()
     {
@@ -505,7 +505,7 @@ public partial class ModernRadio : Window, IRadioWidget
             WxGlow.Fill = alert.Brush;
             WxGlow.Visibility = Visibility.Visible;
         }
-        else if (_vm.IsWeatherBand)
+        else if (_vm.IsWeatherOn)
         {
             WxLed.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent");
             WxGlow.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Accent");
@@ -850,6 +850,8 @@ public partial class ModernRadio : Window, IRadioWidget
 
     private void Band_Click(object sender, RoutedEventArgs e)
     {
+        // Right after WX, the band key goes back to what was playing; pressed again, it opens the bands
+        if (_vm.ReturnFromWeather()) return;
         var menu = new ContextMenu { PlacementTarget = BandButton, Placement = PlacementMode.Bottom };
         menu.Items.Add(WidgetMenu.Heading("Tune through"));
         foreach (var item in WidgetMenu.BandChoices(_vm)) menu.Items.Add(item);
@@ -859,6 +861,18 @@ public partial class ModernRadio : Window, IRadioWidget
     private void Prev_Click(object sender, RoutedEventArgs e) => _vm.Step(-1);
     private void Next_Click(object sender, RoutedEventArgs e) => _vm.Step(1);
     private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
+
+    /// <summary>PLAY: starts the radio; it's already down while it plays.</summary>
+    private void Play_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.Player.IsActive) _vm.Power();
+    }
+
+    /// <summary>STOP: stops the radio.</summary>
+    private void Stop_Click(object sender, RoutedEventArgs e)
+    {
+        if (_vm.Player.IsActive) _vm.Power();
+    }
     private void Wx_Click(object sender, RoutedEventArgs e) => _vm.ToggleWeather();
     private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
     private void Like_Click(object sender, RoutedEventArgs e) => _vm.ToggleLike();

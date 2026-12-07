@@ -190,8 +190,9 @@ internal static class WidgetMenu
         var app = App.Instance;
         var alerts = app.Alerts;
         var s = app.Settings.Current;
-        var root = Submenu("Weather", WeatherIcon, alerts.IsEnabled ? alerts.ShortStatus : vm.IsWeatherBand ? "Playing" : null);
-        root.Items.Add(Command(vm.IsWeatherBand ? "Back to the band I was on" : "Play the weather band", WeatherIcon, vm.ToggleWeather, "X"));
+        var root = Submenu("Weather", WeatherIcon, alerts.IsEnabled ? alerts.ShortStatus : vm.IsWeatherOn ? "Playing" : null);
+        string wx = !vm.IsWeatherOn ? "Play the local weather" : vm.IsWeatherBand ? "Back to the band I was on" : "Back to what was playing";
+        root.Items.Add(Command(wx, WeatherIcon, vm.ToggleWeather, "X"));
         root.Items.Add(Command("Open Local weather", null, app.ShowWeatherPage));
 
         Section(root, "Weather alerts");
@@ -263,7 +264,7 @@ internal static class WidgetMenu
     }
 
     /// <summary>
-    /// Whether severe weather alerts interrupt the broadcast (switching the radio to the weather band), and which: severe
+    /// Whether severe weather alerts interrupt the broadcast (switching the radio to the local weather), and which: severe
     /// and extreme warnings, or only one of the two.
     /// </summary>
     private static MenuItem InterruptMenu(WeatherAlertService alerts)
@@ -307,13 +308,13 @@ internal static class WidgetMenu
     /// <summary>What the WX key says when hovered: the alerts, when there are any.</summary>
     public static string WxToolTip()
     {
-        const string key = "Weather band: play your local weather stations, or go back to the band you were on (X)";
+        const string key = "Weather: play your local weather station, and press again (or BAND) to go back to what was playing (X)";
         var alerts = App.Instance.Alerts;
         if (!alerts.HasAlerts) return key;
         var lines = alerts.Alerts.Take(4).Select(a => a.Summary).ToList();
         if (alerts.Alerts.Count > 4) lines.Add($"and {alerts.Alerts.Count - 4} more");
         lines.Add("");
-        lines.Add("Press WX to listen to the weather band. Local weather has the details.");
+        lines.Add("Press WX to listen to your local weather station. Local weather has the details.");
         return string.Join(Environment.NewLine, lines);
     }
 

@@ -517,7 +517,7 @@
 
                             <!-- Piano keys -->
                             <StackPanel x:Name="KeyRow" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,8">
-                                <!-- The weather band: the key stays down while the radio tunes through the local weather stations.
+                                <!-- WX: plays the local weather without changing the band, and stays down while it does.
                                      The pilot bulb above it lights in a weather alert's color, blinking until the alert has been
                                      seen; with the WX key hidden, it sits above BAND. -->
                                 <Grid x:Name="WxHost">
