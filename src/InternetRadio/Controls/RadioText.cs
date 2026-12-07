@@ -5,7 +5,7 @@ namespace InternetRadio.Controls;
 
 /// <summary>
 /// The color of the radio's text: the song and station on the modern radio's screen and on the vintage radio's
-/// display. It's each radio's own (white on the modern radio, amber on the vintage one), the album art's color, a
+/// dial. It's each radio's own (white on the modern radio, the dial's ink on the vintage one), the album art's color, a
 /// preset or any color from the color wheel. The symbols and labels on the keys, the radio's and its units', can
 /// take it too; on the vintage radio's cream keys they take a deeper shade of it, so they stay readable.
 /// </summary>

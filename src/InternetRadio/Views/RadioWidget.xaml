@@ -423,21 +423,48 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <!-- Tuning dial -->
-                        <Border CornerRadius="12" BorderThickness="3" BorderBrush="{StaticResource Brass}">
+                        <!-- Tuning dial, filling the space down to the knobs: the printed scales and the needle at the top, and
+                             under them, printed on the same glass, the station and what's playing. It lights up with the radio. -->
+                        <Border Grid.RowSpan="3" CornerRadius="12" BorderThickness="3" BorderBrush="{StaticResource Brass}"
+                                MouseWheel="Dial_MouseWheel">
                             <Grid>
-                                <Border CornerRadius="9" Background="{StaticResource DialOff}" />
-                                <Border x:Name="DialGlow" CornerRadius="9" Background="{StaticResource DialOn}" Opacity="0" />
-                                <controls:TuningDial x:Name="Dial" Margin="4,6,4,14"
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="104" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border Grid.RowSpan="3" CornerRadius="9" Background="{StaticResource DialOff}" />
+                                <Border x:Name="DialGlow" Grid.RowSpan="3" CornerRadius="9" Background="{StaticResource DialOn}" Opacity="0" />
+                                <controls:TuningDial x:Name="Dial" Margin="4,6,4,0"
                                                      StationCount="{Binding StationCount}" HighlightIndex="{Binding TunedIndex}" IsOn="{Binding IsOn}"
-                                                     MouseWheel="Dial_MouseWheel" ToolTipService.InitialShowDelay="250" />
-                                <TextBlock Text="{Binding BandLabel}" FontFamily="Georgia" FontStyle="Italic" FontSize="9.5" FontWeight="Bold"
-                                           HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12,0,0,4" IsHitTestVisible="False"
+                                                     ToolTipService.InitialShowDelay="250" />
+
+                                <!-- The station and the song, under a printed rule. Double-click for the library. -->
+                                <Grid x:Name="DialText" Grid.Row="1" Margin="16,0,16,0" Background="Transparent" Cursor="Hand"
+                                      MouseLeftButtonDown="Display_MouseLeftButtonDown" ToolTip="Double-click to open the library">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <Border x:Name="DialRule" Height="1" Margin="0,3,0,0" Background="#909C8A6C" />
+                                    <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,1,0,0">
+                                        <TextBlock x:Name="NameText" Text="{Binding DisplayName}" FontFamily="Georgia" FontWeight="Bold"
+                                                   FontSize="14.5" Foreground="#B8A27E" TextTrimming="CharacterEllipsis"
+                                                   HorizontalAlignment="Center" Margin="0,0,0,1" />
+                                        <Canvas x:Name="MarqueeHost" Height="16" ClipToBounds="True" SizeChanged="MarqueeHost_SizeChanged">
+                                            <TextBlock x:Name="LineText" Text="{Binding DisplayLine}" FontFamily="Georgia" FontStyle="Italic"
+                                                       FontSize="11.5" Foreground="#9C8A6C" />
+                                        </Canvas>
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock Grid.Row="2" Text="{Binding BandLabel}" FontFamily="Georgia" FontStyle="Italic" FontSize="9.5" FontWeight="Bold"
+                                           HorizontalAlignment="Left" Margin="12,1,0,4" IsHitTestVisible="False"
                                            x:Name="BandText" Foreground="#9C8A6C" />
-                                <TextBlock Text="{Binding PositionText}" FontFamily="Georgia" FontSize="9" HorizontalAlignment="Right"
-                                           VerticalAlignment="Bottom" Margin="0,0,12,4" IsHitTestVisible="False"
+                                <TextBlock Grid.Row="2" Text="{Binding PositionText}" FontFamily="Georgia" FontSize="9" HorizontalAlignment="Right"
+                                           Margin="0,1,12,4" IsHitTestVisible="False"
                                            x:Name="PositionTextBlock" Foreground="#9C8A6C" />
-                                <Border CornerRadius="9,9,60,60" Height="38" VerticalAlignment="Top" IsHitTestVisible="False">
+                                <Border Grid.RowSpan="3" CornerRadius="9,9,60,60" Height="38" VerticalAlignment="Top" IsHitTestVisible="False">
                                     <Border.Background>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                                             <GradientStop Color="#40FFFFFF" Offset="0" />
@@ -445,34 +472,6 @@
                                         </LinearGradientBrush>
                                     </Border.Background>
                                 </Border>
-                            </Grid>
-                        </Border>
-
-                        <!-- Display -->
-                        <Border Grid.Row="2" CornerRadius="6" BorderBrush="#0A0603" BorderThickness="1.5" Padding="10,3,10,3"
-                                MouseLeftButtonDown="Display_MouseLeftButtonDown" Cursor="Hand"
-                                ToolTip="Double-click to open the library">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
-                                    <GradientStop Color="#0E0905" Offset="0" />
-                                    <GradientStop Color="#22160C" Offset="1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock x:Name="NameText" Text="{Binding DisplayName}" FontFamily="Bahnschrift, Segoe UI" FontWeight="SemiBold"
-                                           FontSize="15" Foreground="#FFC264" TextTrimming="CharacterEllipsis" VerticalAlignment="Center">
-                                    <TextBlock.Effect>
-                                        <DropShadowEffect ShadowDepth="0" BlurRadius="7" Color="#FF8A1A" Opacity="0.75" />
-                                    </TextBlock.Effect>
-                                </TextBlock>
-                                <Canvas x:Name="MarqueeHost" Grid.Row="1" Height="16" ClipToBounds="True" SizeChanged="MarqueeHost_SizeChanged">
-                                    <TextBlock x:Name="LineText" Text="{Binding DisplayLine}" FontFamily="Bahnschrift, Segoe UI" FontSize="11.5"
-                                               Foreground="#D99A4A" />
-                                </Canvas>
                             </Grid>
                         </Border>
 
@@ -589,12 +588,24 @@
                                         <TextBlock Text="FAV" Style="{StaticResource KeyCaption}" />
                                     </StackPanel>
                                 </Button>
-                                <Button Style="{StaticResource KeyButton}" Click="Like_Click" ToolTip="Like this song (H)">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}" Style="{StaticResource KeyGlyph}" />
-                                        <TextBlock Text="LIKE" Style="{StaticResource KeyCaption}" />
-                                    </StackPanel>
-                                </Button>
+                                <!-- LIKE, with the MENU key above it at the right end of the keys, level with the alert bulb at the
+                                     left end: keeping the radio on top, the units on it, the library and hiding it -->
+                                <Grid x:Name="LikeHost">
+                                    <Button x:Name="LikeKey" Style="{StaticResource KeyButton}" Click="Like_Click" ToolTip="Like this song (H)">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}" Style="{StaticResource KeyGlyph}" />
+                                            <TextBlock Text="LIKE" Style="{StaticResource KeyCaption}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="MenuButton" Style="{StaticResource MenuKey}" Click="MenuButton_Click"
+                                            HorizontalAlignment="Right" VerticalAlignment="Top" Margin="-24,0,0,0"
+                                            AutomationProperties.Name="Radio menu"
+                                            ToolTip="Menu: keep the radio on top, show the VU meters, analyzer, equalizer or map, open the library, or hide the radio">
+                                        <Button.RenderTransform>
+                                            <TranslateTransform Y="-19.5" />
+                                        </Button.RenderTransform>
+                                    </Button>
+                                </Grid>
                             </StackPanel>
 
                             <!-- Tuning knob -->
@@ -632,11 +643,6 @@
                     </Grid>
                 </Grid>
 
-                <!-- The menu key in the corner: keeping the radio on top, the units on it, the library and hiding it -->
-                <Button x:Name="MenuButton" Style="{StaticResource MenuKey}" Click="MenuButton_Click"
-                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2.5,30,0"
-                        AutomationProperties.Name="Radio menu"
-                        ToolTip="Menu: keep the radio on top, show the VU meters, analyzer, equalizer or map, open the library, or hide the radio" />
             </Grid>
         </Border>
         </Grid>

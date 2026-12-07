@@ -85,7 +85,7 @@
                         <TextBlock Text="Text color" VerticalAlignment="Center" Width="160" />
                         <ComboBox Width="220" ItemsSource="{Binding TextColors}" SelectedItem="{Binding SelectedTextColor}"
                                   DisplayMemberPath="Display" MaxDropDownHeight="420" AutomationProperties.Name="Radio text color"
-                                  ToolTip="The color of the song and station on the radio's screen or display" />
+                                  ToolTip="The color of the song and station on the modern radio's screen or the vintage radio's dial" />
                         <Button Style="{StaticResource SoftButton}" Tag="&#xE790;" Content="Pick a color…" Margin="8,0,0,0"
                                 Command="{Binding PickTextColorCommand}" ToolTip="Pick any color on a color wheel" />
                     </DockPanel>

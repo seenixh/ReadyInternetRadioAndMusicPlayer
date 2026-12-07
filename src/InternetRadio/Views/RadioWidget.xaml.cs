@@ -181,28 +181,40 @@ public partial class RadioWidget : Window, IRadioWidget
 
     // ------------------------------------------------------------------ text color
 
-    private static readonly Color OwnLine = Color.FromRgb(0xD9, 0x9A, 0x4A), OwnGlow = Color.FromRgb(0xFF, 0x8A, 0x1A),
-        OwnKeyText = Color.FromRgb(0x4A, 0x2E, 0x14);
+    private static readonly Color OwnKeyText = Color.FromRgb(0x4A, 0x2E, 0x14);
 
     private void OnTextColorChanged(object? sender, EventArgs e) => ApplyTextColor();
 
     /// <summary>
-    /// The display's text takes the chosen color (amber is the radio's own), with its glow and a dimmer second line.
-    /// When the keys take it too, the cream piano keys get a deeper shade of it.
+    /// The station and song on the dial take the chosen color (see <see cref="ApplyDialText"/>). When the keys take it
+    /// too, the cream piano keys get a deeper shade of it.
     /// </summary>
     private void ApplyTextColor()
     {
-        var chosen = RadioText.Text;
-        var name = chosen ?? RadioText.VintageOwn;
-        NameText.Foreground = Frozen(new SolidColorBrush(name));
-        NameText.Effect = new System.Windows.Media.Effects.DropShadowEffect
-        {
-            ShadowDepth = 0, BlurRadius = 7, Opacity = 0.75,
-            Color = chosen is { } glow ? RadioText.Mix(glow, Colors.Black, 0.1) : OwnGlow,
-        };
-        LineText.Foreground = Frozen(new SolidColorBrush(chosen is { } line ? RadioText.Mix(line, Colors.Black, 0.15) : OwnLine));
+        ApplyDialText();
         var keys = RadioText.KeyInk;
         Resources["KeyText"] = Frozen(new SolidColorBrush(keys is { } onCream ? RadioText.OnCream(onCream) : OwnKeyText));
+    }
+
+    // The dial's own ink: dark brown on the lit glass, pale on the dark glass; and the glass's own colors to soften it
+    private static readonly Color DialInkOn = Color.FromRgb(0x4A, 0x2A, 0x0E), DialNameOff = Color.FromRgb(0xB8, 0xA2, 0x7E),
+        DialGlassOn = Color.FromRgb(0xF7, 0xCF, 0x80), DialGlassOff = Color.FromRgb(0x2A, 0x22, 0x1A);
+
+    /// <summary>
+    /// The station and song printed on the dial, under its scales: in the dial's ink (dark while it's lit, pale while
+    /// it's dark), or in the chosen text color, a deeper shade of it while the dial is lit so it stays readable. The
+    /// song line is a little softer than the station.
+    /// </summary>
+    private void ApplyDialText()
+    {
+        bool on = _vm.IsOn;
+        var name = RadioText.Text is { } chosen
+            ? on ? RadioText.OnCream(chosen) : RadioText.Mix(chosen, DialGlassOff, 0.2)
+            : on ? DialInkOn : DialNameOff;
+        var glass = on ? DialGlassOn : DialGlassOff;
+        NameText.Foreground = Frozen(new SolidColorBrush(name));
+        LineText.Foreground = Frozen(new SolidColorBrush(RadioText.Mix(name, glass, 0.22)));
+        DialRule.Background = Frozen(new SolidColorBrush(RadioText.WithAlpha(RadioText.Mix(name, glass, 0.35), 0x90)));
     }
 
     // ------------------------------------------------------------------ panel finish
@@ -278,7 +290,7 @@ public partial class RadioWidget : Window, IRadioWidget
     {
         WxHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         var margin = new Thickness(show ? 1 : 1.5, 0, show ? 1 : 1.5, 0);
-        foreach (var key in KeyRow.Children.OfType<Button>().Append(WxKey).Append(BandKey))
+        foreach (var key in KeyRow.Children.OfType<Button>().Append(WxKey).Append(BandKey).Append(LikeKey))
         {
             key.Width = show ? 25 : 28;
             key.Margin = margin;
@@ -352,6 +364,7 @@ public partial class RadioWidget : Window, IRadioWidget
         PowerKey.Tag = _vm.Player.IsActive ? "Down" : null;
         BandText.Foreground = on ? ScaleInkOn : ScaleInkOff;
         PositionTextBlock.Foreground = on ? ScaleInkOn : ScaleInkOff;
+        ApplyDialText();
     }
 
     private void OnRecorderChanged(object? sender, PropertyChangedEventArgs e)
@@ -394,14 +407,20 @@ public partial class RadioWidget : Window, IRadioWidget
 
     private void MarqueeHost_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateMarquee();
 
-    /// <summary>Scrolls the second display line back and forth when it's too long to fit.</summary>
+    /// <summary>
+    /// The song line on the dial: centered under the station when it fits, otherwise scrolling back and forth.
+    /// </summary>
     private void UpdateMarquee()
     {
         LineText.BeginAnimation(Canvas.LeftProperty, null);
         Canvas.SetLeft(LineText, 0);
         LineText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double overflow = LineText.DesiredSize.Width - MarqueeHost.ActualWidth;
-        if (overflow <= 2 || MarqueeHost.ActualWidth <= 0) return;
+        if (overflow <= 2 || MarqueeHost.ActualWidth <= 0)
+        {
+            Canvas.SetLeft(LineText, Math.Max(0, -overflow / 2));
+            return;
+        }
 
         double scroll = overflow / 30.0;
         var frames = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
