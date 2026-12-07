@@ -14,11 +14,116 @@ public interface IRadioWidget
 {
     void CloseFromApp();
     void ApplyLayoutSettings();
+
+    /// <summary>The radio itself, without its title bar or the units above and below it.</summary>
+    FrameworkElement RadioBody { get; }
+}
+
+/// <summary>
+/// The radio's window in app mode or in widget mode. In app mode it has a title bar on top of its topmost unit, and a
+/// taskbar button that minimizes and restores it; in widget mode it has neither, and sits on the desktop.
+/// </summary>
+internal static class RadioChrome
+{
+    /// <param name="bar">The title bar, shown only in app mode.</param>
+    /// <param name="scale">The radio's size, as its layout transform.</param>
+    /// <param name="keepSize">What's inside the title bar: it keeps its size on screen whatever size the radio is, so its
+    /// keys stay easy to hit on a small radio. Only its width follows the radio's.</param>
+    public static void Attach(Window window, FrameworkElement bar, System.Windows.Media.ScaleTransform scale, FrameworkElement keepSize)
+    {
+        bool app = !App.Instance.IsWidgetMode;
+        window.ShowInTaskbar = app;
+        bar.Visibility = app ? Visibility.Visible : Visibility.Collapsed;
+
+        var counter = new System.Windows.Media.ScaleTransform();
+        keepSize.LayoutTransform = counter;
+        void Sync()
+        {
+            counter.ScaleX = 1 / Math.Max(0.1, scale.ScaleX);
+            counter.ScaleY = 1 / Math.Max(0.1, scale.ScaleY);
+        }
+        Sync();
+        scale.Changed += (_, _) => Sync();
+
+        // A window without a frame doesn't minimize when its taskbar button is clicked, unless it says it can
+        if (app)
+            window.SourceInitialized += (_, _) =>
+            {
+                var hwnd = new WindowInteropHelper(window).Handle;
+                SetWindowLong(hwnd, GwlStyle, GetWindowLong(hwnd, GwlStyle) | WsMinimizeBox | WsSysMenu);
+            };
+    }
+
+    private const int GwlStyle = -16, WsMinimizeBox = 0x00020000, WsSysMenu = 0x00080000;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hwnd, int index);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 }
 
 /// <summary>Where a widget sits on screen, remembered between runs.</summary>
 internal static class WidgetPlacement
 {
+    /// <summary>Where the radio itself was on screen when widget mode was switched, for the radio's new window.</summary>
+    private static Point? _radioSpot;
+
+    /// <summary>Notes where the radio itself is on screen, before its window closes to come back in the other mode.</summary>
+    public static void RememberRadioSpot(Window window)
+    {
+        if (window is not IRadioWidget radio || !window.IsLoaded) return;
+        var at = radio.RadioBody.TranslatePoint(new Point(), window);
+        _radioSpot = new Point(window.Left + at.X, window.Top + at.Y);
+    }
+
+    /// <summary>
+    /// Once the radio's new window is placed, it moves so the radio itself is where it was before widget mode was
+    /// switched, and the title bar that came (or went) doesn't push it down (or pull it up).
+    /// </summary>
+    public static void ReturnRadioToSpot(Window window)
+    {
+        if (_radioSpot is not { } spot || window is not IRadioWidget radio) return;
+        _radioSpot = null;
+        window.UpdateLayout();
+        var at = radio.RadioBody.TranslatePoint(new Point(), window);
+        window.Left = spot.X - at.X;
+        window.Top = spot.Y - at.Y;
+        KeepOnScreen(window);
+        Save(window);
+    }
+
+    /// <summary>
+    /// The first time on a new install, with every unit showing: the radio gets smaller if it has to, so all of it fits
+    /// on the screen, and it opens in the middle of the screen.
+    /// </summary>
+    public static void FitFirstShow(Window window, FrameworkElement root, Action applyLayout)
+    {
+        if (!App.Instance.TakeFirstShowFit()) return;
+        var settings = App.Instance.Settings;
+        var work = SystemParameters.WorkArea;
+        double now = RadioResize.Clamp(settings.Current.WidgetScale);
+        window.UpdateLayout();
+        double w = root.ActualWidth * now, h = root.ActualHeight * now;
+        if (w > 1 && h > 1)
+        {
+            // The margins around the radio don't scale
+            double spareW = window.ActualWidth - w, spareH = window.ActualHeight - h;
+            double fits = now * Math.Min((work.Width - 24 - spareW) / w, (work.Height - 24 - spareH) / h);
+            double scale = Math.Clamp(Math.Floor(fits * 100) / 100, RadioResize.Smallest, now);
+            if (scale < now - 0.001)
+            {
+                settings.Current.WidgetScale = scale;
+                settings.Save();
+                applyLayout();
+                window.UpdateLayout();
+            }
+        }
+        window.Left = work.Left + Math.Max(0, (work.Width - window.ActualWidth) / 2);
+        window.Top = work.Top + Math.Max(0, (work.Height - window.ActualHeight) / 2);
+        Save(window);
+    }
+
     public static void Place(Window window, double fallbackWidth, double fallbackHeight)
     {
         var s = App.Instance.Settings.Current;
@@ -152,10 +257,13 @@ internal static class WidgetMenu
             settings.Current.TuningStatic = !settings.Current.TuningStatic;
             settings.Save();
         }));
+        menu.Items.Add(Toggle("Widget mode", app.IsWidgetMode, () => app.SetWidgetMode(!app.IsWidgetMode)));
 
         Section(menu);
         menu.Items.Add(Command("Open library", LibraryIcon, app.ShowMainWindow));
-        menu.Items.Add(Command("Hide radio", HideIcon, app.HideWidget));
+        menu.Items.Add(app.IsWidgetMode
+            ? Command("Hide radio", HideIcon, app.HideWidget)
+            : Command("Minimize", HideIcon, app.MinimizeRadio));
         menu.Items.Add(Command($"Exit {App.AppName}", ExitIcon, app.ExitApp));
     }
 
@@ -260,7 +368,9 @@ internal static class WidgetMenu
         menu.Items.Add(Toggle("World map", s.WidgetMap, ToggleMap, "W"));
         Section(menu);
         menu.Items.Add(Command("Open the library", LibraryIcon, app.ShowMainWindow));
-        menu.Items.Add(Command("Hide the radio (it keeps playing)", HideIcon, app.HideWidget));
+        menu.Items.Add(app.IsWidgetMode
+            ? Command("Hide the radio (it keeps playing)", HideIcon, app.HideWidget)
+            : Command("Minimize the radio", HideIcon, app.MinimizeRadio));
     }
 
     /// <summary>
@@ -817,9 +927,9 @@ internal static class WidgetUnits
 {
     /// <summary>
     /// Shows or hides the VU meters, the spectrum analyzer, the equalizer and the world map, above or below the radio,
-    /// without moving the radio on screen. The window's grid has nine rows: map, meters, analyzer and equalizer above,
-    /// the radio (row 4), then equalizer, analyzer, meters and map below. <paramref name="above"/> and
-    /// <paramref name="below"/> are each unit's margins in those positions.
+    /// without moving the radio on screen. The window's grid has ten rows: the title bar (app mode), map, meters,
+    /// analyzer and equalizer above, the radio (row 5), then equalizer, analyzer, meters and map below.
+    /// <paramref name="above"/> and <paramref name="below"/> are each unit's margins in those positions.
     /// </summary>
     public static void Apply(Window window, FrameworkElement radio, FrameworkElement meterHost, VuMeterDeck meters,
         FrameworkElement spectrumHost, SpectrumDeck spectrum, FrameworkElement equalizerHost, EqualizerDeck equalizer,
@@ -829,10 +939,10 @@ internal static class WidgetUnits
         bool track = window.IsLoaded && window.IsVisible;
         var before = track ? radio.TranslatePoint(new Point(), window) : default;
 
-        Place(mapHost, s.WidgetMap, s.WidgetMapPosition == "Below", 0, 8, above, below);
-        Place(meterHost, s.VuMeters, s.VuMeterPosition == "Below", 1, 7, above, below);
-        Place(spectrumHost, s.SpectrumAnalyzer, s.SpectrumPosition == "Below", 2, 6, above, below);
-        Place(equalizerHost, s.EqualizerUnit, s.EqualizerPosition != "Above", 3, 5, above, below);
+        Place(mapHost, s.WidgetMap, s.WidgetMapPosition == "Below", 1, 9, above, below);
+        Place(meterHost, s.VuMeters, s.VuMeterPosition == "Below", 2, 8, above, below);
+        Place(spectrumHost, s.SpectrumAnalyzer, s.SpectrumPosition == "Below", 3, 7, above, below);
+        Place(equalizerHost, s.EqualizerUnit, s.EqualizerPosition != "Above", 4, 6, above, below);
         equalizer.PlateKey = s.VuMeterTheme;
         map.PlateKey = s.VuMeterTheme;
         WidgetMap.Sync(map);

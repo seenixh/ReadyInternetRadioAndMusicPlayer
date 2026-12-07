@@ -59,7 +59,10 @@
             <!-- Widget -->
             <Border Style="{StaticResource Card}" Margin="0,12,0,0">
                 <StackPanel>
-                    <TextBlock Text="Radio widget" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="Radio" Style="{StaticResource SectionTitle}" />
+                    <CheckBox Content="Widget mode" IsChecked="{Binding WidgetMode}" Margin="0,0,0,2" />
+                    <TextBlock TextWrapping="Wrap" Margin="24,0,0,10" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                               Text="On: the radio sits on the desktop with no title bar and stays off the taskbar, and the app's shortcut opens the library. Off: the radio is the app's main window, with a title bar, and the shortcut opens it." />
                     <DockPanel Margin="0,0,0,8">
                         <TextBlock Text="Style" VerticalAlignment="Center" Width="160" />
                         <ComboBox Width="160" HorizontalAlignment="Left" ItemsSource="{Binding WidgetStyles}"
@@ -98,7 +101,7 @@
                                   AutomationProperties.Name="Radio animation"
                                   ToolTip="How often the meters, analyzer, equalizer and backlight move. Fewer frames use less of the computer while the radio plays." />
                     </DockPanel>
-                    <CheckBox Content="Keep the widget on top of other windows" IsChecked="{Binding WidgetTopmost}" Margin="0,4" />
+                    <CheckBox Content="Keep the radio on top of other windows" IsChecked="{Binding WidgetTopmost}" Margin="0,4" />
                     <CheckBox Content="Stamp a groove in the metal between the modern radio's units" IsChecked="{Binding WidgetGrooves}" Margin="0,4" />
                     <CheckBox Content="Play a burst of static when turning the tuning knob" IsChecked="{Binding TuningStatic}" Margin="0,4" />
                     <CheckBox Content="Show the WX key on the radio, for your local weather (on the modern radio it's also the weather alert light)" IsChecked="{Binding WidgetWxKey}" Margin="0,4" />
@@ -332,15 +335,54 @@
                 </StackPanel>
             </Border>
 
+            <!-- Export: everything in one file, now or on a schedule, and bringing it back -->
+            <Border Style="{StaticResource Card}" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Text="Export" Style="{StaticResource SectionTitle}" />
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,10"
+                               Text="Saves everything in one file: your settings, stations and lists, favorites and history, My music and liked songs, song and station ratings, local stations and weather, the covers you chose, and your visualizer presets. Import it here or on another PC to get it all back. Your song files and recordings stay where they are. The file includes the area you set for local stations and weather." />
+                    <WrapPanel>
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xEDE1;" Content="Export everything…" Command="{Binding ExportCommand}" Margin="0,0,8,8" />
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xE8B5;" Content="Import an export…" Command="{Binding ImportCommand}" Margin="0,0,8,8" />
+                    </WrapPanel>
+
+                    <CheckBox Content="Export automatically" IsChecked="{Binding AutoExport}" Margin="0,8,0,8" />
+                    <StackPanel Margin="24,0,0,0" IsEnabled="{Binding AutoExport}">
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock Text="Every" VerticalAlignment="Center" Width="136" />
+                            <ComboBox Width="160" HorizontalAlignment="Left" ItemsSource="{Binding AutoExportIntervals}"
+                                      SelectedItem="{Binding SelectedAutoExportInterval}" DisplayMemberPath="Display" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock Text="To the folder" VerticalAlignment="Center" Width="136" />
+                            <Button DockPanel.Dock="Right" Style="{StaticResource SoftButton}" Content="Choose…" Margin="8,0,0,0"
+                                    Command="{Binding ChooseExportFolderCommand}" />
+                            <TextBox Text="{Binding AutoExportFolder, Mode=OneWay}" IsReadOnly="True" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,8">
+                            <TextBlock Text="Keep" VerticalAlignment="Center" Width="136" />
+                            <ComboBox Width="160" HorizontalAlignment="Left" ItemsSource="{Binding AutoExportKeeps}"
+                                      SelectedItem="{Binding SelectedAutoExportKeep}" DisplayMemberPath="Display"
+                                      ToolTip="Older exports in the folder are removed. Only files the app named are touched." />
+                        </DockPanel>
+                        <WrapPanel>
+                            <Button Style="{StaticResource SoftButton}" Tag="&#xEDE1;" Content="Export now" Command="{Binding ExportNowCommand}" Margin="0,0,8,8" />
+                            <Button Style="{StaticResource SoftButton}" Tag="&#xE838;" Content="Open the folder" Command="{Binding OpenExportFolderCommand}" Margin="0,0,8,8" />
+                        </WrapPanel>
+                    </StackPanel>
+                    <TextBlock Style="{StaticResource Caption}" Text="{Binding AutoExportStatus}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <!-- Keyboard -->
             <Border Style="{StaticResource Card}" Margin="0,12,0,0">
                 <StackPanel>
                     <TextBlock Text="Keyboard shortcuts" Style="{StaticResource SectionTitle}" />
                     <TextBlock Style="{StaticResource Caption}" FontSize="13" LineHeight="22">
                         Ctrl+Space play / stop · Ctrl+← / → previous / next station · Ctrl+↑ / ↓ volume · Ctrl+M mute<LineBreak />
-                        Ctrl+D favorite · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio widget · F11 visualizer · Enter play · Del remove<LineBreak />
+                        Ctrl+D favorite · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio · F11 visualizer · Enter play · Del remove<LineBreak />
                         Page tabs (Stations, History): drag a tab to move it, or Ctrl+Shift+← / → on the selected tab<LineBreak />
-                        Radio widget: Space play / stop · ← / → station · ↑ / ↓ volume · B band · X local weather · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
+                        Radio: Space play / stop · ← / → station · ↑ / ↓ volume · B band · X local weather · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
                         Modern radio: W world map · V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover<LineBreak />
                         Visualizer: ← / → change preset · L keep this preset · Space play / stop · Esc close<LineBreak />
                         Your keyboard's media keys (play/pause, next, previous) work even when the app is in the background.

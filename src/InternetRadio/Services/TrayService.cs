@@ -28,14 +28,14 @@ public sealed class TrayService : IDisposable
         };
         _icon.MouseClick += (_, e) =>
         {
-            if (e.Button == WinForms.MouseButtons.Left) app.ShowMainWindow();
+            if (e.Button == WinForms.MouseButtons.Left) app.ShowHome();
         };
         // The same menu as the rest of the app, rather than an old-style Windows one
         _icon.MouseUp += (_, e) =>
         {
             if (e.Button == WinForms.MouseButtons.Right) ShowMenu();
         };
-        _icon.BalloonTipClicked += (_, _) => (_balloonClicked ?? app.ShowMainWindow)();
+        _icon.BalloonTipClicked += (_, _) => (_balloonClicked ?? app.ShowHome)();
         _icon.BalloonTipClosed += (_, _) => _balloonClicked = null;
     }
 
@@ -69,7 +69,7 @@ public sealed class TrayService : IDisposable
         var open = WidgetMenu.Command("Open library", "\uE8F1", app.ShowMainWindow);
         open.FontWeight = FontWeights.SemiBold;
         menu.Items.Add(open);
-        menu.Items.Add(WidgetMenu.Command(app.IsWidgetVisible ? "Hide radio widget" : "Show radio widget", "\uE704", app.ToggleWidget));
+        menu.Items.Add(WidgetMenu.Command(app.IsWidgetVisible ? "Hide the radio" : "Show the radio", "\uE704", app.ToggleWidget));
         WidgetMenu.Section(menu);
         menu.Items.Add(WidgetMenu.Command($"Exit {App.AppName}", "\uE7E8", app.ExitApp));
 

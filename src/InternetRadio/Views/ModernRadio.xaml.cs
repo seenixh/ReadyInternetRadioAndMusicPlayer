@@ -51,6 +51,7 @@ public partial class ModernRadio : Window, IRadioWidget
         _vm = vm;
         _backlight = new Backlight(this, vm);
         RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
+        RadioChrome.Attach(this, TitleBar, Scale, TitleStrip);
         Back.Light = _backlight;
         _art = vm.Art;
         _vis = vm.Visualizer;
@@ -110,6 +111,8 @@ public partial class ModernRadio : Window, IRadioWidget
         Loaded += (_, _) =>
         {
             WidgetPlacement.Place(this, 676, 330);
+            WidgetPlacement.ReturnRadioToSpot(this);
+            WidgetPlacement.FitFirstShow(this, Root, ApplyLayoutSettings);
             _positioned = true;
         };
         LocationChanged += (_, _) =>
@@ -164,7 +167,7 @@ public partial class ModernRadio : Window, IRadioWidget
     private void UpdateSeams()
     {
         var units = new List<Rect>();
-        foreach (var unit in new FrameworkElement[] { WorldMapDeck, Meters, Spectrum, Equalizer, RadioPart })
+        foreach (var unit in new FrameworkElement[] { TitleBar, WorldMapDeck, Meters, Spectrum, Equalizer, RadioPart })
         {
             if (unit.Visibility != Visibility.Visible || unit.ActualHeight < 1) continue;
             units.Add(new Rect(unit.TranslatePoint(new Point(), Plate), new Size(unit.ActualWidth, unit.ActualHeight)));
@@ -172,16 +175,27 @@ public partial class ModernRadio : Window, IRadioWidget
         Plate.Units = units;
     }
 
+    public FrameworkElement RadioBody => RadioPart;
+
     public void CloseFromApp()
     {
         _allowClose = true;
         Close();
     }
 
+    // The title bar (app mode)
+    private void TitleLibrary_Click(object sender, RoutedEventArgs e) => App.Instance.ShowMainWindow();
+
+    private void TitleMinimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void TitleClose_Click(object sender, RoutedEventArgs e) => Close();
+
     protected override void OnClosing(CancelEventArgs e)
     {
         if (!_allowClose)
         {
+            // Alt+F4, the title bar's close key or the taskbar: the radio hides (in app mode the app keeps playing in
+            // the notification area, or exits, as Settings says)
             e.Cancel = true;
             Dispatcher.InvokeAsync(() => App.Instance.HideWidget());
             return;

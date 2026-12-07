@@ -2,7 +2,7 @@
 
 Called Ready Internet Radio and Music Player before version 1.1.0. Installing 1.1.0 or later over it updates it in place, under the new name; your stations, settings and recordings carry over.
 
-A Windows desktop app for finding, collecting and playing internet radio stations, and the music on your PC. It has a desktop radio in two styles: a modern one that shows the song's album art or a projectM music visualizer, and a vintage table radio.
+A Windows desktop app for finding, collecting and playing internet radio stations, and the music on your PC. The app is a radio, in two styles: a modern one that shows the song's album art or a projectM music visualizer, and a vintage table radio. Behind it is a library for finding and organizing stations. In **Widget mode** the radio sits on the desktop as a widget instead.
 
 ## Install it
 
@@ -11,6 +11,8 @@ Download **`ReadyRadio-Setup-<version>.exe`** from [Releases](https://github.com
 It includes .NET, so nothing else needs installing. Windows 10 (version 1809 or later) or 11, 64-bit. The installer isn't code-signed, so SmartScreen may say "Windows protected your PC" the first time: choose **More info › Run anyway**.
 
 The first launch can take 10–20 seconds while Windows scans the audio engine's files. After that it starts in about a second.
+
+On a new install the radio opens on its own: the modern radio with the world map, VU meters, spectrum analyzer and equalizer on, sized to fit the screen and centered on it. Click the library key on its title bar for the library.
 
 ## Build it
 
@@ -51,7 +53,7 @@ Without them the app still builds, but they're left out.
 - Your own lists: drag stations onto a list in the sidebar.
 - Search, filter, edit, and add a stream by URL.
 - **Check status** finds dead stations; remove them in one click.
-- Import and export M3U, PLS and backups.
+- Import and export M3U, PLS and backups of your stations. To save everything else too, use **Export** (below).
 
 **Listen.**
 - Plays MP3, AAC, Ogg/Opus, FLAC, HLS and playlist URLs, using LibVLC.
@@ -71,7 +73,7 @@ Without them the app still builds, but they're left out.
 - While a song plays, the player bar shows a seek bar: click or drag to jump around in the song.
 - Songs play through the meters, analyzer, equalizer and visualizer like any station. The cover comes from the file, or from a `cover.jpg` or `folder.jpg` beside it, and is looked up online like a station's song when there's none.
 - **Scan again** picks up songs added to or changed in your folders; the app also checks when it starts. **Remove** (or **Del**) takes songs out of My music, and the **✕** on a folder takes the whole folder out. Neither deletes any files.
-- On the radio widget, the **My music** band tunes through your songs.
+- On the radio, the **My music** band tunes through your songs.
 
 **Liked songs.** Keep the songs you like. Open **Liked songs** in the sidebar.
 - Click the heart in the player bar or on the modern radio, press **LIKE** on the vintage radio, or press **Ctrl+L** (or **H** on the radio, or right-click it and choose **Like this song**). The heart fills in while a liked song plays; click it again to take the song back out.
@@ -129,10 +131,14 @@ Without them the app still builds, but they're left out.
 - The map outlines come with the app, so moving around the map sends nothing over the internet. The directory's list is downloaded once and kept on this PC for a week (**Update list** fetches it again). To place your own stations, the app sends their directory IDs only.
 - To show the song, the app asks that station's own server for its current title after you've hovered over the dot for about half a second, the same way the player reads titles. It remembers the answer for a minute.
 
-**Radio widget.** A radio that stays on the desktop. Pick its style in **Settings** or from its right-click menu.
+**The radio.** The app's main window, or a widget on the desktop. Pick its style in **Settings** or from its right-click menu.
+- **App mode** (the default on a new install): the radio is the app. It has a title bar along the top of whatever is on top of it (the map, meters, analyzer or equalizer, or the radio itself), with the app's name and three keys: open the library, minimize, and close. Drag the title bar to move the radio. It has a taskbar button, and the app's shortcut, starting it again and clicking the tray icon all bring the radio up. The title bar keeps its size when you make the radio bigger or smaller. On the modern radio it's a dark strip on the metal, with a groove below it like the other units; on the vintage radio it's a bakelite rail on feet, with ivory keys.
+- **Close** follows **Keep playing in the notification area when I close the window** in **Settings**: on, the radio goes away and keeps playing in the notification area (click the tray icon to bring it back); off, the app exits. The library works the same way: closing whichever of the two is left open does it.
+- **Widget mode**: the radio sits on the desktop with no title bar and stays off the taskbar, the way it always did before 1.1.0. The app's shortcut and the tray icon open the library instead. Turn it on or off with the **Widget mode** button at the bottom of the library (it says **On** or **Off**), the **Widget mode** box in the **Radio** section of **Settings**, or **Widget mode** in the radio's right-click menu. The radio stays where it is when you switch. In widget mode the menus say **Hide radio** where app mode says **Minimize**. In either mode, **Ctrl+W** in the library shows or hides the radio.
+- If you update from a version before 1.1.0, the radio stays a widget, and a notification says how to switch.
 - **Resize it** by dragging the small grip just past its bottom-right corner (it shows when the mouse is over the radio), or hold **Ctrl** and scroll over it. It keeps its shape and its top-left corner stays put. It goes from 60% to 160% of its full size, and never past the edge of the screen. The presets (small, medium, large and extra large) are still in **Size** in the right-click menu and in **Settings**, which show an in-between size as a percentage.
 - **Modern** (the default): one LCD screen behind glass, set into a brushed-metal panel. It shows the album art, the song, artist and album, a tuning bar, and controls like the equalizer's: keys for previous, play, stop, next, favorite, like and mute, and a volume fader. The metal matches the VU meters' look until you choose a **Panel finish**; the keys stay dark on every finish, and the play key's symbol and the tuning bar take the album cover's color. A groove stamped right across the metal sets each unit on the panel (map, meters, analyzer, radio, equalizer) apart from the next, so they look stacked. For a smooth panel, turn off **Stamp a groove in the metal** in **Settings**.
-  - **Options** at the top of the screen opens a menu where you tick what the radio shows: VU meters, spectrum analyzer, equalizer, world map and the visualizer beside the album art, the **LED backlight**, and **Always on top**. It stays open while you tick, so you can change several at once. It also opens the library. To hide the radio, right-click it and choose **Hide radio**.
+  - **Options** at the top of the screen opens a menu where you tick what the radio shows: VU meters, spectrum analyzer, equalizer, world map and the visualizer beside the album art, the **LED backlight**, and **Always on top**. It stays open while you tick, so you can change several at once. It also opens the library. To minimize the radio (or hide it, in widget mode), right-click it and choose **Minimize** (**Hide radio**).
   - The play key starts the radio and stays down, its symbol lit, while it plays; the stop key stops it. Click along the fader's slot to set the volume there, or drag its cap; scrolling over the volume works too.
   - The picture shows the album art, or the station's logo when there's no cover. Hover over it and choose **Visualizer** to show projectM there instead (or press **V**). Hover over the visualizer for the previous and next preset (**‹** and **›**) and the lock key, which keeps the preset that's showing until you press it again.
   - While the visualizer plays, hover over it and press the widen button (or **Z**) to spread it across the whole radio. Hover there for the song, the preset keys, and previous, stop and next. Press the button again, or **Esc**, to bring the controls back. When the radio stops, the controls come back by themselves.
@@ -153,7 +159,7 @@ Without them the app still builds, but they're left out.
 - Drag either radio to move it. Right-click it for its menu, in three parts:
   - What's playing: play or stop, the band, **Weather** (the weather band and weather alerts), favorite, like the song, a different cover or one found by name, recording, the sleep timer and the sound (where it plays, leveling and the equalizer per station).
   - **On the radio**: the screen, world map, VU meters, spectrum analyzer, equalizer and visualizer. Each shows whether it's on, and its submenu has its look, its settings and whether it sits above or below the radio.
-  - **Look**: the radio style, panel finish, text color, backlight and size. Below that are always on top and static when tuning, then opening the library, hiding the radio and exiting.
+  - **Look**: the radio style, panel finish, text color, backlight and size. Below that are always on top, static when tuning and widget mode, then opening the library, minimizing (or hiding) the radio and exiting.
   - Like the app's other menus, a submenu shows what it's set to in gray, a check marks a setting that's on, a dot marks the option chosen, and shortcut keys are listed on the right.
 
 **Backlight.** An LED strip on the back of the radio that lights up the wall around it. Press **L** on the radio to turn it on or off, or tick **LED backlight** in **Options** on the modern radio. Right-click the radio and choose **Backlight** for its effect, colors, brightness and speed; there's more in **Settings**.
@@ -225,11 +231,17 @@ Without them the app still builds, but they're left out.
 - Add your own `.milk` presets with **Open presets folder** in Settings.
 - The visualizer runs only while it's on screen and something is playing, and it shuts down when not in use.
 
+**Export.** Saves everything in one zip file, and brings it back. It's in the **Export** section of **Settings**.
+- **Export everything…** saves your settings, stations and lists, favorites and history, My music and liked songs (with their covers), song and station ratings, local stations and weather, the covers you chose, recording schedules and your own visualizer presets. Your song files and recordings aren't in it; they stay where they are. The file includes the area you set for local stations and weather.
+- **Import an export…** shows when the export was made and asks before it replaces anything. Ready Radio then restarts with the exported settings and lists. What you had before is kept in the data folder, in a **Before import** folder named with the date and time, so nothing is lost. An export can go to another PC this way too.
+- **Export automatically** saves an export on a schedule: every day, week or month, to a folder you choose (`Documents\Ready Radio exports` at first; a backup drive or a synced folder such as OneDrive works well). The first one is made as soon as you turn it on. **Keep** chooses how many to keep, the newest 5, 10 or 30, or all of them; older ones are removed, and only files the app named (`Ready Radio export <date> <time>.zip`) are touched. **Export now** makes one straight away, and **Open the folder** opens it.
+- The app needs to be running for a scheduled export, but it can sit in the notification area. If one was due while it was closed, it's made a couple of minutes after the app starts. Below the settings it says when the last export was made and when the next is due. If an export fails, for example because the folder's drive isn't connected, it says why there, and a notification tells you once.
+
 **Extras.**
 - Record a station to a file, now or at a set time (see **Scheduled recordings** above).
 - Sleep timer with fade-out.
 - Wake-up alarm with fade-in.
-- Tray icon with song notifications.
+- Tray icon with song notifications. Click it to open the radio (the library in widget mode); its menu shows or hides the radio.
 - Start with Windows.
 - Light, dark or system theme.
 - A hidden extra on the modern radio. Click the bare metal on each side of the radio (not the units above or below it) ten times, in any order, without stopping for more than a few seconds. The radio turns around to show its back: a back cover for each unit on the panel, and on the radio itself vents, speaker terminals, a rating label, an AC socket and a battery compartment. An LED strip runs around the edge of the back; with the backlight on, its LEDs show the same colors and effect as the glow on the wall, and they go dark with everything else when a battery comes out.
@@ -255,6 +267,8 @@ Keyboard shortcuts are listed in **Settings**.
 | World map station list | `%LOCALAPPDATA%\InternetRadio\Cache\map-stations.json.gz` (about 2.5 MB, refreshed weekly) |
 | Your own visualizer presets | `%APPDATA%\InternetRadio\Presets` |
 | Recordings | `Music\Internet Radio Recordings` (can be changed) |
+| Scheduled exports | `Documents\Ready Radio exports` (can be changed) |
+| What you had before an import | `%APPDATA%\InternetRadio\Before import <date> <time>` |
 
 If a station won't play, `app.log` records the audio engine's reason. For example, HTTP 530 means the station's own server is down.
 

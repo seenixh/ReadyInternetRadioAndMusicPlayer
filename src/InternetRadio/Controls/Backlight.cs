@@ -175,6 +175,8 @@ public sealed class Backlight : IDisposable
         radio.DpiChanged += (_, _) => Reshape();
         radio.ContentRendered += (_, _) => Reshape();
         radio.IsVisibleChanged += (_, _) => Later();
+        // Minimized to the taskbar (app mode), the light goes out with it
+        radio.StateChanged += (_, _) => Later();
         radio.Closed += (_, _) => Dispose();
     }
 
@@ -291,7 +293,8 @@ public sealed class Backlight : IDisposable
     private void Update()
     {
         if (_disposed) return;
-        bool on = Settings.Backlight && _radio.IsVisible && _radioHwnd != IntPtr.Zero && _radio.ActualWidth > 0;
+        bool on = Settings.Backlight && _radio.IsVisible && _radio.WindowState != WindowState.Minimized
+            && _radioHwnd != IntPtr.Zero && _radio.ActualWidth > 0;
         if (!on)
         {
             StopFrames();

@@ -166,6 +166,50 @@
             </Setter>
         </Style>
 
+        <!-- The title bar's keys (app mode): small ivory keys in brass frames like MENU, with a symbol on them -->
+        <Style x:Key="TitleKey" TargetType="Button">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="19" />
+            <Setter Property="Margin" Value="5,0,0,0" />
+            <Setter Property="Foreground" Value="{DynamicResource KeyText}" />
+            <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+            <Setter Property="FontSize" Value="9" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="3.5" Background="{StaticResource Brass}" Padding="1.3">
+                            <Border.Effect>
+                                <DropShadowEffect ShadowDepth="1" BlurRadius="2" Opacity="0.55" Direction="270" />
+                            </Border.Effect>
+                            <Border CornerRadius="2.5" Background="#140A04">
+                                <Border x:Name="Key" CornerRadius="2" BorderBrush="#9C8460" BorderThickness="0.7" Margin="0.7,0.5,0.7,1.6">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#FFF9E8" Offset="0" />
+                                            <GradientStop Color="#EFE1BF" Offset="0.65" />
+                                            <GradientStop Color="#D4BF95" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Key" Property="BorderBrush" Value="#C8A060" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Key" Property="Margin" Value="0.7,1.4,0.7,0.7" />
+                                <Setter TargetName="Key" Property="Opacity" Value="0.9" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- Feet, like a cabinet's: each piece stands on them, on the one below or on the desk. They show
              FootDrop px below the piece, which is the gap left between stacked pieces, so the feet meet the one below. -->
         <Style x:Key="Foot" TargetType="Border">
@@ -190,8 +234,10 @@
         <Grid.LayoutTransform>
             <ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1" />
         </Grid.LayoutTransform>
-        <!-- Rows: map, meters, analyzer and equalizer above, the radio, then equalizer, analyzer, meters and map below -->
+        <!-- Rows: the title bar (app mode), map, meters, analyzer and equalizer above, the radio, then equalizer,
+             analyzer, meters and map below -->
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -203,8 +249,42 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- App mode: the title bar, a slim bakelite rail with a brass edge standing on the top piece on feet like the
+             others, with the app's name and keys for the library, minimize and close. Drag it to move the radio. Its name
+             and keys keep their size when the radio is resized (see RadioChrome). -->
+        <Grid x:Name="TitleBar" Grid.Row="0" Width="600" Margin="0,0,0,9" Visibility="Collapsed"
+              MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
+            <Grid.ContextMenu>
+                <ContextMenu />
+            </Grid.ContextMenu>
+            <Border Style="{StaticResource LeftFoot}" />
+            <Border Style="{StaticResource RightFoot}" />
+            <Grid x:Name="TitleStrip" Height="32">
+                <Border CornerRadius="8" Background="{StaticResource Bakelite}" BorderBrush="{StaticResource Brass}" BorderThickness="1.2"
+                        CacheMode="BitmapCache">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="12" ShadowDepth="3" Direction="270" Opacity="0.5" />
+                    </Border.Effect>
+                </Border>
+                <DockPanel Margin="12,0,7,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource TitleKey}" Content="&#xE8F1;" Click="TitleLibrary_Click"
+                                ToolTip="Open the library" AutomationProperties.Name="Open the library" />
+                        <Button Style="{StaticResource TitleKey}" Content="&#xE921;" Click="TitleMinimize_Click"
+                                ToolTip="Minimize" AutomationProperties.Name="Minimize" />
+                        <Button Style="{StaticResource TitleKey}" Content="&#xE8BB;" Click="TitleClose_Click"
+                                ToolTip="Close" AutomationProperties.Name="Close" />
+                    </StackPanel>
+                    <Image Source="pack://application:,,,/Assets/radio-small.png" Width="16" Height="16" VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality" />
+                    <TextBlock Text="Ready Radio" Margin="8,0,0,1" VerticalAlignment="Center" FontFamily="Georgia" FontStyle="Italic"
+                               FontWeight="Bold" FontSize="13.5" Foreground="#EBD49C" />
+                </DockPanel>
+            </Grid>
+        </Grid>
+
         <!-- World map (optional), on its own plate like the meters -->
-        <Grid x:Name="MapHost" Grid.Row="0" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
+        <Grid x:Name="MapHost" Grid.Row="1" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
               MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
             <Grid.ContextMenu>
                 <ContextMenu />
@@ -226,7 +306,7 @@
         </Grid>
 
         <!-- VU meters (optional), above or below the radio -->
-        <Grid x:Name="MeterHost" Grid.Row="0" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
+        <Grid x:Name="MeterHost" Grid.Row="2" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
               MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
             <Grid.ContextMenu>
                 <ContextMenu />
@@ -249,7 +329,7 @@
         </Grid>
 
         <!-- Spectrum analyzer (optional), on its own plate like the meters -->
-        <Grid x:Name="SpectrumHost" Grid.Row="1" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
+        <Grid x:Name="SpectrumHost" Grid.Row="3" Width="600" Margin="0,0,0,14" Visibility="Collapsed"
               MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
             <Grid.ContextMenu>
                 <ContextMenu />
@@ -271,7 +351,7 @@
         </Grid>
 
         <!-- Graphic equalizer (optional), on its own plate like the meters -->
-        <Grid x:Name="EqualizerHost" Grid.Row="5" Width="600" Margin="0,14,0,0" Visibility="Collapsed"
+        <Grid x:Name="EqualizerHost" Grid.Row="6" Width="600" Margin="0,14,0,0" Visibility="Collapsed"
               MouseLeftButtonDown="Cabinet_MouseLeftButtonDown" ContextMenuOpening="Menu_Opening">
             <Grid.ContextMenu>
                 <ContextMenu />
@@ -292,7 +372,7 @@
             </Viewbox>
         </Grid>
 
-        <Grid x:Name="RadioPart" Grid.Row="4">
+        <Grid x:Name="RadioPart" Grid.Row="5">
         <!-- Feet -->
         <Border Style="{StaticResource LeftFoot}" />
         <Border Style="{StaticResource RightFoot}" />

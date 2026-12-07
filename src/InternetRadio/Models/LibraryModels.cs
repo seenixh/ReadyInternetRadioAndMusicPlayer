@@ -237,6 +237,19 @@ public sealed class AppSettings
     public bool ShowNotifications { get; set; } = true;
     public bool TrayHintShown { get; set; }
     public string? RecordingsFolder { get; set; }
+
+    // Export (see Services.ExportService)
+    /// <summary>Export everything to <see cref="AutoExportFolder"/> on a schedule.</summary>
+    public bool AutoExport { get; set; }
+    public string? AutoExportFolder { get; set; }
+    /// <summary>How often: "Day", "Week" or "Month".</summary>
+    public string AutoExportEvery { get; set; } = "Week";
+    /// <summary>How many of the newest exports to keep in the folder; 0 keeps them all.</summary>
+    public int AutoExportKeep { get; set; } = 10;
+    public DateTime? LastAutoExport { get; set; }
+    public string? LastAutoExportFile { get; set; }
+    /// <summary>Why the last scheduled export failed, until one works.</summary>
+    public string? LastAutoExportError { get; set; }
     /// <summary>Recordings that start on their own at a set time, once or every week.</summary>
     public List<ScheduledRecording> ScheduledRecordings { get; set; } = new();
 
@@ -252,6 +265,13 @@ public sealed class AppSettings
     public double? WidgetLeft { get; set; }
     public double? WidgetTop { get; set; }
     public bool WidgetTopmost { get; set; } = true;
+
+    /// <summary>
+    /// Widget mode: the radio sits on the desktop with no title bar and stays off the taskbar, and the app's shortcut
+    /// opens the library. Off (app mode), the radio is the app's main window, with a title bar. Null until the app has
+    /// settled it: a new install starts in app mode, and an update from a version without it keeps the widget.
+    /// </summary>
+    public bool? WidgetMode { get; set; }
 
     /// <summary>Stamp a groove across the modern radio's metal between its units (map, meters, analyzer, radio, equalizer).</summary>
     public bool WidgetGrooves { get; set; } = true;

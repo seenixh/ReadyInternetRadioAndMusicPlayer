@@ -50,6 +50,7 @@ public partial class App : Application
     public StationSongProbe SongProbe { get; private set; } = null!;
     public VisualizerService Visualizer { get; private set; } = null!;
     public TrayService? Tray { get; private set; }
+    public ExportService Exports { get; private set; } = null!;
     public MediaControlsService? MediaControls { get; private set; }
     public MainViewModel? MainViewModel { get; private set; }
 
@@ -61,6 +62,12 @@ public partial class App : Application
         // ---- single instance: a second launch just brings the first one forward
         string user = Environment.UserName;
         _singleInstance = new Mutex(true, $"InternetRadio.SingleInstance.{user}", out bool isFirst);
+        if (!isFirst && e.Args.Contains("--restart", StringComparer.OrdinalIgnoreCase))
+        {
+            // Started by the app itself to restart (after an import): wait for the one closing to finish
+            try { isFirst = _singleInstance.WaitOne(TimeSpan.FromSeconds(20)); }
+            catch (AbandonedMutexException) { isFirst = true; }
+        }
         _activateSignal = new EventWaitHandle(false, EventResetMode.AutoReset, $"InternetRadio.Activate.{user}");
         if (!isFirst)
         {
@@ -73,7 +80,7 @@ public partial class App : Application
             while (_activateSignal.WaitOne())
             {
                 if (_exiting) break;
-                Dispatcher.InvokeAsync(ShowMainWindow);
+                Dispatcher.InvokeAsync(ShowHome);
             }
         }) { IsBackground = true, Name = "ActivationListener" };
         listener.Start();
@@ -88,8 +95,11 @@ public partial class App : Application
 
         base.OnStartup(e);
 
+        // An export imported last time takes the place of the data before any of it loads
+        ExportService.ApplyPendingImport();
         Settings = new SettingsService();
         Settings.Load();
+        bool updatedToModes = SettleWidgetMode();
         ApplyTheme(Settings.Current.Theme);
         Controls.PanelFinish.Use(Settings.Current.PanelFinish);
 
@@ -143,6 +153,7 @@ public partial class App : Application
         Controls.StarRating.AllowPartial = Settings.Current.PartialStars;
 
         Tray = new TrayService(this);
+        Exports = new ExportService(this);
         MediaControls = MediaControlsService.TryCreate(Player);
 
         Player.TrackChanged += OnTrackChanged;
@@ -190,10 +201,23 @@ public partial class App : Application
 
         bool autostart = e.Args.Contains("--autostart", StringComparer.OrdinalIgnoreCase);
         bool startHidden = (autostart && Settings.Current.StartMinimized) || e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
-        if (!startHidden) ShowMainWindow();
-        if (Settings.Current.WidgetVisible || e.Args.Contains("--widget", StringComparer.OrdinalIgnoreCase)) ShowWidget();
+        bool widgetArg = e.Args.Contains("--widget", StringComparer.OrdinalIgnoreCase);
+        if (IsWidgetMode)
+        {
+            // Widget mode: the library opens, with the radio on the desktop if it was showing
+            if (!startHidden) ShowMainWindow();
+            if (Settings.Current.WidgetVisible || widgetArg) ShowWidget();
+        }
+        else if (!startHidden || widgetArg)
+        {
+            // App mode: the radio is the app
+            ShowWidget();
+        }
         if (startHidden && !IsWidgetVisible)
             Tray.Notify(AppName, $"Running in the notification area. Click the {AppName} icon to open it.");
+        else if (updatedToModes)
+            Tray.Notify($"New in {AppName}", "The radio can now be the app's main window, with a title bar. "
+                + "Turn off Widget mode at the bottom of the library, or in Settings.");
 
         if (Settings.Current.ResumeOnStartup && Library.Get(Settings.Current.LastStationId) is { } last)
             Player.Play(last);
@@ -215,6 +239,86 @@ public partial class App : Application
     }
 
     // ------------------------------------------------------------------ windows
+
+    /// <summary>
+    /// Widget mode: the radio sits on the desktop with no title bar, off the taskbar, and the app's shortcut opens the
+    /// library. Off (app mode), the radio is the app's main window, with a title bar.
+    /// </summary>
+    public bool IsWidgetMode => Settings.Current.WidgetMode == true;
+
+    /// <summary>Widget mode was turned on or off.</summary>
+    public event EventHandler? WidgetModeChanged;
+
+    /// <summary>Set on a new install: the radio shrinks to fit the screen, if it has to, and opens in the middle of it.</summary>
+    private bool _fitRadioOnFirstShow;
+
+    /// <summary>The radio asks this once it's on screen; true only the first time on a new install.</summary>
+    public bool TakeFirstShowFit()
+    {
+        bool fit = _fitRadioOnFirstShow;
+        _fitRadioOnFirstShow = false;
+        return fit;
+    }
+
+    /// <summary>
+    /// Settles widget mode the first time this version runs. A new install starts in app mode, with the modern radio
+    /// and all its units showing (world map, VU meters, spectrum analyzer and equalizer); an update keeps the widget it
+    /// had. True when it's an update, so the app can say what's new.
+    /// </summary>
+    private bool SettleWidgetMode()
+    {
+        var s = Settings.Current;
+        if (s.WidgetMode != null) return false;
+        bool update = !Settings.IsFirstRun;
+        s.WidgetMode = update;
+        if (!update)
+        {
+            s.WidgetStyle = "Modern";
+            s.WidgetMap = s.VuMeters = s.SpectrumAnalyzer = s.EqualizerUnit = true;
+            s.WidgetVisible = true;
+            // A main window isn't kept over every other window
+            s.WidgetTopmost = false;
+            _fitRadioOnFirstShow = true;
+        }
+        Settings.Save();
+        return update;
+    }
+
+    /// <summary>What the app's shortcut, the notification-area icon and a second launch open: the radio in app mode, the library in widget mode.</summary>
+    public void ShowHome()
+    {
+        if (IsWidgetMode) ShowMainWindow();
+        else ShowWidget();
+    }
+
+    /// <summary>
+    /// Turns widget mode on or off. The radio comes back in its new form with the radio itself where it was on screen:
+    /// the title bar goes on above it (or comes off).
+    /// </summary>
+    public void SetWidgetMode(bool on)
+    {
+        if (_exiting) return;
+        if (IsWidgetMode != on)
+        {
+            Settings.Current.WidgetMode = on;
+            Settings.Save();
+            if (_widget is IRadioWidget old)
+            {
+                WidgetPlacement.RememberRadioSpot((Window)old);
+                _widget = null;
+                old.CloseFromApp();
+            }
+            MainViewModel?.RaiseWidgetVisibility();
+            WidgetModeChanged?.Invoke(this, EventArgs.Empty);
+        }
+        ShowWidget();
+    }
+
+    /// <summary>Minimizes the radio to the taskbar (app mode).</summary>
+    public void MinimizeRadio()
+    {
+        if (_widget != null) _widget.WindowState = WindowState.Minimized;
+    }
 
     public void ShowMainWindow()
     {
@@ -269,18 +373,19 @@ public partial class App : Application
     /// <summary>Main window was closed by the user.</summary>
     public void OnMainWindowClosed()
     {
-        if (_exiting) return;
-        if (Settings.Current.CloseToTray)
-        {
-            if (!Settings.Current.TrayHintShown)
-            {
-                Settings.Current.TrayHintShown = true;
-                Settings.Save();
-                Tray?.Notify("Still playing", $"{AppName} keeps running in the notification area. Right-click its icon there to exit.");
-            }
-            return;
-        }
-        if (!IsWidgetVisible) ExitApp();
+        // With the radio still on screen, closing the library just closes the library
+        if (_exiting || IsWidgetVisible) return;
+        if (Settings.Current.CloseToTray) ShowTrayHint();
+        else ExitApp();
+    }
+
+    /// <summary>The first time every window is closed and the app keeps running, it says where it went.</summary>
+    private void ShowTrayHint()
+    {
+        if (Settings.Current.TrayHintShown) return;
+        Settings.Current.TrayHintShown = true;
+        Settings.Save();
+        Tray?.Notify("Still playing", $"{AppName} keeps running in the notification area. Right-click its icon there to exit.");
     }
 
     public void ShowWidget()
@@ -297,6 +402,7 @@ public partial class App : Application
             _widget = widget;
         }
         _widget.Show();
+        if (_widget.WindowState == WindowState.Minimized) _widget.WindowState = WindowState.Normal;
         _widget.Activate();
         Settings.Current.WidgetVisible = true;
         Settings.Save();
@@ -311,7 +417,10 @@ public partial class App : Application
         Settings.Current.WidgetVisible = false;
         Settings.Save();
         MainViewModel?.RaiseWidgetVisibility();
-        if (!IsMainWindowVisible && !Settings.Current.CloseToTray) ExitApp();
+        // In app mode this is closing the app's window: it keeps playing in the notification area, or exits
+        if (IsMainWindowVisible) return;
+        if (Settings.Current.CloseToTray) ShowTrayHint();
+        else ExitApp();
     }
 
     public void ToggleWidget()
@@ -378,6 +487,32 @@ public partial class App : Application
         };
     }
 
+    /// <summary>Saves everything that's waiting to be saved (on exit, and before an export).</summary>
+    public void SaveAllNow()
+    {
+        Settings?.SaveNow();
+        Library?.SaveNow();
+        Music?.SaveNow();
+        Liked?.SaveNow();
+        Ratings?.SaveNow();
+        StationRatings?.SaveNow();
+    }
+
+    /// <summary>Closes the app and starts it again (after an import, so the imported data loads).</summary>
+    public void RestartApp()
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, "--restart") { UseShellExecute = false });
+        }
+        catch (Exception ex)
+        {
+            ReportError($"Couldn't restart {AppName}: close it and open it again to finish", ex);
+            return;
+        }
+        ExitApp();
+    }
+
     public void ExitApp()
     {
         if (_exiting) return;
@@ -387,12 +522,7 @@ public partial class App : Application
             Recorder?.Stop();
             Scheduler?.Dispose();
             Leveler?.Dispose();
-            Settings?.SaveNow();
-            Library?.SaveNow();
-            Music?.SaveNow();
-            Liked?.SaveNow();
-            Ratings?.SaveNow();
-            StationRatings?.SaveNow();
+            SaveAllNow();
             (_widget as IRadioWidget)?.CloseFromApp();
             _visualizerWindow?.Close();
             _mainWindow?.Close();

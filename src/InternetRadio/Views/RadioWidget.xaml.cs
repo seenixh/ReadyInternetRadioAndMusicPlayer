@@ -42,6 +42,7 @@ public partial class RadioWidget : Window, IRadioWidget
         _vm = vm;
         _backlight = new Backlight(this, vm);
         RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
+        RadioChrome.Attach(this, TitleBar, Scale, TitleStrip);
         DataContext = vm;
 
         Dial.ToolTip = _dialTip;
@@ -142,10 +143,14 @@ public partial class RadioWidget : Window, IRadioWidget
     private void PlaceWindow()
     {
         WidgetPlacement.Place(this, 640, 370);
+        WidgetPlacement.ReturnRadioToSpot(this);
+        WidgetPlacement.FitFirstShow(this, Root, ApplyLayoutSettings);
         _positioned = true;
     }
 
     private void SavePosition() => WidgetPlacement.Save(this);
+
+    public FrameworkElement RadioBody => RadioPart;
 
     public void CloseFromApp()
     {
@@ -153,11 +158,19 @@ public partial class RadioWidget : Window, IRadioWidget
         Close();
     }
 
+    // The title bar (app mode)
+    private void TitleLibrary_Click(object sender, RoutedEventArgs e) => App.Instance.ShowMainWindow();
+
+    private void TitleMinimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+
+    private void TitleClose_Click(object sender, RoutedEventArgs e) => Close();
+
     protected override void OnClosing(CancelEventArgs e)
     {
         if (!_allowClose)
         {
-            // Alt+F4 and friends: treat like the hide button.
+            // Alt+F4, the title bar's close key or the taskbar: treat like the hide button (in app mode the app keeps
+            // playing in the notification area, or exits, as Settings says).
             e.Cancel = true;
             Dispatcher.InvokeAsync(() => App.Instance.HideWidget());
             return;

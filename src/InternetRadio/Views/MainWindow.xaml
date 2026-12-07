@@ -402,8 +402,35 @@
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     <Button Style="{StaticResource IconButton}" Content="&#xE9D9;" Command="{Binding ShowVisualizerCommand}"
                             ToolTip="Full-screen visualizer (F11)" AutomationProperties.Name="Visualizer" Margin="0,0,6,0" />
-                    <Button Style="{StaticResource SoftButton}" Tag="&#xE7F4;" Content="Radio widget" Command="{Binding ToggleWidgetCommand}"
-                            ToolTip="Show or hide the desktop radio (Ctrl+W)" />
+                    <!-- Widget mode on: the radio sits on the desktop with no title bar, and the shortcut opens the library.
+                         Off: the radio is the app's main window. -->
+                    <Button Tag="&#xE7F4;" Command="{Binding ToggleWidgetModeCommand}" AutomationProperties.Name="Widget mode"
+                            ToolTip="Widget mode: the radio sits on the desktop with no title bar, and the app's shortcut opens the library. Turn it off and the radio is the app's main window, with a title bar. Ctrl+W shows or hides the radio.">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SoftButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsWidgetMode}" Value="True">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Widget mode" />
+                            <TextBlock Margin="6,0,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="Off" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsWidgetMode}" Value="True">
+                                                <Setter Property="Text" Value="On" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>

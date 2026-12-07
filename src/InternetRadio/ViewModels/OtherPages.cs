@@ -659,8 +659,28 @@ public sealed class SettingsPageViewModel : ObservableObject
         for (int i = 0; i < presets.Count; i++) EqualizerOptions.Add(new FilterOption(presets[i], i.ToString()));
         // The equalizer unit on the radio changes the same settings
         app.Player.Equalizer.Changed += (_, _) => OnPropertyChanged(nameof(SelectedEqualizer));
+        // So do the radio's menu and the library's Widget mode key
+        app.WidgetModeChanged += (_, _) => OnPropertyChanged(nameof(WidgetMode));
 
         OpenDataFolderCommand = RelayCommand.From(() => Shell.Open(AppPaths.DataDir));
+        ExportCommand = AsyncRelayCommand.From(ExportAsync);
+        ImportCommand = RelayCommand.From(Import);
+        ChooseExportFolderCommand = RelayCommand.From(ChooseExportFolder);
+        ExportNowCommand = AsyncRelayCommand.From(() => app.Exports.RunScheduledAsync(now: true), () => S.AutoExport && !app.Exports.IsRunning);
+        OpenExportFolderCommand = RelayCommand.From(() =>
+        {
+            Directory.CreateDirectory(AutoExportFolder);
+            Shell.Open(AutoExportFolder);
+        });
+        app.Exports.Changed += (_, _) =>
+        {
+            OnPropertyChanged(nameof(AutoExport));
+            OnPropertyChanged(nameof(AutoExportFolder));
+            OnPropertyChanged(nameof(SelectedAutoExportInterval));
+            OnPropertyChanged(nameof(SelectedAutoExportKeep));
+            OnPropertyChanged(nameof(AutoExportStatus));
+            CommandManager.InvalidateRequerySuggested();
+        };
         BackupCommand = RelayCommand.From(Backup);
         RestoreCommand = RelayCommand.From(Restore);
         ClearLibraryCommand = RelayCommand.From(ClearLibrary, () => app.Library.Stations.Count > 0);
@@ -1080,6 +1100,13 @@ public sealed class SettingsPageViewModel : ObservableObject
 
     public string AlertStatus => _app.Alerts.Status;
 
+    /// <summary>Widget mode: the radio on the desktop with no title bar, and the library as the app's window.</summary>
+    public bool WidgetMode
+    {
+        get => _app.IsWidgetMode;
+        set { if (value != _app.IsWidgetMode) _app.SetWidgetMode(value); }
+    }
+
     public bool WidgetTopmost
     {
         get => S.WidgetTopmost;
@@ -1417,6 +1444,137 @@ public sealed class SettingsPageViewModel : ObservableObject
             App.ReportError("Restore failed", ex);
         }
     }
+
+    // ------------------------------------------------------------------ export
+
+    public ICommand ExportCommand { get; }
+    public ICommand ImportCommand { get; }
+    public ICommand ChooseExportFolderCommand { get; }
+    public ICommand ExportNowCommand { get; }
+    public ICommand OpenExportFolderCommand { get; }
+
+    /// <summary>Export everything on a schedule, to the folder chosen.</summary>
+    public bool AutoExport
+    {
+        get => S.AutoExport;
+        set { if (value != S.AutoExport) _app.Exports.SetAuto(value); }
+    }
+
+    public string AutoExportFolder => string.IsNullOrWhiteSpace(S.AutoExportFolder) ? ExportService.DefaultFolder : S.AutoExportFolder;
+
+    public IReadOnlyList<FilterOption> AutoExportIntervals { get; } = new[]
+    {
+        new FilterOption("Day", ExportService.Daily),
+        new FilterOption("Week", ExportService.Weekly),
+        new FilterOption("Month", ExportService.Monthly),
+    };
+
+    public FilterOption? SelectedAutoExportInterval
+    {
+        get => AutoExportIntervals.FirstOrDefault(o => o.Value == S.AutoExportEvery) ?? AutoExportIntervals[1];
+        set { if (value?.Value is { } every && every != S.AutoExportEvery) _app.Exports.SetEvery(every); }
+    }
+
+    public IReadOnlyList<FilterOption> AutoExportKeeps { get; } = new[]
+    {
+        new FilterOption("The newest 5", "5"),
+        new FilterOption("The newest 10", "10"),
+        new FilterOption("The newest 30", "30"),
+        new FilterOption("All of them", "0"),
+    };
+
+    public FilterOption? SelectedAutoExportKeep
+    {
+        get => AutoExportKeeps.FirstOrDefault(o => o.Value == S.AutoExportKeep.ToString()) ?? AutoExportKeeps[1];
+        set { if (int.TryParse(value?.Value, out int keep) && keep != S.AutoExportKeep) _app.Exports.SetKeep(keep); }
+    }
+
+    /// <summary>The last scheduled export and the next one, or why the last one failed.</summary>
+    public string AutoExportStatus
+    {
+        get
+        {
+            var exports = _app.Exports;
+            if (exports.IsRunning) return "Exporting…";
+            string last = S.LastAutoExport is { } at
+                ? $"Last export: {at:d MMM yyyy, HH:mm} ({S.LastAutoExportFile})."
+                : "No scheduled export yet.";
+            if (!S.AutoExport) return S.LastAutoExport == null ? "" : last;
+            if (S.LastAutoExportError is { } error) return $"The last try didn't work: {error} It tries again in a while. {last}";
+            if (exports.NextDue is { } next && S.LastAutoExport != null)
+                return $"{last} Next: {next:dddd d MMM}, around {next:HH:mm} (or soon after the app starts, if it's closed then).";
+            return last;
+        }
+    }
+
+    private async Task ExportAsync()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Filter = $"{App.AppName} export (*.zip)|*.zip",
+            FileName = ExportService.NewFileName(),
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var result = await _app.Exports.ExportAsync(dialog.FileName);
+            Dialogs.Info($"Exported everything: {result.Files:N0} files, {SizeText(result.Bytes)} before packing, to\n{result.Path}");
+        }
+        catch (Exception ex)
+        {
+            App.ReportError("Export failed", ex);
+        }
+    }
+
+    private void Import()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Filter = $"{App.AppName} export (*.zip)|*.zip",
+            InitialDirectory = Directory.Exists(AutoExportFolder) ? AutoExportFolder : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dialog.ShowDialog() != true) return;
+        ExportManifest manifest;
+        try
+        {
+            manifest = ExportService.ReadManifest(dialog.FileName);
+        }
+        catch (Exception ex)
+        {
+            App.ReportError("Couldn't read that export", ex);
+            return;
+        }
+        if (!Dialogs.Confirm($"Replace everything in {App.AppName} with the export from {manifest.Exported:d MMMM yyyy, HH:mm}?\n\n"
+                + "Your settings, stations and lists, songs, likes and ratings are replaced by the ones in the export. What you have now "
+                + "is kept in the data folder, in a \"Before import\" folder.\n\n"
+                + $"{App.AppName} restarts to finish.", "Import an export"))
+            return;
+        try
+        {
+            ExportService.PrepareImport(dialog.FileName);
+        }
+        catch (Exception ex)
+        {
+            App.ReportError("Couldn't import that export", ex);
+            return;
+        }
+        _app.RestartApp();
+    }
+
+    private void ChooseExportFolder()
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = "Choose where the exports go",
+            InitialDirectory = Directory.Exists(AutoExportFolder) ? AutoExportFolder : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dialog.ShowDialog() != true) return;
+        _app.Exports.SetFolder(dialog.FolderName);
+    }
+
+    private static string SizeText(long bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / (1024.0 * 1024):0.#} MB" : $"{Math.Max(1, bytes / 1024):N0} KB";
 
     private void ClearLibrary()
     {

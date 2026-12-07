@@ -184,6 +184,7 @@ public sealed class MainViewModel : ObservableObject
         FindCoverCommand = RelayCommand.From(() => Art.FindAnother(), () => Art.CanFindAnother);
         ToggleLikeCommand = RelayCommand.From(() => app.Liked.ToggleCurrent(), () => app.Liked.CanLikeCurrent);
         ToggleWidgetCommand = RelayCommand.From(() => _app.ToggleWidget());
+        ToggleWidgetModeCommand = RelayCommand.From(() => _app.SetWidgetMode(!_app.IsWidgetMode));
         ShowVisualizerCommand = RelayCommand.From(() => _app.ShowVisualizer());
         StartSleepCommand = new RelayCommand(p =>
         {
@@ -279,6 +280,9 @@ public sealed class MainViewModel : ObservableObject
     public ICommand ToggleFavoriteCurrentCommand { get; }
     public ICommand ToggleRecordCommand { get; }
     public ICommand ToggleWidgetCommand { get; }
+
+    /// <summary>Turns widget mode on or off (see <see cref="App.IsWidgetMode"/>).</summary>
+    public ICommand ToggleWidgetModeCommand { get; }
     public ICommand ShowVisualizerCommand { get; }
     public ICommand StartSleepCommand { get; }
     public ICommand CancelSleepCommand { get; }
@@ -297,7 +301,13 @@ public sealed class MainViewModel : ObservableObject
     public ICommand ToggleLikeCommand { get; }
 
     public bool IsWidgetVisible => _app.IsWidgetVisible;
-    public void RaiseWidgetVisibility() => OnPropertyChanged(nameof(IsWidgetVisible));
+    public bool IsWidgetMode => _app.IsWidgetMode;
+
+    public void RaiseWidgetVisibility()
+    {
+        OnPropertyChanged(nameof(IsWidgetVisible));
+        OnPropertyChanged(nameof(IsWidgetMode));
+    }
 
     /// <summary>The playing station is in the library and marked as a favorite.</summary>
     public bool IsCurrentFavorite => Player.CurrentStation is { } s && Library.IsInLibrary(s) && s.IsFavorite;

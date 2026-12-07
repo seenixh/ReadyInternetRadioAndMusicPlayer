@@ -130,9 +130,14 @@ public sealed class SettingsService
 
     public AppSettings Current { get; private set; } = new();
 
+    /// <summary>There were no settings to load: the app is running for the first time on this PC (for this user).</summary>
+    public bool IsFirstRun { get; private set; }
+
     public void Load()
     {
-        Current = JsonStore.Load<AppSettings>(AppPaths.SettingsFile) ?? new AppSettings();
+        var loaded = JsonStore.Load<AppSettings>(AppPaths.SettingsFile);
+        IsFirstRun = loaded == null && !File.Exists(AppPaths.SettingsFile);
+        Current = loaded ?? new AppSettings();
         Current.Alarm ??= new AlarmSettings();
         Current.Alarm.Days ??= new List<DayOfWeek>();
         Current.StationEqualizers ??= new();

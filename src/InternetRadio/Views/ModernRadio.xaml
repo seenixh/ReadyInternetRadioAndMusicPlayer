@@ -127,6 +127,23 @@
             <Setter Property="FontSize" Value="15" />
         </Style>
 
+        <!-- The title bar's keys (app mode): small keys like the ones under the screen -->
+        <Style x:Key="TitleKey" TargetType="Button" BasedOn="{StaticResource PanelKey}">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="21" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="5,0,0,0" />
+            <Setter Property="FontFamily" Value="{StaticResource Icons}" />
+            <Setter Property="FontSize" Value="10" />
+        </Style>
+        <Style x:Key="TitleCloseKey" TargetType="Button" BasedOn="{StaticResource TitleKey}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="#FFFF7468" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <!-- PLAY: a transport key that stays down, its symbol lit in the accent color, while the radio plays -->
         <Style x:Key="PlayKey" TargetType="Button" BasedOn="{StaticResource IconKey}">
             <Style.Triggers>
@@ -258,8 +275,10 @@
             <Grid.ContextMenu>
                 <ContextMenu />
             </Grid.ContextMenu>
-            <!-- Rows: map, meters, analyzer and equalizer above, the radio, then equalizer, analyzer, meters and map below -->
+            <!-- Rows: the title bar (app mode), map, meters, analyzer and equalizer above, the radio, then equalizer,
+                 analyzer, meters and map below -->
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -271,19 +290,50 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <controls:BrushedPlate x:Name="Plate" Grid.RowSpan="9" />
+            <controls:BrushedPlate x:Name="Plate" Grid.RowSpan="10" />
 
-            <controls:VuMeterDeck x:Name="Meters" Grid.Row="0" Margin="20,20,20,0" Visibility="Collapsed"
+            <!-- App mode: the title bar, a dark strip set into the top of the metal like the units' windows, with the app's
+                 name and keys for the library, minimize and close. Drag it, or any bare metal, to move the radio. What's in
+                 it keeps its size when the radio is resized (see RadioChrome). -->
+            <Border x:Name="TitleBar" Grid.Row="0" Margin="20,14,20,0" Visibility="Collapsed">
+                <Grid x:Name="TitleStrip" Height="32">
+                    <Border CornerRadius="7" BorderBrush="#C8000000" BorderThickness="1">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                <GradientStop Color="#FF2C2C30" Offset="0" />
+                                <GradientStop Color="#FF0A0A0C" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <Border CornerRadius="6" BorderBrush="#1AFFFFFF" BorderThickness="1" Margin="1" IsHitTestVisible="False" />
+                    <DockPanel Margin="10,0,6,0">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource TitleKey}" Content="&#xE8F1;" Click="TitleLibrary_Click"
+                                    ToolTip="Open the library" AutomationProperties.Name="Open the library" />
+                            <Button Style="{StaticResource TitleKey}" Content="&#xE921;" Click="TitleMinimize_Click"
+                                    ToolTip="Minimize" AutomationProperties.Name="Minimize" />
+                            <Button Style="{StaticResource TitleCloseKey}" Content="&#xE8BB;" Click="TitleClose_Click"
+                                    ToolTip="Close" AutomationProperties.Name="Close" />
+                        </StackPanel>
+                        <Image Source="pack://application:,,,/Assets/radio-small.png" Width="16" Height="16" VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock Text="Ready Radio" Margin="8,0,0,1" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource InkSoft}" />
+                    </DockPanel>
+                </Grid>
+            </Border>
+
+            <controls:VuMeterDeck x:Name="Meters" Grid.Row="2" Margin="20,20,20,0" Visibility="Collapsed"
                                   AutomationProperties.Name="VU meters" />
-            <controls:SpectrumDeck x:Name="Spectrum" Grid.Row="1" Margin="20,20,20,0" Visibility="Collapsed"
+            <controls:SpectrumDeck x:Name="Spectrum" Grid.Row="3" Margin="20,20,20,0" Visibility="Collapsed"
                                    AutomationProperties.Name="Spectrum analyzer" />
-            <controls:EqualizerDeck x:Name="Equalizer" Grid.Row="5" Margin="20,0,20,20" Visibility="Collapsed"
+            <controls:EqualizerDeck x:Name="Equalizer" Grid.Row="6" Margin="20,0,20,20" Visibility="Collapsed"
                                     AutomationProperties.Name="Equalizer" />
-            <controls:MapDeck x:Name="WorldMapDeck" Grid.Row="0" Margin="20,20,20,0" Visibility="Collapsed"
+            <controls:MapDeck x:Name="WorldMapDeck" Grid.Row="1" Margin="20,20,20,0" Visibility="Collapsed"
                               AutomationProperties.Name="World map" />
 
             <!-- ============ The radio: one LCD screen behind glass ============ -->
-            <Grid x:Name="RadioPart" Grid.Row="4" Margin="20" Height="254">
+            <Grid x:Name="RadioPart" Grid.Row="5" Margin="20" Height="254">
                 <!-- The bezel: a dark frame like the meters' windows -->
                 <Border CornerRadius="10" BorderBrush="#C8000000" BorderThickness="1">
                     <Border.Background>
