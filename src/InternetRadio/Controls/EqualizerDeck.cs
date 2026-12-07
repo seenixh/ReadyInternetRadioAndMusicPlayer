@@ -627,15 +627,14 @@ public sealed class EqualizerDeck : FrameworkElement
 
     private void DrawKeys()
     {
-        var plate = Plate;
         using var dc = _keys.RenderOpen();
-        foreach (var (key, r) in Keys) DrawKey(dc, r, plate, _pressed == key);
+        foreach (var (key, r) in Keys) DrawKey(dc, r, _pressed == key);
 
         DrawLamp(dc, KeyMiddle(Switch.In), Green, _state.On);
         DrawLamp(dc, KeyMiddle(Switch.LowCut), Amber, _state.LowCut);
         DrawLamp(dc, KeyMiddle(Switch.Fbq), Red, _state.Fbq);
 
-        var ink = Brush(plate.Light ? Hex(0x2E2E34) : Hex(0xC4C4CC));
+        var ink = Brush(KeyInk);
         DrawCentered(dc, Text($"±{_state.Range}", 8, ink, FontWeights.Bold), KeyMiddle(Switch.Range));
         DrawCentered(dc, Text("0 dB", 7.5, ink, FontWeights.Bold), KeyMiddle(Switch.Flat));
         // PRESET: a "next" arrow
@@ -658,17 +657,15 @@ public sealed class EqualizerDeck : FrameworkElement
         return new Point(r.X + r.Width / 2, r.Y + r.Height / 2 + (_pressed == key ? 1 : 0));
     }
 
-    private static void DrawKey(DrawingContext dc, Rect r, PlateColors plate, bool pressed)
+    private static void DrawKey(DrawingContext dc, Rect r, bool pressed)
     {
-        if (!pressed)
+        if (pressed)
         {
-            dc.DrawRoundedRectangle(Brush(Color.FromArgb(0x40, 0, 0, 0)), null, new Rect(r.X + 0.5, r.Y + 2, r.Width - 1, r.Height), 4, 4);
-            DrawButton(dc, r, plate);
+            DrawButtonDown(dc, r);
             return;
         }
-        r.Offset(0, 1);
-        dc.DrawRoundedRectangle(Vertical(Mix(plate.ButtonBottom, Colors.Black, 0.12), Mix(plate.ButtonTop, Colors.Black, 0.08)),
-            Pen(Color.FromArgb(0x9C, 0, 0, 0), 1), r, 4, 4);
+        dc.DrawRoundedRectangle(Brush(Color.FromArgb(0x40, 0, 0, 0)), null, new Rect(r.X + 0.5, r.Y + 2, r.Width - 1, r.Height), 4, 4);
+        DrawButton(dc, r);
     }
 
     /// <summary>A round indicator lamp, lit or dark, in the middle of a key.</summary>

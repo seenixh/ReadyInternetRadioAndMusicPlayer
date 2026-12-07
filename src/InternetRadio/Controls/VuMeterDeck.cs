@@ -452,7 +452,10 @@ public sealed class VuMeterDeck : FrameworkElement
 
     // ------------------------------------------------------------------ drawing
 
-    internal sealed record PlateColors(Color Top, Color Middle, Color Bottom, Color Label, Color ButtonTop, Color ButtonBottom, bool Light);
+    internal sealed record PlateColors(Color Top, Color Middle, Color Bottom, Color Label, bool Light);
+
+    /// <summary>The keys on every unit: always dark, with light markings, whatever the panel is made of.</summary>
+    internal static readonly Color KeyTop = Hex(0x3B3B40), KeyBottom = Hex(0x1E1E22), KeyInk = Hex(0xC4C4CC);
 
     private sealed record FaceColors(Brush Background, Color Scale, Color Red, Color Dim, Color Needle, double GlowAlpha, double NeedleShadow);
 
@@ -461,9 +464,9 @@ public sealed class VuMeterDeck : FrameworkElement
 
     internal static PlateColors ThemePlate(VuPlate plate) => plate switch
     {
-        VuPlate.Silver => new(Hex(0xF2F2F2), Hex(0xD9D9D9), Hex(0xC0C0C0), Hex(0x4A4A50), Hex(0xFFFFFF), Hex(0xCBCBCB), true),
-        VuPlate.Violet => new(Hex(0x2D1A40), Hex(0x1D1029), Hex(0x120A1B), Hex(0xA98AC6), Hex(0x3E2A57), Hex(0x211530), false),
-        _ => new(Hex(0x2E2E31), Hex(0x1D1D20), Hex(0x131315), Hex(0x8E8E95), Hex(0x3B3B40), Hex(0x1E1E22), false),
+        VuPlate.Silver => new(Hex(0xF2F2F2), Hex(0xD9D9D9), Hex(0xC0C0C0), Hex(0x4A4A50), true),
+        VuPlate.Violet => new(Hex(0x2D1A40), Hex(0x1D1029), Hex(0x120A1B), Hex(0xA98AC6), false),
+        _ => new(Hex(0x2E2E31), Hex(0x1D1D20), Hex(0x131315), Hex(0x8E8E95), false),
     };
 
     private static FaceColors FaceFor(VuTheme t) => t.Face switch
@@ -517,12 +520,12 @@ public sealed class VuMeterDeck : FrameworkElement
         for (int i = 0; i < 2; i++) DrawMeter(dc, i, face);
 
         // Power and mode buttons, each with its name engraved underneath
-        DrawButton(dc, PowerButton, plate);
-        DrawButton(dc, ModeButton, plate);
+        DrawButton(dc, PowerButton);
+        DrawButton(dc, ModeButton);
         var label = Brush(plate.Label);
         DrawCentered(dc, Text("POWER", 7.5, label, FontWeights.Bold), new Point(Center(PowerButton).X, PowerButton.Bottom + 9));
         DrawCentered(dc, Text("MODE", 7.5, label, FontWeights.Bold), new Point(Center(ModeButton).X, ModeButton.Bottom + 9));
-        DrawCentered(dc, Text(_toneMode ? "B / T" : "L / R", 7.5, label, FontWeights.Bold), Center(ModeButton));
+        DrawCentered(dc, Text(_toneMode ? "B / T" : "L / R", 7.5, Brush(KeyInk), FontWeights.Bold), Center(ModeButton));
     }
 
     private void DrawMeter(DrawingContext dc, int i, FaceColors face)
@@ -688,11 +691,19 @@ public sealed class VuMeterDeck : FrameworkElement
         }), null, at, radius, radius);
     }
 
-    internal static void DrawButton(DrawingContext dc, Rect r, PlateColors plate)
+    /// <summary>A key standing up off the panel.</summary>
+    internal static void DrawButton(DrawingContext dc, Rect r)
     {
-        dc.DrawRoundedRectangle(Vertical(plate.ButtonTop, plate.ButtonBottom), Pen(Color.FromArgb(0x8C, 0, 0, 0), 1), r, 4, 4);
-        dc.DrawLine(Pen(Color.FromArgb(plate.Light ? (byte)0xE0 : (byte)0x26, 255, 255, 255), 1),
-            new Point(r.X + 3, r.Y + 1.5), new Point(r.Right - 3, r.Y + 1.5));
+        dc.DrawRoundedRectangle(Vertical(KeyTop, KeyBottom), Pen(Color.FromArgb(0x8C, 0, 0, 0), 1), r, 4, 4);
+        dc.DrawLine(Pen(Color.FromArgb(0x26, 255, 255, 255), 1), new Point(r.X + 3, r.Y + 1.5), new Point(r.Right - 3, r.Y + 1.5));
+    }
+
+    /// <summary>A key held down: a pixel lower, with no shadow, its face darkened and the light reversed.</summary>
+    internal static void DrawButtonDown(DrawingContext dc, Rect r)
+    {
+        r.Offset(0, 1);
+        dc.DrawRoundedRectangle(Vertical(Mix(KeyBottom, Colors.Black, 0.12), Mix(KeyTop, Colors.Black, 0.08)),
+            Pen(Color.FromArgb(0x9C, 0, 0, 0), 1), r, 4, 4);
     }
 
     internal static void DrawScrew(DrawingContext dc, Point c, bool light, double angle)

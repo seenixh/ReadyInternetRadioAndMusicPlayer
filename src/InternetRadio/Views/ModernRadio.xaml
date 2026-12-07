@@ -54,7 +54,7 @@
             <Setter Property="Foreground" Value="{DynamicResource InkSoft}" />
         </Style>
 
-        <!-- The panel's key colors, like the equalizer's keys (set from the panel's finish in code) -->
+        <!-- The keys' colors, the same as the equalizer's: always dark, whatever the panel's finish -->
         <LinearGradientBrush x:Key="KeyFace" StartPoint="0,0" EndPoint="0,1">
             <GradientStop Color="#FF3B3B40" Offset="0" />
             <GradientStop Color="#FF1E1E22" Offset="1" />

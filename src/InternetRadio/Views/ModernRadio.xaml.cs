@@ -77,7 +77,6 @@ public partial class ModernRadio : Window, IRadioWidget
         _art.PropertyChanged += OnArtChanged;
         _vis.PropertyChanged += OnVisualizerChanged;
         vm.Player.PropertyChanged += OnPlayerChanged;
-        PanelFinish.Changed += OnFinishChanged;
 
         Meters.GainSource = () => _vm.Player.OutputGain;
         Meters.PowerClicked += (_, _) => _vm.Power();
@@ -151,21 +150,7 @@ public partial class ModernRadio : Window, IRadioWidget
         Plate.ThemeKey = App.Instance.Settings.Current.VuMeterTheme;
         Plate.Grooves = App.Instance.Settings.Current.WidgetGrooves;
         Tuner.Ink = Colors.White;
-        ApplyKeyColors();
     }
-
-    /// <summary>The keys on the screen are the panel's keys, in its finish, like the equalizer's.</summary>
-    private void ApplyKeyColors()
-    {
-        var plate = VuMeterDeck.PlateFor(VuTheme.Find(App.Instance.Settings.Current.VuMeterTheme).Plate);
-        Resources["KeyFace"] = Frozen(new LinearGradientBrush(plate.ButtonTop, plate.ButtonBottom, 90));
-        Resources["KeyFacePressed"] = Frozen(new LinearGradientBrush(
-            VuMeterDeck.Mix(plate.ButtonBottom, Colors.Black, 0.12), VuMeterDeck.Mix(plate.ButtonTop, Colors.Black, 0.08), 90));
-        Resources["KeyShine"] = Frozen(new SolidColorBrush(Color.FromArgb(plate.Light ? (byte)0xE0 : (byte)0x26, 255, 255, 255)));
-        Resources["KeyInk"] = Frozen(new SolidColorBrush(plate.Light ? Color.FromRgb(0x2E, 0x2E, 0x34) : Color.FromRgb(0xC4, 0xC4, 0xCC)));
-    }
-
-    private void OnFinishChanged(object? sender, EventArgs e) => ApplyKeyColors();
 
     /// <summary>Tells the plate where each unit sits, so it can stamp the grooves between them.</summary>
     private void UpdateSeams()
@@ -204,7 +189,6 @@ public partial class ModernRadio : Window, IRadioWidget
         _art.PropertyChanged -= OnArtChanged;
         _vis.PropertyChanged -= OnVisualizerChanged;
         _vm.Player.PropertyChanged -= OnPlayerChanged;
-        PanelFinish.Changed -= OnFinishChanged;
         base.OnClosed(e);
     }
 

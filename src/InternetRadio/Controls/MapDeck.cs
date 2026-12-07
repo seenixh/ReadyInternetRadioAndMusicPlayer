@@ -206,13 +206,12 @@ public sealed class MapDeck : FrameworkElement
 
     private void DrawKeys()
     {
-        var plate = Plate;
-        var ink = Brush(plate.Light ? Hex(0x2E2E34) : Hex(0xC4C4CC));
+        var ink = Brush(KeyInk);
         using var dc = _keys.RenderOpen();
         foreach (var (key, rect) in Keys)
         {
             bool down = _pressed == key;
-            DrawKey(dc, rect, plate, down);
+            DrawKey(dc, rect, down);
             var r = rect;
             if (down) r.Offset(0, 1);
             var c = new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
@@ -243,17 +242,15 @@ public sealed class MapDeck : FrameworkElement
         }
     }
 
-    private static void DrawKey(DrawingContext dc, Rect r, PlateColors plate, bool pressed)
+    private static void DrawKey(DrawingContext dc, Rect r, bool pressed)
     {
-        if (!pressed)
+        if (pressed)
         {
-            dc.DrawRoundedRectangle(Brush(Color.FromArgb(0x40, 0, 0, 0)), null, new Rect(r.X + 0.5, r.Y + 2, r.Width - 1, r.Height), 4, 4);
-            DrawButton(dc, r, plate);
+            DrawButtonDown(dc, r);
             return;
         }
-        r.Offset(0, 1);
-        dc.DrawRoundedRectangle(Vertical(Mix(plate.ButtonBottom, Colors.Black, 0.12), Mix(plate.ButtonTop, Colors.Black, 0.08)),
-            Pen(Color.FromArgb(0x9C, 0, 0, 0), 1), r, 4, 4);
+        dc.DrawRoundedRectangle(Brush(Color.FromArgb(0x40, 0, 0, 0)), null, new Rect(r.X + 0.5, r.Y + 2, r.Width - 1, r.Height), 4, 4);
+        DrawButton(dc, r);
     }
 
     private static void DrawLamp(DrawingContext dc, Point at, bool lit)
