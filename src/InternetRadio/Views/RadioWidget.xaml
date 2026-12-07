@@ -145,6 +145,25 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- Feet, like a cabinet's: each piece stands on them, on the one below or on the desk. They show
+             FootDrop px below the piece, which is the gap left between stacked pieces, so the feet meet the one below. -->
+        <Style x:Key="Foot" TargetType="Border">
+            <Setter Property="Width" Value="56" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="CornerRadius" Value="0,0,6,6" />
+            <Setter Property="Background" Value="#1E1009" />
+            <Setter Property="VerticalAlignment" Value="Bottom" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <Style x:Key="LeftFoot" TargetType="Border" BasedOn="{StaticResource Foot}">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Margin" Value="70,0,0,-9" />
+        </Style>
+        <Style x:Key="RightFoot" TargetType="Border" BasedOn="{StaticResource Foot}">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="Margin" Value="0,0,70,-9" />
+        </Style>
     </Window.Resources>
 
     <Grid x:Name="Root" Margin="16,12,16,18">
@@ -170,6 +189,9 @@
             <Grid.ContextMenu>
                 <ContextMenu />
             </Grid.ContextMenu>
+            <!-- Feet: it stands on the piece below, like the radio -->
+            <Border Style="{StaticResource LeftFoot}" />
+            <Border Style="{StaticResource RightFoot}" />
             <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
@@ -189,6 +211,9 @@
             <Grid.ContextMenu>
                 <ContextMenu />
             </Grid.ContextMenu>
+            <!-- Feet: it stands on the piece below, like the radio -->
+            <Border Style="{StaticResource LeftFoot}" />
+            <Border Style="{StaticResource RightFoot}" />
             <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
@@ -209,6 +234,9 @@
             <Grid.ContextMenu>
                 <ContextMenu />
             </Grid.ContextMenu>
+            <!-- Feet: it stands on the piece below, like the radio -->
+            <Border Style="{StaticResource LeftFoot}" />
+            <Border Style="{StaticResource RightFoot}" />
             <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
@@ -228,6 +256,9 @@
             <Grid.ContextMenu>
                 <ContextMenu />
             </Grid.ContextMenu>
+            <!-- Feet: it stands on the piece below, like the radio -->
+            <Border Style="{StaticResource LeftFoot}" />
+            <Border Style="{StaticResource RightFoot}" />
             <Border CornerRadius="8" CacheMode="BitmapCache" Background="#2A160A">
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="20" ShadowDepth="6" Direction="270" Opacity="0.55" />
@@ -243,8 +274,8 @@
 
         <Grid x:Name="RadioPart" Grid.Row="4">
         <!-- Feet -->
-        <Border Width="56" Height="14" CornerRadius="0,0,6,6" Background="#1E1009" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="70,0,0,-9" />
-        <Border Width="56" Height="14" CornerRadius="0,0,6,6" Background="#1E1009" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,70,-9" />
+        <Border Style="{StaticResource LeftFoot}" />
+        <Border Style="{StaticResource RightFoot}" />
 
         <!-- Shadow -->
         <Border Width="600" Height="330" CornerRadius="34" Background="#2A160A">

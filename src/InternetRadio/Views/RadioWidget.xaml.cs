@@ -105,6 +105,9 @@ public partial class RadioWidget : Window, IRadioWidget
 
     // ------------------------------------------------------------------ window management
 
+    /// <summary>How far the feet show below each piece: the gap between stacked pieces, so each stands on the next.</summary>
+    private const double FootDrop = 9;
+
     public void ApplyLayoutSettings()
     {
         var s = App.Instance.Settings.Current;
@@ -123,7 +126,13 @@ public partial class RadioWidget : Window, IRadioWidget
         MapPlate.ThemeKey = s.VuMeterTheme;
         MapButton.ToolTip = s.WidgetMap ? "Hide the world map (W)" : "Show the world map (W)";
         WidgetUnits.Apply(this, RadioPart, MeterHost, Meters, SpectrumHost, Spectrum, EqualizerHost, Equalizer, MapHost, WorldMapDeck,
-            above: new Thickness(0, 0, 0, 14), below: new Thickness(0, 14, 0, 0));
+            above: new Thickness(0, 0, 0, FootDrop), below: new Thickness(0, FootDrop, 0, 0));
+        // The lowest piece stands on its feet too: they hang below it, so leave room for them in the layout or the
+        // scaled window cuts them off
+        var pieces = new FrameworkElement[] { MapHost, MeterHost, SpectrumHost, EqualizerHost, RadioPart };
+        var lowest = pieces.Where(p => p.Visibility == Visibility.Visible).MaxBy(Grid.GetRow);
+        RadioPart.Margin = new Thickness();
+        if (lowest != null) lowest.Margin = new Thickness(0, lowest.Margin.Top, 0, FootDrop);
         _backlight?.Refresh();
     }
 

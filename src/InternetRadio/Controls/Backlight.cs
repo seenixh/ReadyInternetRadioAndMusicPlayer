@@ -428,7 +428,11 @@ public sealed class Backlight : IDisposable
         {
             Log.Error("Backlight couldn't trace the radio", ex);
         }
-        if (any) return solid;
+        if (any)
+        {
+            CloseGaps(solid, width, height, (int)Math.Ceiling(24 * Math.Clamp(Settings.WidgetScale, 0.5, 2.0) * dpi / Quarter));
+            return solid;
+        }
 
         // Couldn't see it: a rounded box just inside the window
         int inset = Math.Max(1, (int)Math.Round(18 * dpi / Quarter));
@@ -436,6 +440,27 @@ public sealed class Backlight : IDisposable
             for (int x = inset; x < width - inset; x++)
                 solid[y * width + x] = true;
         return solid;
+    }
+
+    /// <summary>
+    /// Counts the narrow gaps between pieces stacked one on another (the radio and the units above and below it) as
+    /// part of the stack, so the strip lights only around the outside of the stack and not between its pieces. A gap is
+    /// a run of clear points, at most <paramref name="longest"/> long, with the stack both above and below it.
+    /// </summary>
+    private static void CloseGaps(bool[] solid, int width, int height, int longest)
+    {
+        for (int x = 0; x < width; x++)
+        {
+            int lastSolid = -1;
+            for (int y = 0; y < height; y++)
+            {
+                if (!solid[y * width + x]) continue;
+                int gap = y - lastSolid - 1;
+                if (lastSolid >= 0 && gap > 0 && gap <= longest)
+                    for (int fill = lastSolid + 1; fill < y; fill++) solid[fill * width + x] = true;
+                lastSolid = y;
+            }
+        }
     }
 
     /// <summary>

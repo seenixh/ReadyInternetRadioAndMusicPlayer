@@ -939,8 +939,8 @@ public sealed class BrushedPlate : FrameworkElement
 
     /// <summary>
     /// A wooden panel, polished like the vintage radio's cabinet: the wood shading softly from corner to corner, a
-    /// faint grain slanting across it, a varnish shine along the top and a rim catching the light above and in shadow
-    /// below. The grain is the same size on every panel, whatever its size, as it is on the cabinet.
+    /// faint grain running almost level across it, a varnish shine along the top and a rim catching the light above
+    /// and in shadow below. The grain is the same size and slant on every panel, whatever its size, as on the cabinet.
     /// </summary>
     private static void DrawWood(DrawingContext dc, Rect r, double radius, Geometry shape, PanelFinish wood)
     {
@@ -952,27 +952,28 @@ public sealed class BrushedPlate : FrameworkElement
             {
                 new GradientStop(light, 0),
                 new GradientStop(main, 0.38),
-                new GradientStop(PanelFinish.Mix(main, light, 0.5), 0.62),
+                new GradientStop(wood.Highlight ?? PanelFinish.Mix(main, light, 0.5), 0.62),
                 new GradientStop(dark, 1),
             },
         }), null, shape);
 
         dc.PushClip(shape);
-        // The grain: soft dark streaks and paler ones, slanting slightly, in the wood's own dark on light woods
+        // The grain: soft dark streaks and paler ones, in the wood's own dark on light woods. The cabinet's grain is
+        // set relative to its 594 x 324 face, which stretches it nearly level; these steps are that grain in pixels.
         var streak = wood.Light ? PanelFinish.Mix(dark, Colors.Black, 0.5) : Colors.Black;
         dc.PushOpacity(0.16);
-        dc.DrawRectangle(Grain(r, new Vector(9, 24.75),
+        dc.DrawRectangle(Grain(r, new Vector(2.72, 24.98),
             (streak, 0), (VuMeterDeck.WithAlpha(streak, 0), 0.35), (VuMeterDeck.WithAlpha(streak, 0x40), 0.6), (VuMeterDeck.WithAlpha(streak, 0), 1)), null, r);
         dc.Pop();
         var pale = Color.FromRgb(0xFF, 0xE0, 0xB0);
         dc.PushOpacity(0.10);
-        dc.DrawRectangle(Grain(r, new Vector(-12, 62.7),
+        dc.DrawRectangle(Grain(r, new Vector(-3.56, 62.04),
             (pale, 0), (VuMeterDeck.WithAlpha(pale, 0), 0.5), (Color.FromArgb(0, 0, 0, 0), 1)), null, r);
         dc.Pop();
 
-        // Varnish: a shine across the top of the board
+        // Varnish: a shine across the top of the board, curving away at its lower corners like the cabinet's
         double shine = Math.Min(130, r.Height * 0.4);
-        dc.DrawRectangle(VuMeterDeck.Frozen(new LinearGradientBrush
+        dc.DrawGeometry(VuMeterDeck.Frozen(new LinearGradientBrush
         {
             StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
             GradientStops =
@@ -980,21 +981,48 @@ public sealed class BrushedPlate : FrameworkElement
                 new GradientStop(Color.FromArgb(wood.Light ? (byte)0x50 : (byte)0x3C, 255, 255, 255), 0),
                 new GradientStop(Color.FromArgb(0, 255, 255, 255), 1),
             },
-        }), null, new Rect(r.X, r.Y, r.Width, shine));
+        }), null, Shine(new Rect(r.X, r.Y, r.Width, shine), radius, 120 * shine / 130));
         dc.Pop();
 
-        // The rim: lit along the top, in shadow along the bottom
+        // The rim: lit along the top, in shadow along the bottom, as thick as the cabinet's
         var rim = VuMeterDeck.Frozen(new LinearGradientBrush
         {
             StartPoint = new Point(0, 0), EndPoint = new Point(0, 1),
             GradientStops =
             {
-                new GradientStop(PanelFinish.Mix(light, Colors.White, 0.2), 0),
-                new GradientStop(PanelFinish.Mix(dark, Colors.Black, 0.25), 1),
+                new GradientStop(wood.RimTop ?? PanelFinish.Mix(light, Colors.White, 0.2), 0),
+                new GradientStop(wood.RimBottom ?? PanelFinish.Mix(dark, Colors.Black, 0.25), 1),
             },
         });
-        dc.DrawGeometry(null, VuMeterDeck.Frozen(new Pen(rim, 2)),
-            VuMeterDeck.Frozen(new RectangleGeometry(new Rect(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), radius - 1, radius - 1)));
+        dc.DrawGeometry(null, VuMeterDeck.Frozen(new Pen(rim, 3)),
+            VuMeterDeck.Frozen(new RectangleGeometry(new Rect(r.X + 1.5, r.Y + 1.5, r.Width - 3, r.Height - 3), radius - 1.5, radius - 1.5)));
+    }
+
+    /// <summary>
+    /// The varnish's shine: rounded like the board at the top and curving away at the bottom, as the cabinet's is.
+    /// Where the corners on a side need more than the side, they share it, as a Border's corners do.
+    /// </summary>
+    private static Geometry Shine(Rect r, double top, double bottom)
+    {
+        double share = Math.Min(1, r.Height / (top + bottom));
+        double topY = top * share, bottomY = bottom * share;
+        top = Math.Min(top, r.Width / 2);
+        bottom = Math.Min(bottom, r.Width / 2);
+        var g = new StreamGeometry();
+        using (var c = g.Open())
+        {
+            c.BeginFigure(new Point(r.Left + top, r.Top), true, true);
+            c.LineTo(new Point(r.Right - top, r.Top), false, false);
+            c.ArcTo(new Point(r.Right, r.Top + topY), new Size(top, topY), 0, false, SweepDirection.Clockwise, false, false);
+            c.LineTo(new Point(r.Right, r.Bottom - bottomY), false, false);
+            c.ArcTo(new Point(r.Right - bottom, r.Bottom), new Size(bottom, bottomY), 0, false, SweepDirection.Clockwise, false, false);
+            c.LineTo(new Point(r.Left + bottom, r.Bottom), false, false);
+            c.ArcTo(new Point(r.Left, r.Bottom - bottomY), new Size(bottom, bottomY), 0, false, SweepDirection.Clockwise, false, false);
+            c.LineTo(new Point(r.Left, r.Top + topY), false, false);
+            c.ArcTo(new Point(r.Left + top, r.Top), new Size(top, topY), 0, false, SweepDirection.Clockwise, false, false);
+        }
+        g.Freeze();
+        return g;
     }
 
     /// <summary>Bands of grain repeating across the board, one band every <paramref name="step"/> pixels.</summary>

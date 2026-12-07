@@ -37,8 +37,10 @@ public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color
         Wood("Birch", "Birch", 0xF6EAD2, 0xE9D5B0, 0xCDB088, 0x3A2E1E, true),
         Wood("Oak", "Light oak", 0xE8C792, 0xD2A767, 0xAA8350, 0x34230F, true),
         Wood("Pine", "Pine", 0xF2D6A0, 0xE2B872, 0xB88A4E, 0x3A2410, true),
-        // Dark woods; walnut is the vintage radio's cabinet
-        Wood("Walnut", "Walnut", 0x8C5531, 0x6C3B1E, 0x4A2510, 0xECD8BC, false),
+        // Dark woods. The vintage radio's own cabinet comes first: its wood, its grain and its polish, to the color
+        Wood("Cabinet", "Vintage radio cabinet", 0x8C5531, 0x6C3B1E, 0x4A2510, 0xECD8BC, false) with
+            { Highlight = Hex(0x7D4826), RimTop = Hex(0xA8724A), RimBottom = Hex(0x3A1E0D) },
+        Wood("Walnut", "Walnut", 0x7E5B3E, 0x5C3F28, 0x3B2717, 0xE8D8C4, false),
         Wood("Mahogany", "Mahogany", 0x924A33, 0x6E3021, 0x4A1F12, 0xF2D6C8, false),
         Wood("Rosewood", "Rosewood", 0x6E3626, 0x4A2016, 0x30150E, 0xEED2C4, false),
         Wood("Ebony", "Ebony", 0x403833, 0x28221F, 0x1A1614, 0xD8D0C8, false),
@@ -60,6 +62,14 @@ public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color
         Current = finish;
         Changed?.Invoke(null, EventArgs.Empty);
     }
+
+    /// <summary>A wood's tone between its main and its darkest, where the light catches it again; mixed when not set.</summary>
+    public Color? Highlight { get; init; }
+
+    /// <summary>The colors of a wood's rim, lit at the top and in shadow at the bottom; from the wood when not set.</summary>
+    public Color? RimTop { get; init; }
+
+    public Color? RimBottom { get; init; }
 
     internal VuMeterDeck.PlateColors Plate => new(Top, Middle, Bottom, Label, Light);
 
