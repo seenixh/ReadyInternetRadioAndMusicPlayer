@@ -65,12 +65,17 @@
             <GradientStop Color="#1C0F06" Offset="1" />
         </LinearGradientBrush>
 
+        <!-- The ink on the piano keys and on the round buttons; the radio's text color takes them over when
+             it's chosen for the keys (a deeper shade of it on the cream keys) -->
+        <SolidColorBrush x:Key="KeyText" Color="#4A2E14" />
+        <SolidColorBrush x:Key="ChromeInk" Color="#F6E6C4" />
+
         <!-- Ivory piano-key push buttons -->
         <Style x:Key="KeyButton" TargetType="Button">
             <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="52" />
             <Setter Property="Margin" Value="1.5,0" />
-            <Setter Property="Foreground" Value="#4A2E14" />
+            <Setter Property="Foreground" Value="{DynamicResource KeyText}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
@@ -126,7 +131,7 @@
             <Setter Property="Margin" Value="4,0,0,0" />
             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
             <Setter Property="FontSize" Value="8.5" />
-            <Setter Property="Foreground" Value="#F6E6C4" />
+            <Setter Property="Foreground" Value="{DynamicResource ChromeInk}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">

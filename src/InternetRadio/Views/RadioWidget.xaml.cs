@@ -81,6 +81,9 @@ public partial class RadioWidget : Window, IRadioWidget
         ApplyLayoutSettings();
         ApplyFinish();
         PanelFinish.Changed += OnFinishChanged;
+        RadioText.Watch();
+        RadioText.Changed += OnTextColorChanged;
+        ApplyTextColor();
         UpdateOnState(animate: false);
         UpdateRecLamp();
 
@@ -173,7 +176,35 @@ public partial class RadioWidget : Window, IRadioWidget
         _vm.Recorder.PropertyChanged -= OnRecorderChanged;
         _vm.Art.PropertyChanged -= OnArtChanged;
         PanelFinish.Changed -= OnFinishChanged;
+        RadioText.Changed -= OnTextColorChanged;
         base.OnClosed(e);
+    }
+
+    // ------------------------------------------------------------------ text color
+
+    private static readonly Color OwnLine = Color.FromRgb(0xD9, 0x9A, 0x4A), OwnGlow = Color.FromRgb(0xFF, 0x8A, 0x1A),
+        OwnKeyText = Color.FromRgb(0x4A, 0x2E, 0x14), OwnChrome = Color.FromRgb(0xF6, 0xE6, 0xC4);
+
+    private void OnTextColorChanged(object? sender, EventArgs e) => ApplyTextColor();
+
+    /// <summary>
+    /// The display's text takes the chosen color (amber is the radio's own), with its glow and a dimmer second line.
+    /// When the keys take it too, the cream piano keys get a deeper shade of it and the round buttons the color itself.
+    /// </summary>
+    private void ApplyTextColor()
+    {
+        var chosen = RadioText.Text;
+        var name = chosen ?? RadioText.VintageOwn;
+        NameText.Foreground = Frozen(new SolidColorBrush(name));
+        NameText.Effect = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            ShadowDepth = 0, BlurRadius = 7, Opacity = 0.75,
+            Color = chosen is { } glow ? RadioText.Mix(glow, Colors.Black, 0.1) : OwnGlow,
+        };
+        LineText.Foreground = Frozen(new SolidColorBrush(chosen is { } line ? RadioText.Mix(line, Colors.Black, 0.15) : OwnLine));
+        var keys = RadioText.KeyInk;
+        Resources["KeyText"] = Frozen(new SolidColorBrush(keys is { } onCream ? RadioText.OnCream(onCream) : OwnKeyText));
+        Resources["ChromeInk"] = Frozen(new SolidColorBrush(keys ?? OwnChrome));
     }
 
     // ------------------------------------------------------------------ panel finish

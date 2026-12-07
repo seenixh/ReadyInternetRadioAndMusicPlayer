@@ -671,6 +671,14 @@ public sealed class SettingsPageViewModel : ObservableObject
             System.IO.Directory.CreateDirectory(AppPaths.PresetsDir);
             Shell.Open(AppPaths.PresetsDir);
         });
+        PickTextColorCommand = RelayCommand.From(() => Views.TextColorWindow.Open(app.MainWindow));
+        // The radio's menu and the color wheel change the same settings; show them once the change is done
+        Controls.RadioText.SettingChanged += (_, _) => app.Dispatcher.BeginInvoke(() =>
+        {
+            SyncTextColors();
+            OnPropertyChanged(nameof(RadioKeysMatchText));
+        });
+        SyncTextColors();
         BacklightSwatches = Controls.Backlight.Colors.Select(c => new BacklightSwatch(c, this)).ToList();
         UseBacklightSetCommand = new RelayCommand(p =>
         {
@@ -1039,6 +1047,51 @@ public sealed class SettingsPageViewModel : ObservableObject
                 f.Kind == Controls.FinishKind.Wood ? $"{f.Name} ({(f.Light ? "light" : "dark")} wood)" : f.Name, f.Key)))
             .ToList();
 
+    /// <summary>The radio's text color: its own, the album art's, a ready-made color, or the one picked on the wheel.</summary>
+    private static readonly FilterOption[] TextColorChoices =
+        new[]
+        {
+            new FilterOption("Default (the radio's own)", Controls.RadioText.DefaultKey),
+            new FilterOption("Match the album art", Controls.RadioText.AlbumKey),
+        }
+        .Concat(Controls.RadioText.Presets.Select(p => new FilterOption(p.Name, Controls.RadioText.ToHex(p.Color))))
+        .ToArray();
+
+    private readonly ObservableCollection<FilterOption> _textColors = new(TextColorChoices);
+
+    public IReadOnlyList<FilterOption> TextColors => _textColors;
+
+    /// <summary>
+    /// Brings the list up to date with the setting: a color from the wheel joins it, the choice moves, and only then
+    /// does a color that's no longer in use leave, so the box never loses its choice on the way.
+    /// </summary>
+    private void SyncTextColors()
+    {
+        var key = Controls.RadioText.Key;
+        if (!_textColors.Any(o => o.Value == key)) _textColors.Add(new FilterOption($"Your color ({key})", key));
+        OnPropertyChanged(nameof(SelectedTextColor));
+        for (int i = _textColors.Count - 1; i >= TextColorChoices.Length; i--)
+            if (_textColors[i].Value != key) _textColors.RemoveAt(i);
+    }
+
+    public FilterOption? SelectedTextColor
+    {
+        get => _textColors.FirstOrDefault(o => o.Value == Controls.RadioText.Key) ?? _textColors[0];
+        set
+        {
+            if (value?.Value == null || value.Value == Controls.RadioText.Key) return;
+            Controls.RadioText.Use(value.Value);
+        }
+    }
+
+    public bool RadioKeysMatchText
+    {
+        get => S.RadioKeysMatchText;
+        set { if (value != S.RadioKeysMatchText) Controls.RadioText.UseKeys(value); }
+    }
+
+    public ICommand PickTextColorCommand { get; }
+
     public FilterOption? SelectedPanelFinish
     {
         get => PanelFinishes.FirstOrDefault(o => o.Value == S.PanelFinish) ?? PanelFinishes[0];
@@ -1209,6 +1262,7 @@ public sealed class SettingsPageViewModel : ObservableObject
     public void Refresh()
     {
         S.StartWithWindows = StartupRegistration.IsEnabled();
+        SyncTextColors();
         OnPropertyChanged(string.Empty);
         foreach (var swatch in BacklightSwatches) swatch.Refresh();
         LoadOutputDevices();

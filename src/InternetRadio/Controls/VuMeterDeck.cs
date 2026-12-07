@@ -129,12 +129,16 @@ public sealed class VuMeterDeck : FrameworkElement
         {
             PanelFinish.Changed -= OnFinishChanged;
             PanelFinish.Changed += OnFinishChanged;
+            // The keys take the radio's text color when it's chosen for them
+            RadioText.KeyInkChanged -= OnFinishChanged;
+            RadioText.KeyInkChanged += OnFinishChanged;
             RenderAll();
             UpdateRunning();
         };
         Unloaded += (_, _) =>
         {
             PanelFinish.Changed -= OnFinishChanged;
+            RadioText.KeyInkChanged -= OnFinishChanged;
             UpdateRunning();
         };
         IsVisibleChanged += (_, _) => UpdateRunning();
@@ -455,7 +459,9 @@ public sealed class VuMeterDeck : FrameworkElement
     internal sealed record PlateColors(Color Top, Color Middle, Color Bottom, Color Label, bool Light);
 
     /// <summary>The keys on every unit: always dark, with light markings, whatever the panel is made of.</summary>
-    internal static readonly Color KeyTop = Hex(0x3B3B40), KeyBottom = Hex(0x1E1E22), KeyInk = Hex(0xC4C4CC);
+    internal static readonly Color KeyTop = Hex(0x3B3B40), KeyBottom = Hex(0x1E1E22), OwnKeyInk = Hex(0xC4C4CC);
+    /// <summary>The symbols and labels on the keys: their own light gray, or the radio's text color when chosen.</summary>
+    internal static Color KeyInk => RadioText.KeyInk ?? OwnKeyInk;
 
     private sealed record FaceColors(Brush Background, Color Scale, Color Red, Color Dim, Color Needle, double GlowAlpha, double NeedleShadow);
 

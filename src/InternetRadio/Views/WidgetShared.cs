@@ -76,7 +76,7 @@ internal static class WidgetMenu
         FinishIcon = "\uE771", SizeIcon = "\uE9A6", LibraryIcon = "\uE8F1", HideIcon = "\uE921", ExitIcon = "\uE7E8",
         FullScreenIcon = "\uE740", NextIcon = "\uE893", PreviousIcon = "\uE892", TimerIcon = "\uE916", PaletteIcon = "\uE790",
         ListIcon = "\uE8FD", ResetIcon = "\uE777", OffIcon = "\uE711", SearchIcon = "\uE721", LightIcon = "\uE82F",
-        SoundIcon = "\uE767";
+        SoundIcon = "\uE767", TextColorIcon = "\uE8D3";
     public const string HeartIcon = "\uEB51", HeartFilledIcon = "\uEB52";
 
     public static void Populate(ContextMenu menu, WidgetViewModel vm, Action applyLayout, bool modern)
@@ -121,6 +121,7 @@ internal static class WidgetMenu
         style.Items.Add(Choice("Vintage", !modern, () => app.SetWidgetStyle("Vintage")));
         menu.Items.Add(style);
         menu.Items.Add(FinishMenu());
+        menu.Items.Add(TextColorMenu(() => Window.GetWindow(menu.PlacementTarget ?? menu)));
         menu.Items.Add(BacklightMenu());
         var sizes = new[] { ("Small", 0.7), ("Medium", 0.9), ("Large", 1.1), ("Extra large", 1.35) };
         var size = Submenu("Size", SizeIcon, sizes.FirstOrDefault(x => Math.Abs(s.WidgetScale - x.Item2) < 0.01).Item1
@@ -279,6 +280,49 @@ internal static class WidgetMenu
                 root.Items.Add(Choice(f.Name, current == key, () => SetFinish(key)));
             }
         }
+    }
+
+    /// <summary>
+    /// Text color submenu: the radio's own, the album art's, a ready-made color or one from the color wheel, and whether
+    /// the keys' symbols and labels take it too.
+    /// </summary>
+    public static MenuItem TextColorMenu(Func<Window?> owner)
+    {
+        var key = RadioText.Key;
+        var root = Submenu("Text color", TextColorIcon, RadioText.Describe(key));
+        root.Items.Add(Choice("Default", key == RadioText.DefaultKey, () => RadioText.Use(RadioText.DefaultKey)));
+        root.Items.Add(Choice("Match the album art", key == RadioText.AlbumKey, () => RadioText.Use(RadioText.AlbumKey)));
+        Section(root, "Colors");
+        foreach (var (name, color) in RadioText.Presets)
+        {
+            var hex = RadioText.ToHex(color);
+            root.Items.Add(Swatch(name, color, key == hex, () => RadioText.Use(hex)));
+        }
+        // A color from the wheel shows too, so it's clear it's the one in use
+        if (RadioText.TryParse(key, out var own) && RadioText.Presets.All(p => RadioText.ToHex(p.Color) != key))
+            root.Items.Add(Swatch($"Your color ({key})", own, true, () => { }));
+        root.Items.Add(Command("Pick a color…", PaletteIcon, () => TextColorWindow.Open(owner())));
+        Section(root);
+        root.Items.Add(Toggle("Keys use the text color too", RadioText.KeysMatch, () => RadioText.UseKeys(!RadioText.KeysMatch)));
+        return root;
+    }
+
+    /// <summary>A choice with a dot of its color beside its name.</summary>
+    private static MenuItem Swatch(string name, System.Windows.Media.Color color, bool chosen, Action action)
+    {
+        var dot = new System.Windows.Shapes.Ellipse
+        {
+            Width = 12, Height = 12, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
+            Fill = new System.Windows.Media.SolidColorBrush(color),
+            Stroke = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x50, 0, 0, 0)), StrokeThickness = 1,
+        };
+        var header = new StackPanel { Orientation = Orientation.Horizontal };
+        header.Children.Add(dot);
+        header.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+        var item = Choice(name, chosen, action);
+        item.Header = header;
+        System.Windows.Automation.AutomationProperties.SetName(item, name);
+        return item;
     }
 
     /// <summary>

@@ -114,6 +114,9 @@ public sealed class EqualizerDeck : FrameworkElement
             Subscribe(true);
             PanelFinish.Changed -= OnFinishChanged;
             PanelFinish.Changed += OnFinishChanged;
+            // The keys take the radio's text color when it's chosen for them
+            RadioText.KeyInkChanged -= OnFinishChanged;
+            RadioText.KeyInkChanged += OnFinishChanged;
             RenderAll();
             UpdateRunning();
         };
@@ -121,6 +124,7 @@ public sealed class EqualizerDeck : FrameworkElement
         {
             Subscribe(false);
             PanelFinish.Changed -= OnFinishChanged;
+            RadioText.KeyInkChanged -= OnFinishChanged;
             UpdateRunning();
         };
         IsVisibleChanged += (_, _) => UpdateRunning();

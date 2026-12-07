@@ -56,9 +56,16 @@ public sealed class MapDeck : FrameworkElement
         {
             PanelFinish.Changed -= OnFinishChanged;
             PanelFinish.Changed += OnFinishChanged;
+            // The keys take the radio's text color when it's chosen for them
+            RadioText.KeyInkChanged -= OnFinishChanged;
+            RadioText.KeyInkChanged += OnFinishChanged;
             RenderAll();
         };
-        Unloaded += (_, _) => PanelFinish.Changed -= OnFinishChanged;
+        Unloaded += (_, _) =>
+        {
+            PanelFinish.Changed -= OnFinishChanged;
+            RadioText.KeyInkChanged -= OnFinishChanged;
+        };
         Cursor = null;
     }
 

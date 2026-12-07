@@ -96,6 +96,9 @@ public partial class ModernRadio : Window, IRadioWidget
         WidgetMap.Attach(WorldMapDeck);
 
         ApplyLayoutSettings();
+        RadioText.Watch();
+        RadioText.Changed += OnTextColorChanged;
+        ApplyTextColor();
         ShowArt(_art.Art, animate: false);
         SetAccent(_art.Accent, animate: false);
         UpdateLogo();
@@ -190,7 +193,35 @@ public partial class ModernRadio : Window, IRadioWidget
         _art.PropertyChanged -= OnArtChanged;
         _vis.PropertyChanged -= OnVisualizerChanged;
         _vm.Player.PropertyChanged -= OnPlayerChanged;
+        RadioText.Changed -= OnTextColorChanged;
         base.OnClosed(e);
+    }
+
+    // ------------------------------------------------------------------ text color
+
+    private void OnTextColorChanged(object? sender, EventArgs e) => ApplyTextColor();
+
+    /// <summary>
+    /// The screen's text takes the chosen color (white is the radio's own), in its three strengths. The symbols on the
+    /// keys, and the round buttons over the visualizer beside the album art, take it too when that's chosen. The
+    /// controls that show over the album art stay light, on the picture.
+    /// </summary>
+    private void ApplyTextColor()
+    {
+        var text = RadioText.Shown(vintage: false);
+        Resources["Ink"] = Ink(text, 0xF2);
+        Resources["InkSoft"] = Ink(text, 0xC8);
+        Resources["InkDim"] = Ink(text, 0x85);
+        var keys = RadioText.KeyInk;
+        Resources["KeyInk"] = Ink(keys ?? VuMeterDeck.OwnKeyInk, 0xFF);
+        Resources["GlassInk"] = Ink(keys ?? Colors.White, 0xF2);
+    }
+
+    private static SolidColorBrush Ink(Color color, byte alpha)
+    {
+        var brush = new SolidColorBrush(RadioText.WithAlpha(color, alpha));
+        brush.Freeze();
+        return brush;
     }
 
     // ------------------------------------------------------------------ screen: album art or visualizer

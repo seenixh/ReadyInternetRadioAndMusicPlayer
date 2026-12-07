@@ -81,6 +81,16 @@
                                   SelectedItem="{Binding SelectedPanelFinish}" DisplayMemberPath="Display"
                                   ToolTip="The metal or wood the radio's units sit in" />
                     </DockPanel>
+                    <DockPanel Margin="0,0,0,4" LastChildFill="False">
+                        <TextBlock Text="Text color" VerticalAlignment="Center" Width="160" />
+                        <ComboBox Width="220" ItemsSource="{Binding TextColors}" SelectedItem="{Binding SelectedTextColor}"
+                                  DisplayMemberPath="Display" MaxDropDownHeight="420" AutomationProperties.Name="Radio text color"
+                                  ToolTip="The color of the song and station on the radio's screen or display" />
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xE790;" Content="Pick a color…" Margin="8,0,0,0"
+                                Command="{Binding PickTextColorCommand}" ToolTip="Pick any color on a color wheel" />
+                    </DockPanel>
+                    <CheckBox Content="The keys' symbols and labels use the text color too" IsChecked="{Binding RadioKeysMatchText}"
+                              Margin="160,4,0,10" />
                     <DockPanel Margin="0,0,0,8">
                         <TextBlock Text="Animation" VerticalAlignment="Center" Width="160" />
                         <ComboBox Width="240" HorizontalAlignment="Left" ItemsSource="{Binding WidgetFrameRates}"

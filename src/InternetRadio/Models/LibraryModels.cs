@@ -264,6 +264,10 @@ public sealed class AppSettings
     /// woods in <see cref="Controls.PanelFinish.All"/>.
     /// </summary>
     public string PanelFinish { get; set; } = Controls.PanelFinish.MatchKey;
+    /// <summary>The color of the radio's text: "Default" (each radio's own), "Album" (the album art's) or "#RRGGBB".</summary>
+    public string RadioTextColor { get; set; } = Controls.RadioText.DefaultKey;
+    /// <summary>The symbols and labels on the radio's keys take the text's color too.</summary>
+    public bool RadioKeysMatchText { get; set; }
     public double WidgetScale { get; set; } = 0.9;
     public string WidgetBand { get; set; } = "all";
     public bool TuningStatic { get; set; } = true;
