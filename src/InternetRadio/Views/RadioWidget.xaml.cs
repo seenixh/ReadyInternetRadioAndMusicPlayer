@@ -85,6 +85,7 @@ public partial class RadioWidget : Window, IRadioWidget
         RadioText.Changed += OnTextColorChanged;
         ApplyTextColor();
         UpdateOnState(animate: false);
+        WxKey.Tag = _vm.IsWeatherBand ? "Down" : null;
         UpdateRecLamp();
 
         Loaded += (_, _) =>
@@ -260,6 +261,9 @@ public partial class RadioWidget : Window, IRadioWidget
             case nameof(WidgetViewModel.DisplayLine):
                 UpdateMarquee();
                 break;
+            case nameof(WidgetViewModel.IsWeatherBand):
+                WxKey.Tag = _vm.IsWeatherBand ? "Down" : null;
+                break;
         }
     }
 
@@ -434,6 +438,7 @@ public partial class RadioWidget : Window, IRadioWidget
             case Key.Up: _vm.ChangeVolume(5); break;
             case Key.Down: _vm.ChangeVolume(-5); break;
             case Key.B: _vm.NextBand(); break;
+            case Key.X: _vm.ToggleWeather(); break;
             case Key.F: _vm.ToggleFavorite(); break;
             case Key.H: _vm.ToggleLike(); break;
             case Key.M: WidgetMenu.ToggleMeters(); break;
@@ -447,6 +452,7 @@ public partial class RadioWidget : Window, IRadioWidget
     }
 
     private void Band_Click(object sender, RoutedEventArgs e) => _vm.NextBand();
+    private void Wx_Click(object sender, RoutedEventArgs e) => _vm.ToggleWeather();
     private void Prev_Click(object sender, RoutedEventArgs e) => _vm.Step(-1);
     private void Next_Click(object sender, RoutedEventArgs e) => _vm.Step(1);
     private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();

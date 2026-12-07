@@ -37,6 +37,11 @@ public sealed class WidgetViewModel : ObservableObject
     private bool _isTuning;
     private double _tuningAngle;
 
+    // What the WX key goes back to: the band before the weather band, and the station that was playing then (null when
+    // the radio was off). Unknown after the app starts on the weather band.
+    private string? _returnBand;
+    private Station? _returnStation;
+
     public WidgetViewModel(App app)
     {
         _app = app;
@@ -98,7 +103,11 @@ public sealed class WidgetViewModel : ObservableObject
         get => _band;
         set
         {
-            if (value == null || !Set(ref _band, value)) return;
+            if (value == null || value == _band) return;
+            // Leaving for the weather band remembers what to come back to; any other change forgets it
+            _returnBand = value.Id == "wx" ? _band.Id : null;
+            _returnStation = value.Id == "wx" && Player.IsActive ? Player.CurrentStation : null;
+            Set(ref _band, value);
             _app.Settings.Current.WidgetBand = value.Id;
             _app.Settings.Save();
             RebuildStations();
@@ -177,6 +186,9 @@ public sealed class WidgetViewModel : ObservableObject
     public string PositionText => _tunedIndex >= 0 ? $"{_tunedIndex + 1:N0} / {_stations.Count:N0}" : $"— / {_stations.Count:N0}";
 
     public bool IsFavorite => Player.CurrentStation is { } s && _app.Library.IsInLibrary(s) && s.IsFavorite;
+
+    /// <summary>The radio is tuning through the local weather stations: the WX key is lit.</summary>
+    public bool IsWeatherBand => _band.Id == "wx";
 
     /// <summary>The band is the user's own music rather than stations.</summary>
     public bool IsMusicBand => _band.Id == MusicBand;
@@ -305,6 +317,33 @@ public sealed class WidgetViewModel : ObservableObject
         OnPropertyChanged(nameof(TuningAngle));
     }
 
+    /// <summary>
+    /// The WX key: tunes to the local weather stations and plays the first. Pressed again, it goes back to the band from
+    /// before, and to the station that was playing then; if the radio was off then, it turns off.
+    /// </summary>
+    public void ToggleWeather()
+    {
+        if (!IsWeatherBand)
+        {
+            var weather = Bands.FirstOrDefault(b => b.Id == "wx");
+            if (weather == null) return;
+            Band = weather;
+            // None known yet: search for them, then play
+            if (_stations.Count == 0) _ = FindWeatherThenPlayAsync(evenIfPlaying: true);
+            else Player.Play(_stations[0], _stations);
+            return;
+        }
+        string? back = _returnBand;
+        var station = _returnStation;
+        bool playing = Player.IsActive;
+        Band = Bands.FirstOrDefault(b => b.Id == back) ?? Bands[0];
+        if (!playing) return;
+        if (station != null) Player.Play(station, _stations.Count > 0 ? _stations : null);
+        else if (back != null) Player.Stop();
+        else if (_stations.Count > 0) Player.Play(_stations[0], _stations);
+        else Player.Stop();
+    }
+
     public void NextBand()
     {
         int i = Bands.IndexOf(_band);
@@ -337,10 +376,11 @@ public sealed class WidgetViewModel : ObservableObject
         else if (_stations.Count == 0) _app.ShowLocalStationsPage();
     }
 
-    private async Task FindWeatherThenPlayAsync()
+    private async Task FindWeatherThenPlayAsync(bool evenIfPlaying = false)
     {
         await _app.Weather.RefreshAsync();
-        if (_band.Id == "wx" && _stations.Count > 0 && !Player.IsActive) Player.Play(_stations[0], _stations);
+        if (_band.Id != "wx") return;
+        if (_stations.Count > 0 && (evenIfPlaying || !Player.IsActive)) Player.Play(_stations[0], _stations);
         else if (_stations.Count == 0) _app.ShowWeatherPage();
     }
 
@@ -478,6 +518,7 @@ public sealed class WidgetViewModel : ObservableObject
         OnPropertyChanged(nameof(BandLabel));
         OnPropertyChanged(nameof(PositionText));
         OnPropertyChanged(nameof(IsFavorite));
+        OnPropertyChanged(nameof(IsWeatherBand));
         RaiseModern();
     }
 }

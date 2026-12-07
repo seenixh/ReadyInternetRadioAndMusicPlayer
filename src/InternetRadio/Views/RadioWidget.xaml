@@ -72,9 +72,9 @@
 
         <!-- Ivory piano-key push buttons -->
         <Style x:Key="KeyButton" TargetType="Button">
-            <Setter Property="Width" Value="28" />
+            <Setter Property="Width" Value="25" />
             <Setter Property="Height" Value="52" />
-            <Setter Property="Margin" Value="1.5,0" />
+            <Setter Property="Margin" Value="1,0" />
             <Setter Property="Foreground" Value="{DynamicResource KeyText}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Focusable" Value="False" />
@@ -464,9 +464,9 @@
                         <!-- Knobs and keys -->
                         <Grid Grid.Row="3" Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="82" />
+                                <ColumnDefinition Width="76" />
                                 <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="82" />
+                                <ColumnDefinition Width="76" />
                             </Grid.ColumnDefinitions>
 
                             <!-- Volume knob -->
@@ -507,6 +507,15 @@
                                     <StackPanel>
                                         <TextBlock Text="&#xE8FD;" Style="{StaticResource KeyGlyph}" />
                                         <TextBlock Text="BAND" Style="{StaticResource KeyCaption}" />
+                                    </StackPanel>
+                                </Button>
+                                <!-- The weather band: it stays down while the radio tunes through the local weather stations -->
+                                <Button x:Name="WxKey" Style="{StaticResource KeyButton}" Click="Wx_Click"
+                                        ToolTip="Weather band: play your local weather stations, or go back to the band you were on (X)"
+                                        AutomationProperties.Name="Weather band">
+                                    <StackPanel>
+                                        <TextBlock Text="&#xE753;" Style="{StaticResource KeyGlyph}" />
+                                        <TextBlock Text="WX" Style="{StaticResource KeyCaption}" />
                                     </StackPanel>
                                 </Button>
                                 <Button Style="{StaticResource KeyButton}" Click="Prev_Click" ToolTip="Previous station">
