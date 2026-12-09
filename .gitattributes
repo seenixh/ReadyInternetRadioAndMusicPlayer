@@ -1,0 +1,13 @@
+# Every text file is stored and checked out with LF line endings, so a diff shows only real changes and an
+# editor never mixes the two styles in one project. Git tells text from binary on its own.
+* text=auto eol=lf
+
+# Windows batch files keep CRLF: cmd.exe can misread labels and jumps in a file with LF endings
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Never touched
+*.png binary
+*.ico binary
+*.gz binary
+*.dll binary
