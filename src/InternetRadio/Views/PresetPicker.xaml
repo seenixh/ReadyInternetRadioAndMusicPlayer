@@ -81,6 +81,8 @@
                 <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" />
             </DockPanel>
             <TextBlock x:Name="OnIt" FontSize="12.5" Foreground="#B8FFFFFF" TextWrapping="Wrap" Margin="0,0,8,0" />
+            <!-- What the button does, which its tooltip leaves to this window -->
+            <TextBlock x:Name="Hint" FontSize="11.5" Foreground="#8CFFFFFF" TextWrapping="Wrap" Margin="0,4,8,0" />
 
             <TextBlock Text="CHOOSE ONE OF YOUR FAVORITES" FontSize="10.5" FontWeight="SemiBold" Foreground="#8CFFFFFF"
                        Margin="0,12,0,4" />

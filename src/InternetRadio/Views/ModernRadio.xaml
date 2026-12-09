@@ -314,8 +314,42 @@
                                                     </Border>
                                                     <Border Width="1" HorizontalAlignment="Left" Margin="3,3.5,0,3.5" Background="#26FFFFFF" />
                                                     <Border Width="1" HorizontalAlignment="Right" Margin="0,3.5,3,3.5" Background="#26FFFFFF" />
-                                                    <Border Width="2.5" HorizontalAlignment="Center" Margin="0,4" CornerRadius="1.25" Background="#E8FFFFFF" />
+                                                    <Border x:Name="Line" Width="2.5" HorizontalAlignment="Center" Margin="0,4" CornerRadius="1.25" Background="#E8FFFFFF" />
+                                                    <!-- While the radio is muted, the knob's line blinks red, with a soft glow round it -->
+                                                    <Grid x:Name="MutedLine" Opacity="0" IsHitTestVisible="False">
+                                                        <Border Width="7" HorizontalAlignment="Center" Margin="0,2.5" CornerRadius="3.5" Background="#55FF3B30" />
+                                                        <Border Width="3" HorizontalAlignment="Center" Margin="0,4" CornerRadius="1.5">
+                                                            <Border.Background>
+                                                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                                                    <GradientStop Color="#FFFF6A5E" Offset="0" />
+                                                                    <GradientStop Color="#FFE0261A" Offset="1" />
+                                                                </LinearGradientBrush>
+                                                            </Border.Background>
+                                                        </Border>
+                                                    </Grid>
                                                 </Grid>
+                                                <!-- The blink: on for three quarters of a second, then dim for half. It jumps between
+                                                     the two, and the radio redraws only four times a second for it, so it costs next
+                                                     to nothing. -->
+                                                <ControlTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding Player.IsMuted}" Value="True">
+                                                        <Setter TargetName="Line" Property="Visibility" Value="Hidden" />
+                                                        <DataTrigger.EnterActions>
+                                                            <BeginStoryboard x:Name="MutedBlink">
+                                                                <Storyboard Timeline.DesiredFrameRate="4">
+                                                                    <DoubleAnimationUsingKeyFrames Storyboard.TargetName="MutedLine" Storyboard.TargetProperty="Opacity"
+                                                                                                   Duration="0:0:1.25" RepeatBehavior="Forever">
+                                                                        <DiscreteDoubleKeyFrame KeyTime="0:0:0" Value="1" />
+                                                                        <DiscreteDoubleKeyFrame KeyTime="0:0:0.75" Value="0.22" />
+                                                                    </DoubleAnimationUsingKeyFrames>
+                                                                </Storyboard>
+                                                            </BeginStoryboard>
+                                                        </DataTrigger.EnterActions>
+                                                        <DataTrigger.ExitActions>
+                                                            <StopStoryboard BeginStoryboardName="MutedBlink" />
+                                                        </DataTrigger.ExitActions>
+                                                    </DataTrigger>
+                                                </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </Thumb.Template>
                                     </Thumb>
@@ -360,7 +394,8 @@
         </Style>
     </Window.Resources>
 
-    <Grid x:Name="Root" Margin="18" RenderTransformOrigin="0.5,0.5">
+    <!-- Unclipped: scaled, a plain grid would cut the pieces' shadows off square when the units stand on feet -->
+    <controls:UnclippedGrid x:Name="Root" Margin="18" RenderTransformOrigin="0.5,0.5">
         <Grid.LayoutTransform>
             <ScaleTransform x:Name="Scale" ScaleX="1" ScaleY="1" />
         </Grid.LayoutTransform>
@@ -370,7 +405,7 @@
         </Grid.RenderTransform>
 
         <!-- Shadow lives on its own cached layer so the moving content above doesn't redraw it -->
-        <Border CornerRadius="8" Background="#FF15151B" CacheMode="BitmapCache">
+        <Border x:Name="BodyShadow" CornerRadius="8" Background="#FF15151B" CacheMode="BitmapCache">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Opacity="0.5" Color="Black" />
             </Border.Effect>
@@ -569,10 +604,11 @@
                                               MouseWheel="Tuner_MouseWheel" />
 
                         <!-- Transport: one bar of gloss black keys, split by thin seams: previous, power (which turns the
-                             radio on and off), next, favorite, like and mute, with the preset buttons 1 to 6 joined
-                             under them, one under each, and a second row of them (7 to 12) under those when it's on.
-                             A fader for the volume, centered on the keys and the preset rows, takes the rest of the row.
-                             Scrolling over mute or the fader turns the volume. -->
+                             radio on and off), next, favorite, like and random (which plays one of your stations, picked
+                             at random; right-click it to choose the countries it picks from), with the preset buttons 1
+                             to 6 joined under them, one under each, and a second row of them (7 to 12) under those when
+                             it's on. A fader for the volume, centered on the keys and the preset rows, takes the rest of
+                             the row: scrolling over it turns the volume, and a click on its knob mutes the radio. -->
                         <DockPanel Grid.Row="3" Margin="2,6,0,1">
                             <ContentControl DockPanel.Dock="Left" Style="{StaticResource KeyBar}" VerticalAlignment="Top">
                                 <StackPanel>
@@ -593,9 +629,9 @@
                                         <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Click="Like_Click" IsEnabled="{Binding Liked.CanLikeCurrent}"
                                                 Content="{Binding Liked.IsCurrentLiked, Converter={StaticResource HeartGlyph}}"
                                                 ToolTip="Like this song (H)" ToolTipService.ShowOnDisabled="True" AutomationProperties.Name="Like this song" />
-                                        <Button Style="{StaticResource IconKey}" Margin="1,0,0,0" Click="Mute_Click" MouseWheel="Volume_MouseWheel"
-                                                Content="{Binding Player.IsMuted, Converter={StaticResource MuteGlyph}}" ToolTip="Mute"
-                                                AutomationProperties.Name="Mute" />
+                                        <Button x:Name="RandomKey" Style="{StaticResource IconKey}" Margin="1,0,0,0" Content="&#xE8B1;" Click="Random_Click"
+                                                ContextMenuOpening="Random_MenuOpening" ToolTip="{Binding RandomToolTip}"
+                                                AutomationProperties.Name="Random station" />
                                     </StackPanel>
                                     <!-- The preset buttons. Each plays the station on it; hold one to put the station playing
                                          on it, or right-click it to choose one of your favorites. -->
@@ -620,9 +656,13 @@
                                 </StackPanel>
                             </ContentControl>
                             <!-- Centered on the keys and the preset buttons together -->
-                            <DockPanel Margin="8,0,0,0" VerticalAlignment="Center" MouseWheel="Volume_MouseWheel" Background="Transparent">
-                                <Slider Style="{StaticResource Fader}" Minimum="0" Maximum="100"
-                                        Value="{Binding Player.Volume}" VerticalAlignment="Center" ToolTip="Volume"
+                            <!-- It watches presses on the fader before the fader does, so a click that unmutes doesn't move it too -->
+                            <DockPanel Margin="8,0,0,0" VerticalAlignment="Center" MouseWheel="Volume_MouseWheel" Background="Transparent"
+                                       PreviewMouseLeftButtonDown="Fader_PreviewMouseLeftButtonDown"
+                                       PreviewMouseLeftButtonUp="Fader_PreviewMouseLeftButtonUp"
+                                       LostMouseCapture="Fader_LostMouseCapture">
+                                <Slider x:Name="VolumeFader" Style="{StaticResource Fader}" Minimum="0" Maximum="100"
+                                        Value="{Binding Player.Volume}" VerticalAlignment="Center" ToolTip="{Binding VolumeToolTip}"
                                         AutomationProperties.Name="Volume" />
                             </DockPanel>
                         </DockPanel>
@@ -865,5 +905,5 @@
 
         <!-- Darkens the radio as it turns edge-on -->
         <Border x:Name="TurnShade" CornerRadius="8" Background="Black" Opacity="0" IsHitTestVisible="False" />
-    </Grid>
+    </controls:UnclippedGrid>
 </Window>

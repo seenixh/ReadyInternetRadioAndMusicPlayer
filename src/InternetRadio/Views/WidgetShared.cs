@@ -252,6 +252,16 @@ internal static class WidgetMenu
         var style = Submenu("Radio style", StyleIcon, modern ? "Modern" : "Vintage");
         style.Items.Add(Choice("Modern", modern, () => app.SetWidgetStyle("Modern")));
         style.Items.Add(Choice("Vintage", !modern, () => app.SetWidgetStyle("Vintage")));
+        if (modern)
+        {
+            Section(style);
+            style.Items.Add(Toggle("Units stand on feet", s.WidgetFeet, () =>
+            {
+                settings.Current.WidgetFeet = !settings.Current.WidgetFeet;
+                settings.Save();
+                applyLayout();
+            }));
+        }
         menu.Items.Add(style);
         menu.Items.Add(FinishMenu());
         menu.Items.Add(TextColorMenu(() => Window.GetWindow(menu.PlacementTarget ?? menu)));
@@ -592,7 +602,7 @@ internal static class WidgetMenu
         VuColorsChanged?.Invoke(null, EventArgs.Empty);
     }
 
-    /// <summary>Panel finish submenu: the VU meters' own metal, the other metals, and the light and dark woods.</summary>
+    /// <summary>Panel finish submenu: the VU meters' own metal, the other metals, carbon fiber, and the light and dark woods.</summary>
     public static MenuItem FinishMenu()
     {
         var finish = PanelFinish.Find(App.Instance.Settings.Current.PanelFinish);
@@ -600,6 +610,7 @@ internal static class WidgetMenu
         var root = Submenu("Panel finish", FinishIcon, finish?.Name ?? "Matches the meters");
         root.Items.Add(Choice("Match the VU meters", current == PanelFinish.MatchKey, () => SetFinish(PanelFinish.MatchKey)));
         AddGroup("Metal", f => f.Kind == FinishKind.Metal);
+        AddGroup("Composite", f => f.Kind == FinishKind.Carbon);
         AddGroup("Light wood", f => f.Kind == FinishKind.Wood && f.Light);
         AddGroup("Dark wood", f => f.Kind == FinishKind.Wood && !f.Light);
         return root;
@@ -1214,11 +1225,12 @@ internal static class WidgetUnits
     /// Shows or hides the VU meters, the spectrum analyzer, the equalizer and the world map, and puts the pieces in
     /// their order (<see cref="Order"/>), without moving the radio on screen (unless <see cref="HoldWindow"/>). The
     /// window's grid has the title bar (app mode) in row 0 and the pieces in the rows after it, top to bottom.
-    /// <paramref name="above"/> and <paramref name="below"/> are a unit's margins above the radio and below it.
+    /// <paramref name="above"/> and <paramref name="below"/> are a unit's margins above the radio and below it;
+    /// <paramref name="arrange"/>, when given, changes them once every unit is in its row and shown or hidden.
     /// </summary>
     public static void Apply(Window window, FrameworkElement radio, FrameworkElement meterHost, VuMeterDeck meters,
         FrameworkElement spectrumHost, SpectrumDeck spectrum, FrameworkElement equalizerHost, EqualizerDeck equalizer,
-        FrameworkElement mapHost, MapDeck map, Thickness above, Thickness below)
+        FrameworkElement mapHost, MapDeck map, Thickness above, Thickness below, Action? arrange = null)
     {
         var s = App.Instance.Settings.Current;
         bool track = !HoldWindow && window.IsLoaded && window.IsVisible;
@@ -1231,6 +1243,7 @@ internal static class WidgetUnits
         Place(spectrumHost, s.SpectrumAnalyzer, IsBelow(s, SpectrumKey), Row(SpectrumKey), above, below);
         Place(equalizerHost, s.EqualizerUnit, IsBelow(s, EqualizerKey), Row(EqualizerKey), above, below);
         Grid.SetRow(radio, Row(RadioKey));
+        arrange?.Invoke();
         equalizer.PlateKey = s.VuMeterTheme;
         map.PlateKey = s.VuMeterTheme;
         WidgetMap.Sync(map);

@@ -24,6 +24,12 @@ public partial class App : Application
     private bool _exiting;
     private bool _started;
     private string? _lastNotifiedTrack;
+    /// <summary>Windows is signing out or shutting down: an update waits (it would be cut off).</summary>
+    private bool _sessionEnding;
+    /// <summary>The app is closing to start again (after an import): an update waits.</summary>
+    private bool _restarting;
+    /// <summary>The app closed to install an update as it started: its installer is already running.</summary>
+    private bool _updating;
 
     public static App Instance => (App)Current;
     public static HttpClient Http { get; } = CreateHttpClient();
@@ -53,6 +59,7 @@ public partial class App : Application
     public VisualizerService Visualizer { get; private set; } = null!;
     public TrayService? Tray { get; private set; }
     public ExportService Exports { get; private set; } = null!;
+    public UpdateService Updates { get; private set; } = null!;
     public MediaControlsService? MediaControls { get; private set; }
     public MainViewModel? MainViewModel { get; private set; }
 
@@ -61,6 +68,9 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Opened while an update installs: wait for it, so the app doesn't run from files being replaced
+        UpdateService.WaitForInstaller();
+
         // ---- single instance: a second launch just brings the first one forward
         string user = Environment.UserName;
         _singleInstance = new Mutex(true, $"InternetRadio.SingleInstance.{user}", out bool isFirst);
@@ -96,11 +106,32 @@ public partial class App : Application
         };
 
         base.OnStartup(e);
+        SessionEnding += (_, _) => _sessionEnding = true;
 
         // An export imported last time takes the place of the data before any of it loads
         bool imported = ExportService.ApplyPendingImport();
         Settings = new SettingsService();
         Settings.Load();
+
+        // Windows starting the app, with an update downloaded: it installs first, and the app starts again once it's
+        // in. Tried once like this for each version, so one that fails can't keep the app from starting.
+        bool autostart = e.Args.Contains("--autostart", StringComparer.OrdinalIgnoreCase);
+        if (autostart && Settings.Current.AutoUpdate && UpdateService.FindReady() is { } update
+            && Settings.Current.UpdateTriedAtStart != update.Version.ToString(3))
+        {
+            Settings.Current.UpdateTriedAtStart = update.Version.ToString(3);
+            Settings.SaveNow();
+            if (UpdateService.Install(update, relaunch: "autostart"))
+            {
+                _updating = true;
+                Shutdown();
+                return;
+            }
+        }
+        // Windows draws the app on the graphics card unless the user chose the processor: decided for the whole app,
+        // before any of its windows opens, so a change waits for a restart
+        DrawsOnProcessor = Settings.Current.DrawOnProcessor;
+        if (DrawsOnProcessor) System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         Infrastructure.Clock.Use24Hour = Settings.Current.Use24HourClock;
         // "Start with Windows" is kept by Windows, not in the app's files: an import sets it the way the export had it
         if (imported) StartupRegistration.Set(Settings.Current.StartWithWindows);
@@ -163,6 +194,7 @@ public partial class App : Application
         SongProbe = new StationSongProbe(Http, Player);
         Visualizer = new VisualizerService(Settings);
         Visualizer.OutputGain = () => Player.OutputGain;
+        Updates = new UpdateService(Http, Settings);
         Controls.DrawClock.Rate = Controls.DrawClock.Valid(Settings.Current.WidgetFps);
         Controls.StarRating.AllowPartial = Settings.Current.PartialStars;
 
@@ -213,7 +245,6 @@ public partial class App : Application
         MainViewModel = new MainViewModel(this);
         StartupRegistration.Repair();
 
-        bool autostart = e.Args.Contains("--autostart", StringComparer.OrdinalIgnoreCase);
         bool startHidden = (autostart && Settings.Current.StartMinimized) || e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
         bool widgetArg = e.Args.Contains("--widget", StringComparer.OrdinalIgnoreCase);
         if (IsWidgetMode)
@@ -227,15 +258,30 @@ public partial class App : Application
             // App mode: the radio is the app
             ShowWidget();
         }
+        // The version that ran last, so an update can say it's in
+        string version = UpdateService.Current.ToString(3);
+        bool updated = Version.TryParse(Settings.Current.LastVersion, out var last) && last < UpdateService.Current;
+        if (Settings.Current.LastVersion != version)
+        {
+            Settings.Current.LastVersion = version;
+            Settings.Save();
+        }
         if (startHidden && !IsWidgetVisible)
             Tray.Notify(AppName, $"Running in the notification area. Click the {AppName} icon to open it.");
         else if (updatedToModes)
             Tray.Notify($"New in {AppName}", "The radio can now be the app's main window, with a title bar. "
                 + "Turn off Widget mode at the bottom of the library, or in Settings.");
+        else if (updated)
+            Tray.Notify($"{AppName} was updated", $"It's now version {version}.");
 
-        if (Settings.Current.ResumeOnStartup && Library.Get(Settings.Current.LastStationId) is { } last)
-            Player.Play(last);
-        else if (Settings.Current.ResumeOnStartup && Music.FindStation(Settings.Current.LastStationId ?? "") is { } song)
+        // A restart for a change in Settings comes back to Settings, still playing what was playing
+        if (e.Args.Contains("--settings", StringComparer.OrdinalIgnoreCase)) ShowSettingsPage();
+        bool resume = Settings.Current.ResumeOnStartup || e.Args.Contains("--resume", StringComparer.OrdinalIgnoreCase);
+        if (Settings.IsFirstRun)
+            PlayWelcomeStation();
+        else if (resume && Library.Get(Settings.Current.LastStationId) is { } lastStation)
+            Player.Play(lastStation);
+        else if (resume && Music.FindStation(Settings.Current.LastStationId ?? "") is { } song)
             Player.Play(song, Music.Tracks.Select(t => t.Station).ToList());
 
         // Look for songs added to (or changed in) the music folders since last time, once the app has settled
@@ -250,6 +296,43 @@ public partial class App : Application
 
         _started = true;
         Log.Info("Started");
+
+        // Silent updates: a newer version downloads in the background and installs when the app closes
+        Updates.Start();
+    }
+
+    /// <summary>
+    /// What a new install plays as it starts: WFDU 89.1, Fairleigh Dickinson University's station in Teaneck, New
+    /// Jersey. It goes in the library, so it's on the dial.
+    /// </summary>
+    private void PlayWelcomeStation()
+    {
+        try
+        {
+            var wfdu = Library.AddOrGet(new Models.Station
+            {
+                RadioBrowserId = "962d485a-0601-11e8-ae97-52543be04c81",
+                Name = "WFDU 89.1 Fairleigh Dickinson University - Teaneck, NJ",
+                StreamUrl = "http://peridot.streamguys.com:5350/iheart",
+                Homepage = "http://www.wfdu.fm/",
+                Country = "The United States Of America",
+                CountryCode = "US",
+                State = "New Jersey",
+                // Teaneck, for the world map (the directory has no location for it)
+                Latitude = 40.8932,
+                Longitude = -74.0117,
+                Language = "english",
+                Tags = "americana,eclectic,public radio,teaneck,university radio",
+                Codec = "AAC+",
+                Bitrate = 36,
+            });
+            Player.Play(wfdu);
+            Log.Info("A new install: playing WFDU");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Playing the first station on a new install failed", ex);
+        }
     }
 
     // ------------------------------------------------------------------ windows
@@ -296,8 +379,9 @@ public partial class App : Application
     /// <summary>
     /// Settles widget mode the first time this version runs. A new install starts in app mode, with the modern radio
     /// and all its units showing (world map, VU meters, spectrum analyzer and equalizer), sized to the screen once it's
-    /// on it, and both world maps showing every station in the directory, fetched as the app starts; an update keeps
-    /// the widget it had. True when it's an update, so the app can say what's new.
+    /// on it, and both world maps showing every station in the directory, fetched as the app starts; clicked dots
+    /// aren't marked, and the radio's screen shows the album art (not the visualizer). An update keeps the widget it
+    /// had. True when it's an update, so the app can say what's new.
     /// </summary>
     private bool SettleWidgetMode()
     {
@@ -315,6 +399,11 @@ public partial class App : Application
             // A main window isn't kept over every other window
             s.WidgetTopmost = false;
             s.MapSource = s.WidgetMapSource = ViewModels.MapPageViewModel.DirectorySource;
+            // Clicked dots aren't marked until that's turned on (the World map submenu, or the World map page)
+            s.MapMarkClicked = false;
+            // The radio's screen shows the album art, looked up online, not the visualizer
+            s.WidgetScreen = "Art";
+            s.AlbumArtLookup = true;
             _fitRadioOnFirstShow = true;
             _fillMapOnFirstRun = true;
         }
@@ -553,18 +642,26 @@ public partial class App : Application
         MapMarks?.SaveNow();
     }
 
-    /// <summary>Closes the app and starts it again (after an import, so the imported data loads).</summary>
-    public void RestartApp()
+    /// <summary>Whether this run of the app draws its windows on the processor (see <see cref="AppSettings.DrawOnProcessor"/>).</summary>
+    public bool DrawsOnProcessor { get; private set; }
+
+    /// <summary>Closes the app and starts it again (after an import, so the imported data loads). With
+    /// <paramref name="keepPlace"/>, it comes back on the Settings page if the library was open, and plays what was playing.</summary>
+    public void RestartApp(bool keepPlace = false)
     {
+        string args = "--restart";
+        if (keepPlace && IsMainWindowVisible) args += " --settings";
+        if (keepPlace && Player?.IsActive == true) args += " --resume";
         try
         {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, "--restart") { UseShellExecute = false });
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, args) { UseShellExecute = false });
         }
         catch (Exception ex)
         {
             ReportError($"Couldn't restart {AppName}: close it and open it again to finish", ex);
             return;
         }
+        _restarting = true;
         ExitApp();
     }
 
@@ -611,6 +708,10 @@ public partial class App : Application
             }
             catch { }
         }
+        // A downloaded update installs now, with no windows: not when Windows is signing out or shutting down (it would
+        // be cut off), nor when the app is only restarting
+        if (!_sessionEnding && !_restarting && !_updating && Settings?.Current.AutoUpdate == true && UpdateService.FindReady() is { } update)
+            UpdateService.Install(update);
         _singleInstance?.Dispose();
         base.OnExit(e);
     }

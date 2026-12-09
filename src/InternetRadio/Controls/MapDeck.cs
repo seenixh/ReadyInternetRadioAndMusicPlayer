@@ -1,15 +1,20 @@
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using static InternetRadio.Controls.VuMeterDeck;
 
 namespace InternetRadio.Controls;
 
 /// <summary>
-/// The world map as a unit on the radio's panel, like the VU meters: the map in a dark window, and a column of keys
-/// beside it. ZOOM + and − zoom in and out, WORLD shows the whole world, MINE and ALL pick your stations or every
-/// station with a location, and KEY opens the key beside the radio (its lamp lit while it's open). On the map itself, scroll to zoom,
-/// drag to move, hover over a dot to see what's on and click it to play.
+/// The world map as a unit on the radio's panel, like the VU meters: the map in a dark window right across the unit.
+/// While the pointer is over it, a column of bold symbols fades in along its right edge (each named in a tooltip):
+/// + and − zoom in and out, the globe shows the whole world, the person and the dots show your stations or every
+/// station with a location (the one showing in the accent color), and the key opens the key beside the radio (in the
+/// accent color while it's open). On the map itself, scroll to zoom, drag to move, hover over a dot to see what's on
+/// and click it to play.
 /// </summary>
 public sealed class MapDeck : FrameworkElement
 {
@@ -18,43 +23,65 @@ public sealed class MapDeck : FrameworkElement
 
     // ------------------------------------------------------------------ layout, in the deck's own units
 
-    private static readonly Rect MapWindow = new(0, 0, 548, DeckHeight);
+    private static readonly Rect MapWindow = new(0, 0, DeckWidth, DeckHeight);
     private const double Inset = 5;
-    private const double KeyColumn = 578; // the keys' center line
-    private static readonly Rect ZoomInKey = new(558, 20, 40, 26);
-    private static readonly Rect ZoomOutKey = new(558, 52, 40, 26);
-    private static readonly Rect WorldKey = new(558, 104, 40, 26);
-    private static readonly Rect MineKey = new(558, 158, 40, 26);
-    private static readonly Rect AllKey = new(558, 190, 40, 26);
-    private static readonly Rect LegendKey = new(558, 244, 40, 26);
-    private static readonly Color Lamp = Hex(0x46EE68);
+    private const double KeyColumn = DeckWidth - Inset - 21; // the symbols' center line, inside the map's right edge
+    private static Rect KeyRect(double centerY) => new(KeyColumn - 18, centerY - 14, 36, 28);
+    private static readonly Rect ZoomInKey = KeyRect(52);
+    private static readonly Rect ZoomOutKey = KeyRect(82);
+    private static readonly Rect WorldKey = KeyRect(122);
+    private static readonly Rect MineKey = KeyRect(164);
+    private static readonly Rect AllKey = KeyRect(194);
+    private static readonly Rect LegendKey = KeyRect(236);
+    /// <summary>How far the shade behind the symbols reaches in from the map's right edge.</summary>
+    private const double ShadeWidth = 70;
 
     private enum Key { None, ZoomIn, ZoomOut, World, Mine, All, Legend }
 
-    private static readonly (Key Key, Rect Rect)[] Keys =
+    private static readonly (Key Key, Rect Rect, string Name)[] Keys =
     {
-        (Key.ZoomIn, ZoomInKey), (Key.ZoomOut, ZoomOutKey), (Key.World, WorldKey), (Key.Mine, MineKey), (Key.All, AllKey),
-        (Key.Legend, LegendKey),
+        (Key.ZoomIn, ZoomInKey, "Zoom in"), (Key.ZoomOut, ZoomOutKey, "Zoom out"), (Key.World, WorldKey, "Show the whole world"),
+        (Key.Mine, MineKey, "Show your stations"), (Key.All, AllKey, "Show every station"), (Key.Legend, LegendKey, "Key"),
     };
 
     // ------------------------------------------------------------------ state
 
     private readonly VisualCollection _children;
     private readonly DrawingVisual _background = new();
-    private readonly DrawingVisual _keys = new();
-    private readonly DrawingVisual _glass = new();
+    private readonly DrawingVisual _keys = new InertVisual();
+    private readonly DrawingVisual _glass = new InertVisual();
+    private readonly DrawingVisual _shade = new InertVisual();
+    /// <summary>
+    /// A clear area over each symbol that takes the mouse while they show, with the symbol's name as its tooltip (one
+    /// element each, so Windows' tooltip timing sees the pointer arrive on it).
+    /// </summary>
+    private readonly Dictionary<FrameworkElement, Key> _hits = new();
+    private readonly DispatcherTimer _fade = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private string _plateKey = VuTheme.All[0].Key;
     private bool _showsAll = true;
     private bool _keyOpen;
-    private Key _pressed;
-    private double _pixelsPerDip = 1;
+    private Key _pressed, _hot;
+    /// <summary>How far the symbols have faded in (0 hidden, 1 shown), and where they're heading.</summary>
+    private double _shown, _target;
 
     public MapDeck()
     {
         Map = new WorldMap { Ink = Brushes.White, Compact = true };
         Map.SetResourceReference(WorldMap.AccentProperty, "AccentFillColorDefaultBrush");
-        _children = new VisualCollection(this) { _background, Map, _glass, _keys };
+        _children = new VisualCollection(this) { _background, Map, _glass, _shade, _keys };
+        foreach (var (key, _, name) in Keys)
+        {
+            var hit = new Border { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = name, IsHitTestVisible = false };
+            System.Windows.Automation.AutomationProperties.SetName(hit, name);
+            _hits.Add(hit, key);
+            _children.Add(hit);
+        }
         Map.Clip = Frozen(new RectangleGeometry(new Rect(0, 0, MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset), 4, 4));
+        _keys.Opacity = _shade.Opacity = 0;
+        _fade.Tick += (_, _) => FadeStep();
+        // The accent the lit symbols take comes from the map
+        DependencyPropertyDescriptor.FromProperty(WorldMap.AccentProperty, typeof(WorldMap))
+            .AddValueChanged(Map, (_, _) => { if (IsLoaded) DrawKeys(); });
         Loaded += (_, _) =>
         {
             PanelFinish.Changed -= OnFinishChanged;
@@ -128,23 +155,66 @@ public sealed class MapDeck : FrameworkElement
     protected override Size MeasureOverride(Size availableSize)
     {
         Map.Measure(new Size(MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset));
+        foreach (var (hit, key) in _hits) hit.Measure(RectOf(key).Size);
         return new Size(DeckWidth, DeckHeight);
     }
+
+    private static Rect RectOf(Key key) => Keys.First(k => k.Key == key).Rect;
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         Map.Arrange(new Rect(MapWindow.X + Inset, MapWindow.Y + Inset, MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset));
+        foreach (var (hit, key) in _hits) hit.Arrange(RectOf(key));
         return new Size(DeckWidth, DeckHeight);
     }
 
     protected override int VisualChildrenCount => _children.Count;
     protected override Visual GetVisualChild(int index) => _children[index];
 
-    protected override HitTestResult? HitTestCore(PointHitTestParameters hitTestParameters)
+    // The symbols' clear areas take the mouse while they show; the rest of the plate lets it through so the radio can
+    // be dragged by it.
+    protected override HitTestResult? HitTestCore(PointHitTestParameters hitTestParameters) => null;
+
+    // ------------------------------------------------------------------ the symbols fade in while the pointer is over the map
+
+    protected override void OnMouseEnter(MouseEventArgs e)
     {
-        // The keys take the mouse; the rest of the plate lets it through so the radio can be dragged by it
-        var p = hitTestParameters.HitPoint;
-        return Keys.Any(k => k.Rect.Contains(p)) ? new PointHitTestResult(this, p) : null;
+        base.OnMouseEnter(e);
+        FadeTo(1);
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        SetHot(Key.None);
+        if (_pressed == Key.None) FadeTo(0);
+    }
+
+    private void FadeTo(double target)
+    {
+        _target = target;
+        // Shown, they take the mouse at once; hidden, they let it through to the map again
+        foreach (var hit in _hits.Keys) hit.IsHitTestVisible = target > 0;
+        if (target > 0) DrawKeys();
+        if (_shown != target) _fade.Start();
+    }
+
+    private void FadeStep()
+    {
+        // In quickly, out a little slower
+        double step = _target > _shown ? 0.16 : 0.08;
+        _shown = _target > _shown ? Math.Min(_target, _shown + step) : Math.Max(_target, _shown - step);
+        _keys.Opacity = _shade.Opacity = _shown;
+        if (_shown != _target) return;
+        _fade.Stop();
+        if (_shown == 0) DrawKeys();
+    }
+
+    private void SetHot(Key key)
+    {
+        if (_hot == key) return;
+        _hot = key;
+        DrawKeys();
     }
 
     // ------------------------------------------------------------------ keys
@@ -153,7 +223,7 @@ public sealed class MapDeck : FrameworkElement
     {
         base.OnMouseLeftButtonDown(e);
         var key = KeyAt(e.GetPosition(this));
-        if (key == Key.None) return;
+        if (key == Key.None || _target == 0) return;
         e.Handled = true;
         _pressed = key;
         CaptureMouse();
@@ -169,6 +239,7 @@ public sealed class MapDeck : FrameworkElement
         if (IsMouseCaptured) ReleaseMouseCapture();
         DrawKeys();
         e.Handled = true;
+        if (!IsMouseOver) FadeTo(0);
         if (KeyAt(e.GetPosition(this)) != key) return;
         switch (key)
         {
@@ -187,29 +258,27 @@ public sealed class MapDeck : FrameworkElement
         if (_pressed == Key.None) return;
         _pressed = Key.None;
         DrawKeys();
+        if (!IsMouseOver) FadeTo(0);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        Cursor = KeyAt(e.GetPosition(this)) != Key.None ? Cursors.Hand : null;
+        // Over a symbol's area it lights; over the map itself it's the map's to say (its dots, or dragging)
+        SetHot(e.OriginalSource is FrameworkElement fe && _hits.TryGetValue(fe, out var key) ? key : Key.None);
     }
 
     private static Key KeyAt(Point p)
     {
-        foreach (var (key, rect) in Keys)
+        foreach (var (key, rect, _) in Keys)
             if (rect.Contains(p)) return key;
         return Key.None;
     }
 
     // ------------------------------------------------------------------ drawing
 
-    private PlateColors Plate => PlateFor(VuTheme.Find(_plateKey).Plate);
-
     private void RenderAll()
     {
-        _pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        var plate = Plate;
         using (var dc = _background.RenderOpen())
         {
             // The map window: framed like the meter windows
@@ -218,13 +287,15 @@ public sealed class MapDeck : FrameworkElement
                 new Rect(MapWindow.X + 1.5, MapWindow.Y + 1.5, MapWindow.Width - 3, MapWindow.Height - 3), 7, 7);
             dc.DrawRoundedRectangle(Brush(Hex(0x0E151C)), null,
                 new Rect(MapWindow.X + Inset, MapWindow.Y + Inset, MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset), 4, 4);
-
-            // Engraved labels over the keys
-            var label = Brush(plate.Label);
-            DrawCentered(dc, Text("ZOOM", 7.5, label), new Point(KeyColumn, ZoomInKey.Y - 9));
-            DrawCentered(dc, Text("WORLD", 7.5, label), new Point(KeyColumn, WorldKey.Y - 9));
-            DrawCentered(dc, Text("SHOW", 7.5, label), new Point(KeyColumn, MineKey.Y - 9));
-            DrawCentered(dc, Text("KEY", 7.5, label), new Point(KeyColumn, LegendKey.Y - 9));
+        }
+        using (var dc = _shade.RenderOpen())
+        {
+            // A soft shade along the map's right edge, so the symbols read over the dots
+            double right = MapWindow.Right - Inset;
+            var shade = new Rect(right - ShadeWidth, MapWindow.Y + Inset, ShadeWidth, MapWindow.Height - 2 * Inset);
+            dc.PushClip(Frozen(new RectangleGeometry(new Rect(MapWindow.X + Inset, MapWindow.Y + Inset, MapWindow.Width - 2 * Inset, MapWindow.Height - 2 * Inset), 4, 4)));
+            dc.DrawRectangle(Frozen(new LinearGradientBrush(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0x8C, 0, 0, 0), 0)), null, shade);
+            dc.Pop();
         }
         using (var dc = _glass.RenderOpen())
         {
@@ -235,88 +306,97 @@ public sealed class MapDeck : FrameworkElement
         DrawKeys();
     }
 
+    /// <summary>
+    /// The symbols: bold, light on a dark halo so they read over the map, with no keys round them. The one under the
+    /// pointer is brighter, a pressed one sinks a little, and what's on (your stations or every station, and the key
+    /// while it's open) is in the accent color.
+    /// </summary>
     private void DrawKeys()
     {
-        var ink = Brush(KeyInk);
         using var dc = _keys.RenderOpen();
-        foreach (var (key, rect) in Keys)
+        if (_target == 0 && _shown == 0) return; // hidden: nothing to draw
+        var accent = Map.Accent ?? Brush(Hex(0x4FC3F7));
+        foreach (var (key, rect, _) in Keys)
         {
             bool down = _pressed == key;
-            DrawKey(dc, rect, down);
-            var r = rect;
-            if (down) r.Offset(0, 1);
-            var c = new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
-            switch (key)
+            var c = new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2 + (down ? 1 : 0));
+            bool lit = key switch
             {
-                case Key.ZoomIn:
-                    dc.DrawRectangle(ink, null, new Rect(c.X - 5, c.Y - 0.8, 10, 1.6));
-                    dc.DrawRectangle(ink, null, new Rect(c.X - 0.8, c.Y - 5, 1.6, 10));
-                    break;
-                case Key.ZoomOut:
-                    dc.DrawRectangle(ink, null, new Rect(c.X - 5, c.Y - 0.8, 10, 1.6));
-                    break;
-                case Key.World:
-                    var pen = new Pen(ink, 1.1);
-                    pen.Freeze();
-                    dc.DrawEllipse(null, pen, c, 7, 7);
-                    dc.DrawEllipse(null, pen, c, 3, 7);
-                    dc.DrawLine(pen, new Point(c.X - 7, c.Y), new Point(c.X + 7, c.Y));
-                    break;
-                case Key.Mine:
-                case Key.All:
-                    bool lit = key == Key.All ? _showsAll : !_showsAll;
-                    DrawLamp(dc, new Point(r.X + 9, c.Y), lit);
-                    var text = Text(key == Key.All ? "ALL" : "MINE", 7.5, ink);
-                    dc.DrawText(text, new Point(r.X + 16 + (r.Width - 18 - text.Width) / 2, c.Y - text.Baseline * 0.65));
-                    break;
-                case Key.Legend:
-                    // Its lamp is lit while the key is open; beside it a little key: three dots, each with its line
-                    DrawLamp(dc, new Point(r.X + 9, c.Y), _keyOpen);
-                    for (int row = -1; row <= 1; row++)
-                    {
-                        double y = c.Y + row * 5;
-                        dc.DrawEllipse(ink, null, new Point(r.X + 19.5, y), 1.4, 1.4);
-                        dc.DrawRectangle(ink, null, new Rect(r.X + 23, y - 0.6, 10, 1.2));
-                    }
-                    break;
-            }
+                Key.Mine => !_showsAll,
+                Key.All => _showsAll,
+                Key.Legend => _keyOpen,
+                _ => false,
+            };
+            bool dim = key is Key.Mine or Key.All && !lit;
+            Brush ink = lit ? accent : Brush(Color.FromArgb((byte)(down || _hot == key ? 0xFF : dim ? 0x8C : 0xE0), 255, 255, 255));
+            if (lit && _hot == key) ink = Brighter(accent);
+            DrawSymbol(dc, key, c, ink);
         }
     }
 
-    private static void DrawKey(DrawingContext dc, Rect r, bool pressed)
+    private static Brush Brighter(Brush accent) =>
+        accent is SolidColorBrush s ? Brush(Mix(s.Color, Colors.White, 0.3)) : accent;
+
+    private const double Stroke = 2.4; // bold
+
+    private static void DrawSymbol(DrawingContext dc, Key key, Point c, Brush ink)
     {
-        if (pressed)
+        var strokes = new GeometryGroup();
+        var fills = new GeometryGroup();
+        switch (key)
         {
-            DrawButtonDown(dc, r);
-            return;
+            case Key.ZoomIn:
+                strokes.Children.Add(new LineGeometry(new Point(c.X - 6.5, c.Y), new Point(c.X + 6.5, c.Y)));
+                strokes.Children.Add(new LineGeometry(new Point(c.X, c.Y - 6.5), new Point(c.X, c.Y + 6.5)));
+                break;
+            case Key.ZoomOut:
+                strokes.Children.Add(new LineGeometry(new Point(c.X - 6.5, c.Y), new Point(c.X + 6.5, c.Y)));
+                break;
+            case Key.World:
+                strokes.Children.Add(new EllipseGeometry(c, 8, 8));
+                strokes.Children.Add(new EllipseGeometry(c, 3.4, 8));
+                strokes.Children.Add(new LineGeometry(new Point(c.X - 8, c.Y), new Point(c.X + 8, c.Y)));
+                break;
+            case Key.Mine:
+                // A person: your own stations
+                strokes.Children.Add(new EllipseGeometry(new Point(c.X, c.Y - 3.8), 3.1, 3.1));
+                var shoulders = new StreamGeometry();
+                using (var g = shoulders.Open())
+                {
+                    g.BeginFigure(new Point(c.X - 6.8, c.Y + 7.4), false, false);
+                    g.BezierTo(new Point(c.X - 6, c.Y + 1.6), new Point(c.X + 6, c.Y + 1.6), new Point(c.X + 6.8, c.Y + 7.4), true, true);
+                }
+                strokes.Children.Add(shoulders);
+                break;
+            case Key.All:
+                // A scatter of dots, like the map's: every station
+                foreach (var (dx, dy) in new[] { (-5.6, -4.6), (1.4, -6.4), (6.2, -1.6), (-1.6, 0.4), (-6.4, 4.6), (3.4, 5.4) })
+                    fills.Children.Add(new EllipseGeometry(new Point(c.X + dx, c.Y + dy), 2, 2));
+                break;
+            case Key.Legend:
+                // A little key: three dots, each with its line
+                for (int row = -1; row <= 1; row++)
+                {
+                    double y = c.Y + row * 5.4;
+                    fills.Children.Add(new EllipseGeometry(new Point(c.X - 6, y), 1.8, 1.8));
+                    strokes.Children.Add(new LineGeometry(new Point(c.X - 2, y), new Point(c.X + 7.5, y)));
+                }
+                break;
         }
-        dc.DrawRoundedRectangle(Brush(Color.FromArgb(0x40, 0, 0, 0)), null, new Rect(r.X + 0.5, r.Y + 2, r.Width - 1, r.Height), 4, 4);
-        DrawButton(dc, r);
+        var halo = new Pen(Brush(Color.FromArgb(0x9A, 0, 0, 0)), Stroke + 3.2) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        halo.Freeze();
+        var pen = new Pen(ink, Stroke) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        if (pen.CanFreeze) pen.Freeze();
+        if (strokes.Children.Count > 0) dc.DrawGeometry(null, halo, strokes);
+        if (fills.Children.Count > 0) dc.DrawGeometry(null, halo, fills);
+        if (strokes.Children.Count > 0) dc.DrawGeometry(null, pen, strokes);
+        if (fills.Children.Count > 0) dc.DrawGeometry(ink, null, fills);
     }
 
-    private static void DrawLamp(DrawingContext dc, Point at, bool lit)
+    /// <summary>A drawing that's only for show: the mouse goes through it to the map under it.</summary>
+    private sealed class InertVisual : DrawingVisual
     {
-        const double radius = 2.8;
-        if (lit)
-        {
-            dc.DrawEllipse(Frozen(new RadialGradientBrush(WithAlpha(Lamp, 0x80), WithAlpha(Lamp, 0))), null, at, radius * 3, radius * 3);
-            dc.DrawEllipse(Frozen(new RadialGradientBrush
-            {
-                GradientOrigin = new Point(0.4, 0.35),
-                GradientStops = { new GradientStop(Mix(Lamp, Colors.White, 0.6), 0), new GradientStop(Lamp, 0.7), new GradientStop(Mix(Lamp, Colors.Black, 0.2), 1) },
-            }), null, at, radius, radius);
-        }
-        else
-        {
-            dc.DrawEllipse(Frozen(new RadialGradientBrush(Mix(Lamp, Colors.Black, 0.62), Mix(Lamp, Colors.Black, 0.82)) { GradientOrigin = new Point(0.4, 0.35) }),
-                Pen(Color.FromArgb(0x80, 0, 0, 0), 0.6), at, radius, radius);
-        }
+        protected override HitTestResult? HitTestCore(PointHitTestParameters hitTestParameters) => null;
+        protected override GeometryHitTestResult? HitTestCore(GeometryHitTestParameters hitTestParameters) => null;
     }
-
-    private FormattedText Text(string text, double size, Brush brush) =>
-        SpectrumDesign.Text(text, size, brush, FontWeights.Bold, _pixelsPerDip);
-
-    /// <summary>Draws text with its capitals centered on a point.</summary>
-    private static void DrawCentered(DrawingContext dc, FormattedText text, Point center) =>
-        dc.DrawText(text, new Point(center.X - text.Width / 2, center.Y - text.Baseline * 0.65));
 }

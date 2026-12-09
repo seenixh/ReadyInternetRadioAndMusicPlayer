@@ -78,6 +78,13 @@ public static class Shell
         catch (Exception ex) { App.ReportError("Couldn't open " + target, ex); }
     }
 
+    /// <summary>Opens Windows Settings at its graphics page, where a PC with two graphics cards picks one for each app.</summary>
+    public static void OpenGraphicsSettings()
+    {
+        try { Process.Start(new ProcessStartInfo("ms-settings:display-advancedgraphics") { UseShellExecute = true }); }
+        catch (Exception ex) { App.ReportError("Couldn't open Windows Settings", ex); }
+    }
+
     /// <summary>Opens Windows Settings at the location privacy page.</summary>
     public static void OpenLocationSettings()
     {

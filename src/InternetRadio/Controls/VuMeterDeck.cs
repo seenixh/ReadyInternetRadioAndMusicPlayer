@@ -1306,6 +1306,30 @@ public sealed class BrushedPlate : FrameworkElement
         }
     }
 
+    /// <summary>How far a piece's feet reach below it: the gap between one piece and the next, so they stand on it.</summary>
+    public const double FootDrop = 9;
+
+    /// <summary>The metal above and below a unit on a piece of its own.</summary>
+    public const double PieceRim = 20;
+
+    private bool _feet;
+
+    /// <summary>
+    /// The units stand on feet, as the vintage radio's pieces do: the plate is drawn as one piece for each unit (the
+    /// title bar shares the top one), with a gap between them, and each piece has two feet that stand on the piece
+    /// below (the lowest stands on the desk). The units' margins leave the gaps; see the modern radio.
+    /// </summary>
+    public bool Feet
+    {
+        get => _feet;
+        set
+        {
+            if (_feet == value) return;
+            _feet = value;
+            InvalidateVisual();
+        }
+    }
+
     /// <summary>Where the units sit on the plate, in the plate's own coordinates, so the grooves can go between them.</summary>
     public IReadOnlyList<Rect> Units
     {
@@ -1317,7 +1341,7 @@ public sealed class BrushedPlate : FrameworkElement
                 && Math.Abs(a.Width - b.Width) < 0.5 && Math.Abs(a.Height - b.Height) < 0.5;
             if (units.Length == _units.Length && units.Zip(_units).All(p => Near(p.First, p.Second))) return;
             _units = units;
-            if (_grooves) InvalidateVisual();
+            if (_grooves || _feet) InvalidateVisual();
         }
     }
 
@@ -1329,6 +1353,15 @@ public sealed class BrushedPlate : FrameworkElement
         if (size.Width < 1 || size.Height < 1) return;
         var theme = VuTheme.Find(_themeKey);
         var all = new Rect(size);
+        if (_feet && _units.Length > 0)
+        {
+            // The feet first, so the piece they hang from hides their tops. The pieces' shadow is the modern radio's
+            // effect on the plate, like the vintage radio's pieces'.
+            var pieces = Pieces(size);
+            foreach (var piece in pieces) DrawFeet(dc, piece);
+            foreach (var piece in pieces) Draw(dc, piece, theme, CornerRadius, Screws);
+            return;
+        }
         if (_below > 0)
         {
             // Drawn taller than it is and cut to its own size, so what goes on below it stays out of sight
@@ -1338,6 +1371,40 @@ public sealed class BrushedPlate : FrameworkElement
         }
         else Draw(dc, all, theme, CornerRadius, Screws);
         if (_grooves && _units.Length > 1) DrawGrooves(dc, all, VuMeterDeck.PlateFor(theme.Plate));
+    }
+
+    /// <summary>
+    /// One piece for each unit, with the metal around it: a unit closer to the next than two rims and a foot shares
+    /// the next one's piece (the title bar, on the top piece). The lowest piece leaves room below it for its feet.
+    /// </summary>
+    private List<Rect> Pieces(Size size)
+    {
+        var pieces = new List<Rect>();
+        double top = 0;
+        for (int i = 0; i < _units.Length; i++)
+        {
+            bool last = i == _units.Length - 1;
+            if (!last && _units[i + 1].Top - _units[i].Bottom < 2 * PieceRim + FootDrop - 0.5) continue;
+            double bottom = last ? size.Height - FootDrop : _units[i].Bottom + PieceRim;
+            if (bottom - top >= 1) pieces.Add(new Rect(0, top, size.Width, bottom - top));
+            if (!last) top = _units[i + 1].Top - PieceRim;
+        }
+        return pieces;
+    }
+
+    /// <summary>
+    /// Two feet under a piece, like the vintage radio's: dark blocks rounded at the bottom, set in from each side,
+    /// showing <see cref="FootDrop"/> below the piece. Under wood they're the vintage cabinet's dark brown, under metal
+    /// or carbon fiber near black.
+    /// </summary>
+    private static void DrawFeet(DrawingContext dc, Rect piece)
+    {
+        const double width = 56, inset = 70, hidden = 8;
+        Brush fill = PanelFinish.Current is { Kind: FinishKind.Wood }
+            ? VuMeterDeck.Brush(Color.FromRgb(0x1E, 0x10, 0x09))
+            : VuMeterDeck.Vertical(Color.FromRgb(0x1E, 0x1E, 0x22), Color.FromRgb(0x08, 0x08, 0x0A));
+        foreach (double left in new[] { piece.Left + inset, piece.Right - inset - width })
+            dc.DrawRoundedRectangle(fill, null, new Rect(left, piece.Bottom - hidden, width, hidden + FootDrop), 6, 6);
     }
 
     /// <summary>
@@ -1364,9 +1431,10 @@ public sealed class BrushedPlate : FrameworkElement
         var plate = VuMeterDeck.PlateFor(theme.Plate);
         var finish = PanelFinish.Current;
         var shape = VuMeterDeck.Frozen(new RectangleGeometry(r, radius, radius));
-        if (finish is { Kind: FinishKind.Wood })
+        if (finish is { Kind: FinishKind.Wood or FinishKind.Carbon })
         {
-            DrawWood(dc, r, radius, shape, finish);
+            if (finish.Kind == FinishKind.Wood) DrawWood(dc, r, radius, shape, finish);
+            else DrawCarbon(dc, r, radius, shape, finish);
             if (screws) DrawScrews(dc, r, plate);
             return;
         }
@@ -1486,6 +1554,130 @@ public sealed class BrushedPlate : FrameworkElement
         });
         dc.DrawGeometry(null, VuMeterDeck.Frozen(new Pen(rim, 3)),
             VuMeterDeck.Frozen(new RectangleGeometry(new Rect(r.X + 1.5, r.Y + 1.5, r.Width - 3, r.Height - 3), radius - 1.5, radius - 1.5)));
+    }
+
+    /// <summary>The width of one tow of the carbon fiber's weave, in the panel's own units: the same on every panel.</summary>
+    private const double Tow = 4;
+
+    /// <summary>
+    /// Carbon fiber under a high-gloss clear coat, polished like the vintage radio's cabinet. The fiber is a 2 x 2
+    /// twill weave of black tows: each passes over two tows and under two, a step further along on each row, so the
+    /// weave runs in diagonal stripes. Each tow is shaded across its width like a bundle of fibers, with a narrow sheen
+    /// down its middle, and darkens where it dips under the next; the tows running across catch more light than those
+    /// running down. The sheen fades softly from corner to corner. The coat over it deepens toward the bottom and has
+    /// the cabinet's varnish shine along the top and its rim, catching the light above and in shadow below.
+    /// </summary>
+    private static void DrawCarbon(DrawingContext dc, Rect r, double radius, Geometry shape, PanelFinish carbon)
+    {
+        Color side = carbon.Bottom, litAcross = carbon.Top, litDown = carbon.Middle;
+        dc.DrawGeometry(VuMeterDeck.Brush(side), null, shape);
+        dc.PushClip(shape);
+
+        // Every tow is two cells long. A run starts where the cell before it (to the left, or above) runs the other way.
+        var across = new StreamGeometry { FillRule = FillRule.Nonzero };
+        var down = new StreamGeometry { FillRule = FillRule.Nonzero };
+        var dips = new StreamGeometry { FillRule = FillRule.Nonzero };
+        var deepDips = new StreamGeometry { FillRule = FillRule.Nonzero };
+        int columns = (int)Math.Ceiling(r.Width / Tow) + 1, rows = (int)Math.Ceiling(r.Height / Tow) + 1;
+        using (var a = across.Open())
+        using (var d = down.Open())
+        using (var u = dips.Open())
+        using (var v = deepDips.Open())
+        {
+            for (int y = -1; y < rows; y++)
+            {
+                for (int x = -1; x < columns; x++)
+                {
+                    double left = r.X + x * Tow, top = r.Y + y * Tow;
+                    if (Across(x, y))
+                    {
+                        if (Across(x - 1, y)) continue;
+                        Box(a, new Rect(left, top, 2 * Tow, Tow));
+                        // Where it dips under the next tow: dark right at the end, fading in a little way
+                        Box(u, new Rect(left, top, 1.8, Tow));
+                        Box(u, new Rect(left + 2 * Tow - 1.8, top, 1.8, Tow));
+                        Box(v, new Rect(left, top, 0.8, Tow));
+                        Box(v, new Rect(left + 2 * Tow - 0.8, top, 0.8, Tow));
+                    }
+                    else
+                    {
+                        if (!Across(x, y - 1)) continue;
+                        Box(d, new Rect(left, top, Tow, 2 * Tow));
+                        Box(u, new Rect(left, top, Tow, 1.8));
+                        Box(u, new Rect(left, top + 2 * Tow - 1.8, Tow, 1.8));
+                        Box(v, new Rect(left, top, Tow, 0.8));
+                        Box(v, new Rect(left, top + 2 * Tow - 0.8, Tow, 0.8));
+                    }
+                }
+            }
+        }
+        across.Freeze();
+        down.Freeze();
+        dips.Freeze();
+        deepDips.Freeze();
+
+        // The weave, then its sheen: strongest at the top left, fading softly toward the bottom right
+        Weave(PanelFinish.Mix(side, litAcross, 0.30), PanelFinish.Mix(side, litDown, 0.18));
+        dc.PushOpacityMask(VuMeterDeck.Frozen(new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0), EndPoint = new Point(1, 1),
+            GradientStops =
+            {
+                new GradientStop(Color.FromArgb(0xB0, 0, 0, 0), 0),
+                new GradientStop(Color.FromArgb(0x50, 0, 0, 0), 0.5),
+                new GradientStop(Color.FromArgb(0x00, 0, 0, 0), 1),
+            },
+        }));
+        Weave(PanelFinish.Mix(side, litAcross, 0.62), PanelFinish.Mix(side, litDown, 0.42));
+        dc.Pop();
+
+        // The clear coat: deeper toward the bottom, with the cabinet's varnish shine across the top, curving away at
+        // its lower corners
+        dc.DrawRectangle(VuMeterDeck.Vertical(Color.FromArgb(0, 0, 0, 0), Color.FromArgb(0x38, 0, 0, 0)), null, r);
+        double shine = Math.Min(130, r.Height * 0.4);
+        dc.DrawGeometry(VuMeterDeck.Vertical(Color.FromArgb(0x3C, 255, 255, 255), Color.FromArgb(0, 255, 255, 255)), null,
+            Shine(new Rect(r.X, r.Y, r.Width, shine), radius, 120 * shine / 130));
+        dc.Pop();
+
+        // The rim: catching the light softly along the top, in shadow along the bottom, as thick as the cabinet's
+        var rim = VuMeterDeck.Vertical(PanelFinish.Mix(side, litDown, 0.85), PanelFinish.Mix(side, Colors.Black, 0.3));
+        dc.DrawGeometry(null, VuMeterDeck.Frozen(new Pen(rim, 3)),
+            VuMeterDeck.Frozen(new RectangleGeometry(new Rect(r.X + 1.5, r.Y + 1.5, r.Width - 3, r.Height - 3), radius - 1.5, radius - 1.5)));
+
+        // The tows, each shaded across its width (the shading repeats every tow), darkening where they dip under
+        void Weave(Color acrossShine, Color downShine)
+        {
+            dc.DrawGeometry(TowShading(new Point(0, r.Y), new Point(0, r.Y + Tow), acrossShine, side), null, across);
+            dc.DrawGeometry(TowShading(new Point(r.X, 0), new Point(r.X + Tow, 0), downShine, side), null, down);
+            dc.DrawGeometry(VuMeterDeck.Brush(Color.FromArgb(0x48, 0, 0, 0)), null, dips);
+            dc.DrawGeometry(VuMeterDeck.Brush(Color.FromArgb(0x70, 0, 0, 0)), null, deepDips);
+        }
+
+        // 2 x 2 twill: on each row a tow runs across for two cells, then down for two, a cell further along each row
+        static bool Across(int x, int y) => ((x + y) & 3) < 2;
+
+        static void Box(StreamGeometryContext g, Rect b)
+        {
+            g.BeginFigure(b.TopLeft, isFilled: true, isClosed: true);
+            g.PolyLineTo(new[] { b.TopRight, b.BottomRight, b.BottomLeft }, isStroked: false, isSmoothJoin: false);
+        }
+
+        // Dark at the tow's sides, rounding up to a narrow sheen down its middle
+        static Brush TowShading(Point from, Point to, Color shine, Color side) => VuMeterDeck.Frozen(new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.Absolute,
+            SpreadMethod = GradientSpreadMethod.Repeat,
+            StartPoint = from, EndPoint = to,
+            GradientStops =
+            {
+                new GradientStop(side, 0),
+                new GradientStop(PanelFinish.Mix(side, shine, 0.55), 0.24),
+                new GradientStop(shine, 0.44),
+                new GradientStop(shine, 0.56),
+                new GradientStop(PanelFinish.Mix(side, shine, 0.55), 0.76),
+                new GradientStop(side, 1),
+            },
+        });
     }
 
     /// <summary>

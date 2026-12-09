@@ -3,6 +3,8 @@
 ;
 ; Installs per user (no administrator prompt) into %LOCALAPPDATA%\Programs\Ready Radio. An update keeps the folder the
 ; app is already in, even one named for its old name.
+; The app updates itself: it downloads this installer from the newest GitHub release and runs it with
+; /VERYSILENT /SUPPRESSMSGBOXES /NORESTART, adding /RELAUNCH=autostart when it should start again afterwards.
 ; The app includes .NET, so nothing else needs installing. Stations, settings and covers live in
 ; %APPDATA%\InternetRadio and %LOCALAPPDATA%\InternetRadio, and recordings in Music\Internet Radio Recordings;
 ; installing, updating and uninstalling never touch them.
@@ -76,11 +78,25 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
+; A silent update the app started as Windows started it: the app starts again once the update is in
+Filename: "{app}\{#AppExe}"; Parameters: "{code:RelaunchArgs}"; Flags: nowait; Check: Relaunching
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM {#AppExe}"; Flags: runhidden; RunOnceId: "StopReadyInternetRadio"
 
 [Code]
+// Started with /RELAUNCH=... (by the app's silent update): start the app again afterwards
+function Relaunching: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|}') <> '';
+end;
+
+// /RELAUNCH=autostart starts it as Windows does (quietly in the notification area, if that's set)
+function RelaunchArgs(Param: String): String;
+begin
+  if CompareText(ExpandConstant('{param:relaunch|}'), 'autostart') = 0 then Result := '--autostart' else Result := '';
+end;
+
 // "Start with Windows" is on, but the program it starts is gone
 function StartupIsStale: Boolean;
 var

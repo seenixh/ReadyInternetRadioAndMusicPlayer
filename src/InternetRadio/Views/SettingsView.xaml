@@ -19,6 +19,21 @@
                                   DisplayMemberPath="Display" AutomationProperties.Name="Time format"
                                   ToolTip="How times of day are shown: in Song history, Liked songs, recordings, the alarm and weather alerts" />
                     </DockPanel>
+                    <DockPanel Margin="0,0,0,4">
+                        <TextBlock Text="Draw the app on" VerticalAlignment="Center" Width="160" />
+                        <ComboBox Width="240" HorizontalAlignment="Left" ItemsSource="{Binding DrawingModes}" SelectedItem="{Binding SelectedDrawingMode}"
+                                  DisplayMemberPath="Display" AutomationProperties.Name="Draw the app on"
+                                  ToolTip="The graphics card draws the radio's glass, shadows, glow and moving meters smoothly and lightly. Choose the processor only if the app's windows flicker, go black or look garbled on this PC: it works the processor harder. The visualizer always uses the graphics card." />
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Caption}" Margin="160,0,0,6" TextWrapping="Wrap" Text="{Binding DrawingStatus}" />
+                    <WrapPanel Margin="160,0,0,8">
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xE72C;" Content="Restart now" Margin="0,0,8,0"
+                                Command="{Binding RestartToDrawCommand}" Visibility="{Binding DrawingNeedsRestart, Converter={StaticResource BoolToVis}}"
+                                ToolTip="Closes the app and opens it again, back on this page and still playing" />
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xE7F4;" Content="Windows graphics settings"
+                                Command="{Binding OpenGraphicsSettingsCommand}"
+                                ToolTip="On a PC with two graphics cards, choose there which one the app uses (power saving or high performance)" />
+                    </WrapPanel>
                     <CheckBox Content="Start the app when I sign in to Windows" IsChecked="{Binding StartWithWindows}" Margin="0,4" />
                     <CheckBox Content="…and start quietly in the notification area" IsChecked="{Binding StartMinimized}" Margin="24,4,0,4"
                               IsEnabled="{Binding StartWithWindows}" />
@@ -109,6 +124,8 @@
                     </DockPanel>
                     <CheckBox Content="Keep the radio on top of other windows" IsChecked="{Binding WidgetTopmost}" Margin="0,4" />
                     <CheckBox Content="Stamp a groove in the metal between the modern radio's units" IsChecked="{Binding WidgetGrooves}" Margin="0,4" />
+                    <CheckBox Content="Stand the modern radio's units on feet, each a piece of its own, like the vintage radio's" IsChecked="{Binding WidgetFeet}" Margin="0,4"
+                              ToolTip="Each unit stands on two feet on the one below it, with a gap between them." />
                     <CheckBox Content="Show a second row of preset buttons, 7 to 12, under the first" IsChecked="{Binding SecondPresetRow}" Margin="0,4"
                               ToolTip="Shift+1 to Shift+6 on the keyboard press them. Hidden, they keep their stations." />
                     <CheckBox Content="Play a burst of static when turning the tuning knob" IsChecked="{Binding TuningStatic}" Margin="0,4" />
@@ -434,7 +451,7 @@
                         Page tabs (Stations, History): drag a tab to move it, or Ctrl+Shift+← / → on the selected tab<LineBreak />
                         Radio: Space play / stop · ← / → station · ↑ / ↓ volume · B band · X local weather · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
                         Radio: 1 – 6 preset buttons · T VU meters' mode · A / P analyzer's look / pattern · I / Q equalizer in or out / next preset · W world map<LineBreak />
-                        Modern radio: V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover<LineBreak />
+                        Modern radio: V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover · R random station<LineBreak />
                         Visualizer: ← / → change preset · L keep this preset · Space play / stop · Esc close<LineBreak />
                         Your keyboard's media keys (play/pause, next, previous) work even when the app is in the background.
                     </TextBlock>
@@ -446,6 +463,11 @@
                 <StackPanel>
                     <TextBlock Text="About" Style="{StaticResource SectionTitle}" />
                     <TextBlock Text="{Binding Version}" />
+                    <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" Text="{Binding UpdateStatus}" />
+                    <CheckBox Content="Update the app by itself: a new version downloads in the background and installs, with no windows, when you close the app"
+                              IsChecked="{Binding AutoUpdate}" Margin="0,8,0,4" />
+                    <Button Style="{StaticResource ToolButton}" Tag="&#xE895;" Content="Check for updates now" Command="{Binding CheckForUpdatesCommand}"
+                            HorizontalAlignment="Left" Margin="0,2,0,10" />
                     <TextBlock Style="{StaticResource Caption}" FontSize="13" Margin="0,4,0,8"
                                Text="Station directory provided by Radio Browser, a free, community-maintained catalog of internet radio stations. Audio playback by LibVLC from the VideoLAN project. Visualizer by projectM (LGPL 2.1) with the Cream of the Crop preset pack. Album art from iTunes and Deezer." />
                     <Button Style="{StaticResource ToolButton}" Tag="&#xE774;" Content="Visit radio-browser.info" Command="{Binding OpenRadioBrowserCommand}"

@@ -2,16 +2,16 @@ using System.Windows.Media;
 
 namespace InternetRadio.Controls;
 
-public enum FinishKind { Metal, Wood }
+public enum FinishKind { Metal, Wood, Carbon }
 
 /// <summary>
-/// What the panel the radio's units sit in is made of: a brushed metal or a wood. With no finish chosen ("Match", the
+/// What the panel the radio's units sit in is made of: a brushed metal, a wood or carbon fiber. With no finish chosen ("Match", the
 /// default) the panel takes the metal of the VU meters' look. A finish applies to the whole panel and to the labels
 /// printed on it, so they stay readable on light and dark finishes alike. The keys stay dark on every finish.
 /// </summary>
-/// <param name="Top">The metal's color at the top, or the wood's lightest tone.</param>
-/// <param name="Middle">The metal's color in the middle, or the wood's main tone.</param>
-/// <param name="Bottom">The metal's color at the bottom, or the wood's darkest tone.</param>
+/// <param name="Top">The metal's color at the top, the wood's lightest tone, or the shine on carbon fiber's tows that run across, where the light is on them.</param>
+/// <param name="Middle">The metal's color in the middle, the wood's main tone, or the shine on carbon fiber's tows that run down, where the light is on them.</param>
+/// <param name="Bottom">The metal's color at the bottom, the wood's darkest tone, or carbon fiber's shadow between its tows.</param>
 /// <param name="Label">Text and markings printed on the panel.</param>
 /// <param name="Light">The finish is light, so whatever sits on it needs dark text.</param>
 public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color Top, Color Middle, Color Bottom,
@@ -35,6 +35,8 @@ public sealed record PanelFinish(string Key, string Name, FinishKind Kind, Color
         Metal("Blue", "Blue anodized", 0x40619A, 0x2C4A7A, 0x1D3358, 0xCCDCF4, false),
         Metal("Red", "Red anodized", 0xA03238, 0x7E2228, 0x5A161B, 0xF6D0D3, false),
         Metal("Green", "Racing green", 0x31604A, 0x224836, 0x163325, 0xCBE8D6, false),
+        // Carbon fiber under a high-gloss coat: the colors are the sheen on the tows running across and down, and the black between
+        new("Carbon", "Carbon fiber", FinishKind.Carbon, Hex(0xA4B3C9), Hex(0x637189), Hex(0x0A0B0E), Hex(0xC4CAD4), false),
         // Light woods
         Wood("Maple", "Maple", 0xF3E0BE, 0xE3C597, 0xC69C66, 0x3A2A18, true),
         Wood("Birch", "Birch", 0xF6EAD2, 0xE9D5B0, 0xCDB088, 0x3A2E1E, true),

@@ -160,7 +160,7 @@ public partial class ModernRadio : Window, IRadioWidget
         Topmost = s.WidgetTopmost;
         ApplyPlate();
         WidgetUnits.Apply(this, RadioPart, Meters, Meters, Spectrum, Spectrum, Equalizer, Equalizer, WorldMapDeck, WorldMapDeck,
-            above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20));
+            above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20), arrange: ArrangeFeet);
         UpdateScreenMode();
         WxButton.Visibility = s.WidgetWxKey ? Visibility.Visible : Visibility.Collapsed;
         _mover?.Sync();
@@ -176,6 +176,31 @@ public partial class ModernRadio : Window, IRadioWidget
         Plate.ThemeKey = App.Instance.Settings.Current.VuMeterTheme;
         Plate.Grooves = App.Instance.Settings.Current.WidgetGrooves;
         Tuner.Ink = Colors.White;
+    }
+
+    /// <summary>The shadow each piece casts when the units stand on feet: the vintage radio's pieces' own.</summary>
+    private static readonly System.Windows.Media.Effects.DropShadowEffect PieceShadow = Frozen(
+        new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 20, ShadowDepth = 6, Direction = 270, Opacity = 0.55 });
+
+    /// <summary>
+    /// With feet on, each unit is a piece of its own that stands on feet on the piece below, as the vintage radio's
+    /// are: metal all around each unit, a gap between pieces as deep as the feet are tall, room below the lowest piece
+    /// for its feet, and each piece casting the vintage pieces' soft shadow. The title bar stays on the top piece.
+    /// Off, the units share one panel and its one shadow.
+    /// </summary>
+    private void ArrangeFeet()
+    {
+        bool feet = App.Instance.Settings.Current.WidgetFeet;
+        Plate.Feet = feet;
+        BodyShadow.Visibility = feet ? Visibility.Collapsed : Visibility.Visible;
+        Plate.Effect = feet ? PieceShadow : null;
+        RadioPart.Margin = new Thickness(20);
+        if (!feet) return;
+        const double rim = BrushedPlate.PieceRim, drop = BrushedPlate.FootDrop;
+        var units = new FrameworkElement[] { WorldMapDeck, Meters, Spectrum, Equalizer, RadioPart }
+            .Where(u => u.Visibility == Visibility.Visible).OrderBy(Grid.GetRow).ToList();
+        for (int i = 0; i < units.Count; i++)
+            units[i].Margin = new Thickness(20, i == 0 ? rim : 2 * rim + drop, 20, i == units.Count - 1 ? rim + drop : 0);
     }
 
     /// <summary>
@@ -741,6 +766,7 @@ public partial class ModernRadio : Window, IRadioWidget
             case Key.X: _vm.ToggleWeather(); break;
             case Key.F: _vm.ToggleFavorite(); break;
             case Key.H: _vm.ToggleLike(); break;
+            case Key.R: PlayRandom(); break;
             case Key.V: WidgetMenu.SetScreen(VisualizerMode ? "Art" : "Visualizer"); break;
             case Key.M: WidgetMenu.ToggleMeters(); break;
             case Key.S: WidgetMenu.ToggleSpectrum(); break;
@@ -929,7 +955,67 @@ public partial class ModernRadio : Window, IRadioWidget
     private void Wx_Click(object sender, RoutedEventArgs e) => _vm.ToggleWeather();
     private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
     private void Like_Click(object sender, RoutedEventArgs e) => _vm.ToggleLike();
-    private void Mute_Click(object sender, RoutedEventArgs e) => _vm.Player.IsMuted = !_vm.Player.IsMuted;
+
+    /// <summary>The random key (and R): plays a station picked at random (yours, or the world's), or says why it can't.</summary>
+    private void Random_Click(object sender, RoutedEventArgs e) => PlayRandom();
+
+    private async void PlayRandom()
+    {
+        if (await _vm.PlayRandomAsync(note => RadioPresets.ShowRandomNote(RandomKey, note)) is { } why)
+            RadioPresets.ShowRandomNote(RandomKey, why);
+    }
+
+    /// <summary>Right-clicking the random key: its own window, to choose the countries it picks from.</summary>
+    private void Random_MenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        e.Handled = true;
+        RadioPresets.OpenRandomPicker(RandomKey, _vm);
+    }
+
+    // ------------------------------------------------------------------ the fader's knob mutes
+
+    private Point? _knobDown;
+    private int _knobDownVolume;
+
+    /// <summary>
+    /// A press on the fader. On its knob, it's noted, so letting go without moving it mutes the radio (or unmutes it).
+    /// Elsewhere on it while the radio is muted, it unmutes it, leaving the volume where it was.
+    /// </summary>
+    private void Fader_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var fader = VolumeFader;
+        _knobDown = null;
+        if (IsOnKnob(e.OriginalSource as DependencyObject, fader))
+        {
+            _knobDown = e.GetPosition(fader);
+            _knobDownVolume = _vm.Player.Volume;
+        }
+        else if (_vm.Player.IsMuted && fader.IsMouseOver)
+        {
+            _vm.Player.IsMuted = false;
+            e.Handled = true;
+        }
+    }
+
+    private void Fader_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_knobDown is not { } down) return;
+        _knobDown = null;
+        var up = e.GetPosition(VolumeFader);
+        // Dragged, it was turning the volume
+        if (Math.Abs(up.X - down.X) > 3 || Math.Abs(up.Y - down.Y) > 3 || _vm.Player.Volume != _knobDownVolume) return;
+        _vm.Player.IsMuted = !_vm.Player.IsMuted;
+    }
+
+    /// <summary>The press is over (or was taken away mid-press, by another window, say).</summary>
+    private void Fader_LostMouseCapture(object sender, MouseEventArgs e) => _knobDown = null;
+
+    private static bool IsOnKnob(DependencyObject? element, Slider fader)
+    {
+        for (var d = element; d != null && !ReferenceEquals(d, fader); d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is Thumb) return true;
+        return false;
+    }
 
     /// <summary>
     /// The Options key: what the radio shows, the LED backlight and keeping it on top, ticked in one menu. It stays open

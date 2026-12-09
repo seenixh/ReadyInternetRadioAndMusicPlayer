@@ -17,6 +17,7 @@ namespace InternetRadio.Views;
 /// What the radio's preset buttons do besides playing, on both radio styles: hold one down to put the station playing
 /// on it, right-click it for a window of your favorites to choose one from, and a brief note over it says what went on
 /// it. A preset button's style sets <c>RadioPresets.IsKey</c>; its DataContext is its <see cref="PresetKey"/>.
+/// The random key's window and notes use the same cards.
 /// </summary>
 public static class RadioPresets
 {
@@ -76,6 +77,28 @@ public static class RadioPresets
         _noteTimer = null;
         if (_note != null) _note.IsOpen = false;
         _note = null;
+    }
+
+    // ------------------------------------------------------------------ the random key, which uses the same cards
+
+    /// <summary>A note over the random key: why it played nothing.</summary>
+    public static void ShowRandomNote(FrameworkElement key, string text) => ShowNote(key, new PresetNote(0, "Random station", text));
+
+    /// <summary>The random key's window, to choose the countries it picks from.</summary>
+    public static void OpenRandomPicker(FrameworkElement key, WidgetViewModel vm)
+    {
+        CloseNote();
+        var picker = new RandomPicker(vm);
+        var shadowed = new Border { Child = Plain(picker), Margin = new Thickness(Shadow), Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 3, Direction = 270, Opacity = 0.5, Color = Colors.Black } };
+        var popup = Over(key, shadowed, staysOpen: false);
+        picker.CloseRequested += (_, _) => popup.IsOpen = false;
+        picker.PlayRequested += async (_, _) =>
+        {
+            popup.IsOpen = false;
+            if (await vm.PlayRandomAsync(note => ShowRandomNote(key, note)) is { } why) ShowRandomNote(key, why);
+        };
+        popup.Opened += (_, _) => picker.Focus();
+        popup.IsOpen = true;
     }
 
     // ------------------------------------------------------------------ cards over a button

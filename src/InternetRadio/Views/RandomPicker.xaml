@@ -1,0 +1,235 @@
+<UserControl x:Class="InternetRadio.Views.RandomPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="310" FontFamily="Segoe UI Variable Text, Segoe UI" Focusable="True">
+    <!-- The random key's right-click window: whether it picks from your stations or every station in the world, and
+         the countries of those stations, to tick the ones it picks from (none ticked, it picks from all of them). A
+         dark card like a preset button's window, whatever the app's theme. -->
+    <UserControl.Resources>
+        <Style x:Key="CloseKey" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Width="28" Height="28" CornerRadius="14" Background="Transparent">
+                            <TextBlock Text="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="#C8FFFFFF"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#26FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A row that lights under the mouse -->
+        <Style x:Key="Row" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="5" Background="Transparent" Padding="6,5,8,5">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#1FFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2EFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A link at the bottom: accent text, underlined under the mouse -->
+        <Style x:Key="Link" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                            <TextBlock Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" FontFamily="{StaticResource IconFont}" FontSize="12"
+                                       VerticalAlignment="Center" Margin="0,1,6,0" />
+                            <TextBlock x:Name="Text" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" FontSize="13" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Text" Property="TextDecorations" Value="Underline" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A round choice (one of two) -->
+        <Style x:Key="Dot" TargetType="Border">
+            <Setter Property="Width" Value="15" />
+            <Setter Property="Height" Value="15" />
+            <Setter Property="CornerRadius" Value="7.5" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="#99FFFFFF" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- The box to find a country: dark like the card, whatever the app's theme -->
+        <Style x:Key="FindBox" TargetType="TextBox">
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="CaretBrush" Value="White" />
+            <Setter Property="SelectionBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Bd" Height="28" CornerRadius="5" Background="#0DFFFFFF" BorderBrush="#33FFFFFF" BorderThickness="1"
+                                Padding="25,0,6,0">
+                            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A tick box, like the one for a preset button's second row -->
+        <Style x:Key="Box" TargetType="Border">
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="#99FFFFFF" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <Border Background="#161A1F" BorderBrush="#30FFFFFF" BorderThickness="1" CornerRadius="8" Padding="14,8,8,12">
+        <StackPanel>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Style="{StaticResource CloseKey}" Click="Close_Click"
+                        ToolTip="Close" AutomationProperties.Name="Close" />
+                <TextBlock Text="Random station" FontSize="16" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock FontSize="12.5" Foreground="#B8FFFFFF" TextWrapping="Wrap" Margin="0,0,8,0"
+                       Text="Click the key (or press R) to play a station picked at random. Tick countries to pick only from their stations." />
+
+            <!-- Where it picks from: your stations, or every station in the world -->
+            <TextBlock Text="PICK FROM" FontSize="10.5" FontWeight="SemiBold" Foreground="#8CFFFFFF" Margin="0,12,0,4" />
+            <Button Style="{StaticResource Row}" Click="Mine_Click" Margin="-6,0,6,0" AutomationProperties.Name="Your stations">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="22" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Dot}">
+                        <Ellipse x:Name="MineDot" Width="7" Height="7" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                    </Border>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="MineName" Text="Your stations" FontSize="13.5" Foreground="#F2FFFFFF" />
+                        <TextBlock x:Name="MineDetail" FontSize="11.5" Foreground="#99FFFFFF" />
+                    </StackPanel>
+                </Grid>
+            </Button>
+            <Button Style="{StaticResource Row}" Click="World_Click" Margin="-6,0,6,0" AutomationProperties.Name="Every station in the world">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="22" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Dot}">
+                        <Ellipse x:Name="WorldDot" Width="7" Height="7" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                    </Border>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="WorldName" Text="Every station in the world" FontSize="13.5" Foreground="#F2FFFFFF" />
+                        <TextBlock x:Name="WorldDetail" FontSize="11.5" Foreground="#99FFFFFF" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </Button>
+
+            <TextBlock Text="COUNTRIES" FontSize="10.5" FontWeight="SemiBold" Foreground="#8CFFFFFF" Margin="0,12,0,4" />
+            <!-- Every country: ticked when no country is -->
+            <Button Style="{StaticResource Row}" Click="Every_Click" Margin="-6,0,6,0" AutomationProperties.Name="Every country">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="22" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource Box}">
+                        <TextBlock x:Name="EveryCheck" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock x:Name="EveryName" Grid.Column="1" Text="Every country" FontSize="13.5" Foreground="#F2FFFFFF" />
+                </Grid>
+            </Button>
+            <!-- Finding a country among many: the list shows the ones whose name has what's typed -->
+            <Grid Margin="0,6,6,4">
+                <TextBox x:Name="Find" Style="{StaticResource FindBox}" TextChanged="Find_TextChanged"
+                         AutomationProperties.Name="Find a country" />
+                <TextBlock x:Name="FindHint" Text="Find a country" FontSize="12.5" Foreground="#73FFFFFF" Margin="27,0,0,0"
+                           VerticalAlignment="Center" IsHitTestVisible="False" />
+                <TextBlock Text="&#xE721;" FontFamily="{StaticResource IconFont}" FontSize="11" Foreground="#99FFFFFF" Margin="9,0,0,0"
+                           VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" />
+            </Grid>
+            <TextBlock x:Name="NoCountries" FontSize="12.5" Foreground="#C8FFFFFF" TextWrapping="Wrap" Margin="0,2,8,2"
+                       Visibility="Collapsed" />
+            <ScrollViewer x:Name="Scroller" MaxHeight="260" VerticalScrollBarVisibility="Auto" Margin="-6,0,0,0">
+                <ItemsControl x:Name="Countries">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource Row}" Click="Country_Click" AutomationProperties.Name="{Binding Name}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="22" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource Box}">
+                                        <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="10"
+                                                   Foreground="{DynamicResource AccentFillColorDefaultBrush}" HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" Visibility="Hidden" />
+                                    </Border>
+                                    <DockPanel Grid.Column="1">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="11.5" Foreground="#99FFFFFF"
+                                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                                        <TextBlock x:Name="Name" Text="{Binding Name}" FontSize="13.5" Foreground="#F2FFFFFF"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </Grid>
+                            </Button>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsChosen}" Value="True">
+                                    <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <Border Height="1" Background="#26FFFFFF" Margin="0,8,6,8" />
+            <DockPanel Margin="0,0,6,0">
+                <Button x:Name="PlayLink" DockPanel.Dock="Right" Style="{StaticResource Link}" Tag="&#xE8B1;" Content="Play one now"
+                        Click="Play_Click" ToolTip="Play a station picked at random from these" />
+                <TextBlock x:Name="Reach" FontSize="12" Foreground="#B8FFFFFF" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

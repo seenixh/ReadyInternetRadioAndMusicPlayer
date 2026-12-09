@@ -19,6 +19,10 @@ public partial class PresetPicker : UserControl
         InitializeComponent();
         Heading.Text = $"Preset {number}";
         OnIt.Text = onIt != null ? $"On it now: {onIt.Name}" : "It's empty.";
+        string key = number <= Services.StationPresetsService.RowSize ? $"{number}" : $"Shift+{number - Services.StationPresetsService.RowSize}";
+        Hint.Text = onIt != null
+            ? $"Click the button (or press {key}) to play it. Hold the button to put the station playing on it instead."
+            : "Hold the button to put the station playing on it.";
         Favorites.ItemsSource = favorites;
         NoFavorites.Visibility = favorites.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Scroller.Visibility = favorites.Count == 0 ? Visibility.Collapsed : Visibility.Visible;

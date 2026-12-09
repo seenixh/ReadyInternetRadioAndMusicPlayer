@@ -890,7 +890,17 @@ public sealed class SettingsPageViewModel : ObservableObject
         RestoreCommand = RelayCommand.From(Restore);
         ClearLibraryCommand = RelayCommand.From(ClearLibrary, () => app.Library.Stations.Count > 0);
         OpenRadioBrowserCommand = RelayCommand.From(() => Shell.Open("https://www.radio-browser.info"));
+        CheckForUpdatesCommand = AsyncRelayCommand.From(() => app.Updates.CheckAsync(), () => S.AutoUpdate && !app.Updates.IsChecking);
+        app.Updates.Changed += (_, _) =>
+        {
+            OnPropertyChanged(nameof(UpdateStatus));
+            CommandManager.InvalidateRequerySuggested();
+        };
         OpenVisualizerCommand = RelayCommand.From(() => app.ShowVisualizer());
+        RestartToDrawCommand = RelayCommand.From(() => app.RestartApp(keepPlace: true));
+        OpenGraphicsSettingsCommand = RelayCommand.From(Shell.OpenGraphicsSettings);
+        // Windows can take the graphics card away from the app, over Remote Desktop for one
+        System.Windows.Media.RenderCapability.TierChanged += (_, _) => OnPropertyChanged(nameof(DrawingStatus));
         OpenPresetsFolderCommand = RelayCommand.From(() =>
         {
             System.IO.Directory.CreateDirectory(AppPaths.PresetsDir);
@@ -1352,6 +1362,47 @@ public sealed class SettingsPageViewModel : ObservableObject
         new FilterOption("12-hour (4:30 PM)", "12"), new FilterOption("24-hour (16:30)", "24"),
     };
 
+    public IReadOnlyList<FilterOption> DrawingModes { get; } = new[]
+    {
+        new FilterOption("Graphics card (recommended)", "card"), new FilterOption("Processor only", "processor"),
+    };
+
+    /// <summary>What draws the app's windows: the graphics card, or the processor for a driver that draws them wrong.
+    /// The change waits for a restart.</summary>
+    public FilterOption? SelectedDrawingMode
+    {
+        get => DrawingModes[S.DrawOnProcessor ? 1 : 0];
+        set
+        {
+            if (value?.Value is not { } mode || (mode == "processor") == S.DrawOnProcessor) return;
+            S.DrawOnProcessor = mode == "processor";
+            Save();
+            OnPropertyChanged(nameof(DrawingStatus));
+            OnPropertyChanged(nameof(DrawingNeedsRestart));
+        }
+    }
+
+    public bool DrawingNeedsRestart => S.DrawOnProcessor != _app.DrawsOnProcessor;
+
+    public string DrawingStatus
+    {
+        get
+        {
+            if (DrawingNeedsRestart)
+                return S.DrawOnProcessor
+                    ? "Restart the app to draw it on the processor."
+                    : "Restart the app to draw it on the graphics card again.";
+            if (_app.DrawsOnProcessor)
+                return "The app is drawn on the processor. The visualizer still uses the graphics card.";
+            return System.Windows.Media.RenderCapability.Tier >> 16 == 0
+                ? "Windows isn't letting the app use a graphics card here (over Remote Desktop, for one), so it's drawn on the processor for now."
+                : "The app is drawn on the graphics card.";
+        }
+    }
+
+    public ICommand RestartToDrawCommand { get; }
+    public ICommand OpenGraphicsSettingsCommand { get; }
+
     public FilterOption? SelectedTimeFormat
     {
         get => TimeFormats[S.Use24HourClock ? 1 : 0];
@@ -1468,7 +1519,14 @@ public sealed class SettingsPageViewModel : ObservableObject
         set { S.WidgetGrooves = value; Save(); _app.RefreshWidgetLayout(); }
     }
 
-    /// <summary>The panel's finish: the VU meters' own metal, another metal, or a light or dark wood.</summary>
+    /// <summary>The modern radio's units stand on feet, each a piece of its own, like the vintage radio's.</summary>
+    public bool WidgetFeet
+    {
+        get => S.WidgetFeet;
+        set { S.WidgetFeet = value; Save(); _app.RefreshWidgetLayout(); }
+    }
+
+    /// <summary>The panel's finish: the VU meters' own metal, another metal, carbon fiber, or a light or dark wood.</summary>
     public IReadOnlyList<FilterOption> PanelFinishes { get; } =
         new[] { new FilterOption("Match the VU meters", Controls.PanelFinish.MatchKey) }
             .Concat(Controls.PanelFinish.All.Select(f => new FilterOption(
@@ -1586,6 +1644,23 @@ public sealed class SettingsPageViewModel : ObservableObject
 
     public string DataFolder => AppPaths.DataDir;
     public string Version => $"Version {typeof(App).Assembly.GetName().Version?.ToString(3)}";
+
+    // ---- updates
+
+    /// <summary>Silent updates: a new version downloads in the background and installs when the app closes.</summary>
+    public bool AutoUpdate
+    {
+        get => S.AutoUpdate;
+        set
+        {
+            S.AutoUpdate = value;
+            Save();
+            _app.Updates.SettingChanged();
+        }
+    }
+
+    public string UpdateStatus => _app.Updates.Status;
+    public ICommand CheckForUpdatesCommand { get; }
 
     // ---- backlight
 

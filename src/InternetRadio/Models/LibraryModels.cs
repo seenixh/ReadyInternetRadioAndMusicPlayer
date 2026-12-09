@@ -234,6 +234,14 @@ public sealed class AppSettings
 
     /// <summary>The radio shows a second row of preset buttons, 7 to 12, under the first.</summary>
     public bool SecondPresetRow { get; set; }
+
+    /// <summary>
+    /// The countries (two-letter codes) the radio's random key picks stations from. Empty, it picks from every station.
+    /// </summary>
+    public List<string> RandomCountries { get; set; } = new();
+
+    /// <summary>The random key picks from every station in the world (the world map's), not just your own.</summary>
+    public bool RandomFromWorld { get; set; }
     public bool ResumeOnStartup { get; set; }
 
     /// <summary>Song history keeps the songs played from My music too. Off, they're left out (and the ones there are hidden).</summary>
@@ -294,8 +302,23 @@ public sealed class AppSettings
     public string Theme { get; set; } = "System";
     /// <summary>Times of day read "16:30" rather than "4:30 PM" (the default).</summary>
     public bool Use24HourClock { get; set; }
+    /// <summary>Draw the app's windows on the processor instead of the graphics card (the default), for a graphics
+    /// driver that draws them wrong. It takes effect when the app starts. The visualizer uses the graphics card either way.</summary>
+    public bool DrawOnProcessor { get; set; }
     public bool StartWithWindows { get; set; }
     public bool StartMinimized { get; set; }
+    /// <summary>
+    /// Silent updates: the app looks for a newer release on GitHub, downloads it in the background, and installs it with
+    /// no windows when the app closes (or before it starts, when Windows starts it).
+    /// </summary>
+    public bool AutoUpdate { get; set; } = true;
+    /// <summary>The version that last ran, so the app can say when it was updated.</summary>
+    public string? LastVersion { get; set; }
+    /// <summary>
+    /// The update last installed as Windows started the app: tried once that way, so a failing one can't keep the app
+    /// from starting (it's still installed when the app closes).
+    /// </summary>
+    public string? UpdateTriedAtStart { get; set; }
     public bool CloseToTray { get; set; } = true;
     public bool ShowNotifications { get; set; } = true;
     public bool TrayHintShown { get; set; }
@@ -339,12 +362,18 @@ public sealed class AppSettings
     /// <summary>Stamp a groove across the modern radio's metal between its units (map, meters, analyzer, radio, equalizer).</summary>
     public bool WidgetGrooves { get; set; } = true;
 
+    /// <summary>
+    /// Stand the modern radio's units on feet: each is a piece of its own, standing on the piece below, as the vintage
+    /// radio's are. Off (the default), they share one panel.
+    /// </summary>
+    public bool WidgetFeet { get; set; }
+
     /// <summary>How many times a second the radio's meters, analyzer, equalizer and backlight redraw (30, 20 or 15).</summary>
     public int WidgetFps { get; set; } = 30;
 
     /// <summary>
-    /// What the panel the radio's units sit in is made of: "Match" (the VU meters' metal) or one of the metals and
-    /// woods in <see cref="Controls.PanelFinish.All"/>.
+    /// What the panel the radio's units sit in is made of: "Match" (the VU meters' metal) or one of the metals, woods
+    /// or carbon fiber in <see cref="Controls.PanelFinish.All"/>.
     /// </summary>
     public string PanelFinish { get; set; } = Controls.PanelFinish.MatchKey;
     /// <summary>The color of the radio's text: "Default" (each radio's own), "Album" (the album art's) or "#RRGGBB".</summary>
