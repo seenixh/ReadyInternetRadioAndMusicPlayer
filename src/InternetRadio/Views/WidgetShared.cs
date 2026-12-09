@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -537,10 +538,72 @@ internal static class WidgetMenu
         }
         string look = VuTheme.Find(s.VuMeterTheme).Key;
         foreach (var part in VuColors.Parts) root.Items.Add(VuColorMenu(look, part, owner));
+        root.Items.Add(Toggle("Show the domes", s.VuMeterDomesOn, () => ChangeMeters(x => x.VuMeterDomesOn = !x.VuMeterDomesOn)));
         Section(root, "Needles show · T switches");
         root.Items.Add(Choice("Left and right", s.VuMeterMode != "Tone", () => ChangeMeters(x => x.VuMeterMode = "Stereo")));
         root.Items.Add(Choice("Bass and treble", s.VuMeterMode == "Tone", () => ChangeMeters(x => x.VuMeterMode = "Tone")));
-        AddPosition(root, s.VuMeterPosition != "Below", above => ChangeMeters(x => x.VuMeterPosition = above ? "Above" : "Below"));
+        Section(root);
+        root.Items.Add(InsideMetersMenu());
+        root.Items.Add(TogetherMenu("With the spectrum analyzer"));
+        return root;
+    }
+
+    private static readonly (string Key, string Name)[] Backdrops =
+    {
+        (nameof(MeterBackdrop.None), "Nothing"), (nameof(MeterBackdrop.Visualizer), "The visualizer"),
+        (nameof(MeterBackdrop.Spectrum), "The spectrum analyzer"),
+    };
+
+    private static readonly double[] BackdropOpacities = { 0.2, 0.35, 0.5, 0.65, 0.8, 1 };
+
+    /// <summary>
+    /// What plays inside the meters, behind their scales and needles: nothing, the visualizer or the spectrum analyzer,
+    /// and how strongly it shows. Choosing one shows the meters.
+    /// </summary>
+    private static MenuItem InsideMetersMenu()
+    {
+        var s = App.Instance.Settings.Current;
+        var backdrop = WidgetUnits.BackdropOf(s);
+        var root = Submenu("Inside the meters", null, Backdrops.First(b => b.Key == backdrop.ToString()).Name);
+        foreach (var (key, name) in Backdrops)
+        {
+            root.Items.Add(Choice(name, backdrop.ToString() == key, () => ChangeMeters(x =>
+            {
+                x.VuMeterBackdrop = key;
+                x.VuMeters = true;
+            })));
+        }
+        Section(root, "Opacity");
+        foreach (double value in BackdropOpacities)
+        {
+            double v = value;
+            var item = Choice($"{Math.Round(v * 100)}%", Math.Abs(s.VuMeterBackdropOpacity - v) < 0.01, () => ChangeMeters(x => x.VuMeterBackdropOpacity = v));
+            item.IsEnabled = backdrop != MeterBackdrop.None;
+            root.Items.Add(item);
+        }
+        return root;
+    }
+
+    /// <summary>
+    /// Whether the meters and the analyzer are on pieces of their own or together on one, and how. Putting them
+    /// together shows both.
+    /// </summary>
+    private static MenuItem TogetherMenu(string header)
+    {
+        var s = App.Instance.Settings.Current;
+        string chosen = MeterSpectrumPanel.Find(s.MetersWithSpectrum);
+        var root = Submenu(header, null, chosen == MeterSpectrumPanel.Apart ? "Apart" : "Together");
+        foreach (var option in MeterSpectrumPanel.Arrangements)
+        {
+            var key = option.Key;
+            root.Items.Add(Choice(option.Name, chosen == key, () => ChangeMeters(x =>
+            {
+                x.MetersWithSpectrum = key;
+                if (key == MeterSpectrumPanel.Apart) return;
+                x.VuMeters = true;
+                x.SpectrumAnalyzer = true;
+            })));
+        }
         return root;
     }
 
@@ -556,6 +619,8 @@ internal static class WidgetMenu
         string title = part switch { VuPart.Lamps => "Lamp color", VuPart.Faces => "Face color", _ => "Dome color" };
         if (part == VuPart.Lamps && look == VuTheme.AlbumKey)
             return new MenuItem { Header = title, Icon = PaletteIcon, InputGestureText = "From the cover", IsEnabled = false };
+        if (part == VuPart.Domes && !App.Instance.Settings.Current.VuMeterDomesOn)
+            return new MenuItem { Header = title, Icon = PaletteIcon, InputGestureText = "Domes hidden", IsEnabled = false };
         var choices = VuColors.For(part);
         var spec = VuColorOf(part, look);
         var root = Submenu(title, PaletteIcon, choices.NameOf(spec));
@@ -794,7 +859,8 @@ internal static class WidgetMenu
                 x.SpectrumAnalyzer = true;
             })));
         }
-        AddPosition(root, s.SpectrumPosition != "Below", above => ChangeMeters(x => x.SpectrumPosition = above ? "Above" : "Below"));
+        Section(root);
+        root.Items.Add(TogetherMenu("With the VU meters"));
         return root;
     }
 
@@ -918,7 +984,6 @@ internal static class WidgetMenu
         }
         Section(root, "Faders");
         root.Items.Add(Toggle("Light by loudness (FBQ)", eq.Fbq, () => eq.Fbq = !eq.Fbq));
-        AddPosition(root, s.EqualizerPosition == "Above", above => ChangeMeters(x => x.EqualizerPosition = above ? "Above" : "Below"));
         return root;
     }
 
@@ -988,19 +1053,10 @@ internal static class WidgetMenu
         })));
         // Marking the stations clicked, as in the World map page's key and a dot's own menu
         MapActions.AddMarkItems(root);
-        AddPosition(root, s.WidgetMapPosition != "Below", above => ChangeMeters(x => x.WidgetMapPosition = above ? "Above" : "Below"));
         return root;
     }
 
     public static void ToggleMap() => ChangeMeters(x => x.WidgetMap = !x.WidgetMap);
-
-    /// <summary>The "Position" group of a unit's submenu: above or below the radio.</summary>
-    private static void AddPosition(MenuItem root, bool isAbove, Action<bool> set)
-    {
-        Section(root, "Position");
-        root.Items.Add(Choice("Above the radio", isAbove, () => set(true)));
-        root.Items.Add(Choice("Below the radio", !isAbove, () => set(false)));
-    }
 
     public static void NextSpectrumLook() => ChangeMeters(x => x.SpectrumLook = Next(SpectrumDeck.Looks, SpectrumDeck.FindLook(x.SpectrumLook)));
 
@@ -1014,6 +1070,22 @@ internal static class WidgetMenu
     }
 
     public static void ToggleMeterMode() => ChangeMeters(x => x.VuMeterMode = x.VuMeterMode == "Tone" ? "Stereo" : "Tone");
+
+    /// <summary>
+    /// The meters' Stack key: stacks them beside the analyzer (putting the two together, if they were apart), or puts
+    /// stacked meters side by side again.
+    /// </summary>
+    public static void ToggleStackedMeters() => ChangeMeters(x => x.MetersWithSpectrum = MeterSpectrumPanel.Restacked(WidgetUnits.Together(x)));
+
+    /// <summary>What plays inside the meters, chosen on their Inside strip.</summary>
+    public static void SetMeterBackdrop(MeterBackdrop backdrop) => ChangeMeters(x => x.VuMeterBackdrop = backdrop.ToString());
+
+    /// <summary>How strongly what plays inside the meters shows, chosen on their Inside strip.</summary>
+    public static void SetMeterBackdropOpacity(double opacity) =>
+        ChangeMeters(x => x.VuMeterBackdropOpacity = Math.Round(Math.Clamp(opacity, 0.1, 1), 2));
+
+    /// <summary>How the meters and the analyzer sit together, after one was dragged to a new place.</summary>
+    public static void SetMetersWithSpectrum(string arrangement) => ChangeMeters(x => x.MetersWithSpectrum = MeterSpectrumPanel.Find(arrangement));
 
     public static void ChangeMeters(Action<AppSettings> change)
     {
@@ -1188,22 +1260,7 @@ internal static class WidgetUnits
     /// </summary>
     public static void AttachSpectrumGrab(Window window, SpectrumDeck spectrum)
     {
-        spectrum.StretchDragged += (_, stretch) =>
-        {
-            if (!window.IsLoaded || PresentationSource.FromVisual(spectrum) is not { CompositionTarget: { } target })
-            {
-                spectrum.Stretch = stretch;
-                return;
-            }
-            double before = spectrum.TranslatePoint(new Point(0, spectrum.ActualHeight), window).Y;
-            spectrum.Stretch = stretch;
-            window.UpdateLayout();
-            double after = spectrum.TranslatePoint(new Point(0, spectrum.ActualHeight), window).Y;
-            var area = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(window).Handle).WorkingArea;
-            double screenTop = target.TransformFromDevice.Transform(new Point(area.Left, area.Top)).Y;
-            double top = Math.Max(screenTop, window.Top - (after - before));
-            if (Math.Abs(top - window.Top) > 0.1) window.Top = top;
-        };
+        spectrum.StretchDragged += (_, stretch) => GrowKeepingBottom(window, spectrum, () => spectrum.Stretch = stretch);
         spectrum.StretchPicked += (_, _) =>
         {
             var settings = App.Instance.Settings;
@@ -1212,6 +1269,49 @@ internal static class WidgetUnits
             WidgetPlacement.KeepOnScreen(window);
         };
     }
+
+    /// <summary>
+    /// Lets the stacked meters' grab bar make them bigger, as the analyzer's does: the piece's bottom edge stays where
+    /// it is on screen, and the radio moves up as the meters grow. The size is kept when it's let go.
+    /// </summary>
+    public static void AttachMetersGrab(Window window, MeterSpectrumPanel meterUnit)
+    {
+        meterUnit.GrowthDragged += (_, growth) => GrowKeepingBottom(window, meterUnit, () => meterUnit.StackGrowth = growth);
+        meterUnit.GrowthPicked += (_, _) =>
+        {
+            var settings = App.Instance.Settings;
+            settings.Current.StackedMetersHeight = Math.Round(meterUnit.StackGrowth, 3);
+            settings.Save();
+            WidgetPlacement.KeepOnScreen(window);
+        };
+    }
+
+    /// <summary>
+    /// Resizes a piece of the radio while its bottom edge stays where it is on screen: the radio moves up as the piece
+    /// grows (as far as the top of the screen) and down as it shrinks.
+    /// </summary>
+    private static void GrowKeepingBottom(Window window, FrameworkElement piece, Action resize)
+    {
+        if (!window.IsLoaded || PresentationSource.FromVisual(piece) is not { CompositionTarget: { } target })
+        {
+            resize();
+            return;
+        }
+        double before = piece.TranslatePoint(new Point(0, piece.ActualHeight), window).Y;
+        resize();
+        window.UpdateLayout();
+        double after = piece.TranslatePoint(new Point(0, piece.ActualHeight), window).Y;
+        var area = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(window).Handle).WorkingArea;
+        double screenTop = target.TransformFromDevice.Transform(new Point(area.Left, area.Top)).Y;
+        // The window lands on whole pixels: going on from where it was meant to be, not where it landed, keeps those
+        // roundings from adding up over a drag
+        double from = s_meantTop.TryGetValue(window, out var meant) && Math.Abs(meant.Value - window.Top) < 1 ? meant.Value : window.Top;
+        double top = Math.Max(screenTop, from - (after - before));
+        s_meantTop.AddOrUpdate(window, new StrongBox<double>(top));
+        if (Math.Abs(top - window.Top) > 0.1) window.Top = top;
+    }
+
+    private static readonly ConditionalWeakTable<Window, StrongBox<double>> s_meantTop = new();
 
     /// <summary>Keeps the pieces in this order, and each unit's position (above or below the radio) with it.</summary>
     public static void SetOrder(AppSettings s, List<string> order)
@@ -1226,21 +1326,29 @@ internal static class WidgetUnits
     /// their order (<see cref="Order"/>), without moving the radio on screen (unless <see cref="HoldWindow"/>). The
     /// window's grid has the title bar (app mode) in row 0 and the pieces in the rows after it, top to bottom.
     /// <paramref name="above"/> and <paramref name="below"/> are a unit's margins above the radio and below it;
-    /// <paramref name="arrange"/>, when given, changes them once every unit is in its row and shown or hidden.
+    /// <paramref name="arrange"/>, when given, changes them once every unit is in its row and shown or hidden. With the
+    /// meters and the analyzer put together (<see cref="Together"/>), the analyzer moves from
+    /// <paramref name="spectrumSlot"/> into <paramref name="meterUnit"/>, on the meters' piece, and its own piece hides.
     /// </summary>
-    public static void Apply(Window window, FrameworkElement radio, FrameworkElement meterHost, VuMeterDeck meters,
-        FrameworkElement spectrumHost, SpectrumDeck spectrum, FrameworkElement equalizerHost, EqualizerDeck equalizer,
-        FrameworkElement mapHost, MapDeck map, Thickness above, Thickness below, Action? arrange = null)
+    public static void Apply(Window window, FrameworkElement radio, FrameworkElement meterHost, MeterSpectrumPanel meterUnit,
+        VuMeterDeck meters, FrameworkElement spectrumHost, Decorator spectrumSlot, SpectrumDeck spectrum,
+        FrameworkElement equalizerHost, EqualizerDeck equalizer, FrameworkElement mapHost, MapDeck map, Thickness above,
+        Thickness below, Action? arrange = null)
     {
         var s = App.Instance.Settings.Current;
         bool track = !HoldWindow && window.IsLoaded && window.IsVisible;
         var before = track ? radio.TranslatePoint(new Point(), window) : default;
 
+        var together = Together(s);
+        meterUnit.StackGrowth = s.StackedMetersHeight;
+        meterUnit.Combine(spectrum, spectrumSlot, together);
+        // The meters' Stack key shows while the analyzer is on, to stack them beside it (or put them side by side again)
+        meters.CanStack = s.VuMeters && s.SpectrumAnalyzer;
         var order = Order(s);
         int Row(string key) => 1 + order.IndexOf(key);
         Place(mapHost, s.WidgetMap, IsBelow(s, MapKey), Row(MapKey), above, below);
         Place(meterHost, s.VuMeters, IsBelow(s, MetersKey), Row(MetersKey), above, below);
-        Place(spectrumHost, s.SpectrumAnalyzer, IsBelow(s, SpectrumKey), Row(SpectrumKey), above, below);
+        Place(spectrumHost, s.SpectrumAnalyzer && together == null, IsBelow(s, SpectrumKey), Row(SpectrumKey), above, below);
         Place(equalizerHost, s.EqualizerUnit, IsBelow(s, EqualizerKey), Row(EqualizerKey), above, below);
         Grid.SetRow(radio, Row(RadioKey));
         arrange?.Invoke();
@@ -1250,13 +1358,15 @@ internal static class WidgetUnits
         meters.LampsByLook = s.VuMeterLamps;
         meters.FacesByLook = s.VuMeterFaces;
         meters.DomesByLook = s.VuMeterDomes;
+        meters.ShowDomes = s.VuMeterDomesOn;
         meters.ThemeKey = s.VuMeterTheme;
         meters.ToneMode = s.VuMeterMode == "Tone";
-        spectrum.ColorsByLook = s.SpectrumColors;
-        spectrum.BackgroundsByLook = s.SpectrumBackgrounds;
-        spectrum.LookKey = s.SpectrumLook;
-        spectrum.PatternKey = s.SpectrumPattern;
-        spectrum.Stretch = s.SpectrumHeight;
+        StyleSpectrum(spectrum, s);
+        if (together == null) spectrum.Stretch = s.SpectrumHeight;
+        // Inside the meters, the analyzers take the analyzer's look and colors
+        meters.StyleSpectrum(inside => StyleSpectrum(inside, s));
+        meters.Backdrop = BackdropOf(s);
+        meters.BackdropOpacity = s.VuMeterBackdropOpacity;
         if (!track) return;
 
         window.UpdateLayout();
@@ -1265,6 +1375,28 @@ internal static class WidgetUnits
         if (Math.Abs(after.Y - before.Y) > 0.5) window.Top -= after.Y - before.Y;
         window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => WidgetPlacement.KeepOnScreen(window));
     }
+
+    private static void StyleSpectrum(SpectrumDeck spectrum, AppSettings s)
+    {
+        spectrum.ColorsByLook = s.SpectrumColors;
+        spectrum.BackgroundsByLook = s.SpectrumBackgrounds;
+        spectrum.LookKey = s.SpectrumLook;
+        spectrum.PatternKey = s.SpectrumPattern;
+    }
+
+    /// <summary>
+    /// How the meters and the analyzer share a piece (see <see cref="MeterSpectrumPanel"/>), while both are shown and
+    /// put together; null while they're apart.
+    /// </summary>
+    public static string? Together(AppSettings s)
+    {
+        string arrangement = MeterSpectrumPanel.Find(s.MetersWithSpectrum);
+        return s.VuMeters && s.SpectrumAnalyzer && arrangement != MeterSpectrumPanel.Apart ? arrangement : null;
+    }
+
+    /// <summary>What plays inside the meters.</summary>
+    public static MeterBackdrop BackdropOf(AppSettings s) =>
+        Enum.TryParse<MeterBackdrop>(s.VuMeterBackdrop, out var backdrop) && Enum.IsDefined(backdrop) ? backdrop : MeterBackdrop.None;
 
     private static void Place(FrameworkElement unit, bool show, bool isBelow, int row, Thickness above, Thickness below)
     {

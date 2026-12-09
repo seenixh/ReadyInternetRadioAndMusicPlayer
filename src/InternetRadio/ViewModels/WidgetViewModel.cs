@@ -320,6 +320,12 @@ public sealed class WidgetViewModel : ObservableObject
     /// <summary>Third line: album and year, when known.</summary>
     public string? ModernDetail => ShowSong ? Art.AlbumLine : null;
 
+    /// <summary>The album and year after the artist, on the modern radio's line for both: "  ·  album · year", or nothing.</summary>
+    public string ModernDetailSuffix => ModernDetail is { Length: > 0 } detail ? "  ·  " + detail : "";
+
+    /// <summary>The artist's line in full, album and year included: its tooltip.</summary>
+    public string ModernSubtitleLine => ModernSubtitle + ModernDetailSuffix;
+
     /// <summary>Small line above the title: the station while a song shows, otherwise where the station is from.</summary>
     public string ModernContext
     {
@@ -347,6 +353,8 @@ public sealed class WidgetViewModel : ObservableObject
         OnPropertyChanged(nameof(ModernTitle));
         OnPropertyChanged(nameof(ModernSubtitle));
         OnPropertyChanged(nameof(ModernDetail));
+        OnPropertyChanged(nameof(ModernDetailSuffix));
+        OnPropertyChanged(nameof(ModernSubtitleLine));
         OnPropertyChanged(nameof(ModernContext));
         OnPropertyChanged(nameof(BandName));
     }

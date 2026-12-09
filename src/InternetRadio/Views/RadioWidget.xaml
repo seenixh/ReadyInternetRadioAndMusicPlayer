@@ -381,9 +381,12 @@
             </Border>
             <!-- The meters on their own brushed plate, scaled to the cabinet's width -->
             <Viewbox Stretch="Uniform">
-                <Grid Width="640" Height="192">
+                <!-- With the analyzer put together with the meters, it moves in here too (see MeterSpectrumPanel) -->
+                <Grid Width="640">
                     <controls:BrushedPlate x:Name="MeterPlate" />
-                    <controls:VuMeterDeck x:Name="Meters" Margin="20" AutomationProperties.Name="VU meters" />
+                    <controls:MeterSpectrumPanel x:Name="MeterUnit" Margin="20">
+                        <controls:VuMeterDeck x:Name="Meters" AutomationProperties.Name="VU meters" />
+                    </controls:MeterSpectrumPanel>
                 </Grid>
             </Viewbox>
         </Grid>
@@ -406,7 +409,9 @@
                 <!-- As tall as the analyzer, which its grab bar makes up to twice its usual height -->
                 <Grid Width="640">
                     <controls:BrushedPlate x:Name="SpectrumPlate" />
-                    <controls:SpectrumDeck x:Name="Spectrum" Margin="20" AutomationProperties.Name="Spectrum analyzer" />
+                    <Border x:Name="SpectrumSlot" Margin="20">
+                        <controls:SpectrumDeck x:Name="Spectrum" AutomationProperties.Name="Spectrum analyzer" />
+                    </Border>
                 </Grid>
             </Viewbox>
         </Grid>

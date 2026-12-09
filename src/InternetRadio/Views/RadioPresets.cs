@@ -199,7 +199,26 @@ public static class RadioPresets
 
         private void OnNoted(object? sender, PresetNote note)
         {
-            if (_button.DataContext is PresetKey key && key.Number == note.Number && _button.IsVisible) ShowNote(_button, note);
+            if (_button.DataContext is not PresetKey key || key.Number != note.Number || !_button.IsVisible) return;
+            // A radio can have two buttons for a preset: with the visualizer on the whole radio, its own preset buttons
+            // stand in for the radio's, faded out under it. The note goes over the one in view.
+            var window = Window.GetWindow(_button);
+            double shown = Shown(_button);
+            foreach (var (other, _) in Handlers)
+            {
+                if (other != _button && other.IsVisible && other.DataContext is PresetKey k && k.Number == note.Number
+                    && Window.GetWindow(other) == window && Shown(other) > shown) return;
+            }
+            ShowNote(_button, note);
+        }
+
+        /// <summary>How much of a button shows: its own opacity times its containers'.</summary>
+        private static double Shown(DependencyObject element)
+        {
+            double opacity = 1;
+            for (var d = element; d != null; d = VisualTreeHelper.GetParent(d))
+                if (d is UIElement e) opacity *= e.Opacity;
+            return opacity;
         }
 
         /// <summary>Held down long enough: the station playing goes on it.</summary>

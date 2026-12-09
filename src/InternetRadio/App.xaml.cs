@@ -116,7 +116,7 @@ public partial class App : Application
         // Windows starting the app, with an update downloaded: it installs first, and the app starts again once it's
         // in. Tried once like this for each version, so one that fails can't keep the app from starting.
         bool autostart = e.Args.Contains("--autostart", StringComparer.OrdinalIgnoreCase);
-        if (autostart && Settings.Current.AutoUpdate && UpdateService.FindReady() is { } update
+        if (autostart && UpdateService.FindReady() is { } update
             && Settings.Current.UpdateTriedAtStart != update.Version.ToString(3))
         {
             Settings.Current.UpdateTriedAtStart = update.Version.ToString(3);
@@ -194,7 +194,7 @@ public partial class App : Application
         SongProbe = new StationSongProbe(Http, Player);
         Visualizer = new VisualizerService(Settings);
         Visualizer.OutputGain = () => Player.OutputGain;
-        Updates = new UpdateService(Http, Settings);
+        Updates = new UpdateService(Http);
         Controls.DrawClock.Rate = Controls.DrawClock.Valid(Settings.Current.WidgetFps);
         Controls.StarRating.AllowPartial = Settings.Current.PartialStars;
 
@@ -710,7 +710,7 @@ public partial class App : Application
         }
         // A downloaded update installs now, with no windows: not when Windows is signing out or shutting down (it would
         // be cut off), nor when the app is only restarting
-        if (!_sessionEnding && !_restarting && !_updating && Settings?.Current.AutoUpdate == true && UpdateService.FindReady() is { } update)
+        if (!_sessionEnding && !_restarting && !_updating && UpdateService.FindReady() is { } update)
             UpdateService.Install(update);
         _singleInstance?.Dispose();
         base.OnExit(e);

@@ -29,6 +29,8 @@ public sealed class SpectrumDeck : FrameworkElement
     /// <summary>Its usual height; the grab bar along its top makes it up to <see cref="MaxStretch"/> times that.</summary>
     public const double DeckHeight = 128;
     public const double MaxStretch = 2;
+    /// <summary>The tallest it gets: beside the VU meters stacked and grown to their biggest.</summary>
+    public const double MaxStretchBesideMeters = 2.5;
     public const string AlbumKey = "Album";
 
     public static IReadOnlyList<SpectrumOption> Looks { get; } = new SpectrumOption[]
@@ -59,10 +61,10 @@ public sealed class SpectrumDeck : FrameworkElement
     public static SpectrumOption FindPattern(string? key) => Patterns.FirstOrDefault(p => p.Key == key) ?? Patterns[0];
 
     // Layout, in the deck's own units: the display window fills the deck
-    private double _height = DeckHeight;
-    private Rect WindowRect => new(0, 0, DeckWidth, _height);
+    private double _width = DeckWidth, _height = DeckHeight;
+    private Rect WindowRect => new(0, 0, _width, _height);
     private const double BezelWidth = 6;
-    private Rect FaceRect => new(BezelWidth, BezelWidth, DeckWidth - 2 * BezelWidth, _height - 2 * BezelWidth);
+    private Rect FaceRect => new(BezelWidth, BezelWidth, _width - 2 * BezelWidth, _height - 2 * BezelWidth);
     /// <summary>The display's face at the usual height: taller, the segmented looks get more segments of the same size.</summary>
     internal const double UsualFaceHeight = DeckHeight - 2 * BezelWidth;
 
@@ -84,6 +86,8 @@ public sealed class SpectrumDeck : FrameworkElement
     private readonly DrawingVisual _front = new();
     private readonly DrawingVisual _caption = new();
     private Geometry _faceClip = Frozen(new RectangleGeometry(new Rect(BezelWidth, BezelWidth, DeckWidth - 2 * BezelWidth, DeckHeight - 2 * BezelWidth), 4, 4));
+    private bool _canStretch = true, _captions = true;
+    private Thickness _stripReach;
 
     // The grab bar at the middle of the top edge, shown with the keys: drag it up to make the display taller
     private readonly Border _grab, _grabPill;
@@ -255,18 +259,81 @@ public sealed class SpectrumDeck : FrameworkElement
     /// <summary>The grab bar was let go (or double-clicked): <see cref="Stretch"/> is the height to keep.</summary>
     public event EventHandler? StretchPicked;
 
-    /// <summary>How tall the display is, from 1 (its usual height) to <see cref="MaxStretch"/> (twice that).</summary>
+    /// <summary>
+    /// How tall the display is, from 1 (its usual height) to <see cref="MaxStretch"/> (twice that) with its own grab
+    /// bar; beside stacked VU meters grown tall, up to <see cref="MaxStretchBesideMeters"/>, as tall as they are.
+    /// </summary>
     public double Stretch
     {
         get => _height / DeckHeight;
         set
         {
-            double height = DeckHeight * Math.Clamp(double.IsFinite(value) ? value : 1, 1, MaxStretch);
+            double height = DeckHeight * Math.Clamp(double.IsFinite(value) ? value : 1, 1, MaxStretchBesideMeters);
             if (Math.Abs(height - _height) < 0.01) return;
             _height = height;
-            _faceClip = Frozen(new RectangleGeometry(FaceRect, 4, 4));
-            InvalidateMeasure();
-            if (_design != null) Paint();
+            Resized();
+        }
+    }
+
+    /// <summary>
+    /// How wide the display is, in its own units: as wide as the panel (<see cref="DeckWidth"/>) on a piece of its
+    /// own, narrower beside the VU meters (wider beside small stacked ones). Its bars get narrower with it.
+    /// </summary>
+    public double DisplayWidth
+    {
+        get => _width;
+        set
+        {
+            // Wider than the panel only beside meters stacked small, where it takes the room of a meter as well
+            double width = Math.Clamp(double.IsFinite(value) ? value : DeckWidth, 200, 1.25 * DeckWidth);
+            if (Math.Abs(width - _width) < 0.01) return;
+            _width = width;
+            Resized();
+        }
+    }
+
+    private void Resized()
+    {
+        _faceClip = Frozen(new RectangleGeometry(FaceRect, 4, 4));
+        InvalidateMeasure();
+        if (_design != null) Paint();
+    }
+
+    /// <summary>
+    /// Whether the grab bar shows, to make the display taller. Beside the VU meters it keeps the usual height, as tall
+    /// as the meters beside it.
+    /// </summary>
+    public bool CanStretch
+    {
+        get => _canStretch;
+        set
+        {
+            _canStretch = value;
+            _grab.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>
+    /// Whether the name of a new look, pattern or colors shows across the display for a moment. Inside the VU meters,
+    /// where only the bars play, it doesn't.
+    /// </summary>
+    public bool Captions
+    {
+        get => _captions;
+        set => _captions = value;
+    }
+
+    /// <summary>
+    /// How far past the display's left and right edges its strip of colors may reach, in its own units: beside the VU
+    /// meters, the display is too narrow for all the swatches, so the strip runs along the whole piece, over the meters.
+    /// </summary>
+    public Thickness StripReach
+    {
+        get => _stripReach;
+        set
+        {
+            _stripReach = value;
+            _colorsPanel.Margin = new Thickness(BezelWidth + 4 - value.Left, 0, BezelWidth + 4 - value.Right, BezelWidth + 4);
         }
     }
 
@@ -440,14 +507,14 @@ public sealed class SpectrumDeck : FrameworkElement
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        _keys.Measure(new Size(DeckWidth, _height));
-        return new(DeckWidth, _height);
+        _keys.Measure(new Size(_width, _height));
+        return new(_width, _height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        _keys.Arrange(new Rect(0, 0, DeckWidth, _height));
-        return new(DeckWidth, _height);
+        _keys.Arrange(new Rect(0, 0, _width, _height));
+        return new(_width, _height);
     }
 
     // ------------------------------------------------------------------ the grab bar
@@ -538,22 +605,44 @@ public sealed class SpectrumDeck : FrameworkElement
 
     internal const string Chevron = "\uE76C", PaletteGlyph = "\uE790";
 
-    /// <summary>A small key for the top of the display: its name and a symbol (an arrow for "next").</summary>
+    /// <summary>How much bigger than the size asked for the keys' symbols are drawn.</summary>
+    internal const double KeyGlyphScale = 1.5;
+
+    // The keys that show over the displays while the pointer is on them: like the strips' keys, a size bigger
+    private static readonly ControlTemplate HoverKeyTemplate = (ControlTemplate)XamlReader.Parse("""
+        <ControlTemplate TargetType="Button" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+          <Border x:Name="Bg" CornerRadius="11" Background="#D0101014" BorderBrush="#4CFFFFFF" BorderThickness="1" Padding="10,3,8,4">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="#F42A2A31" />
+              <Setter TargetName="Bg" Property="BorderBrush" Value="#99FFFFFF" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="#FF000000" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+
+    /// <summary>A key for the top of the display: its name and a symbol (an arrow for "next").</summary>
     internal static Button MakeKey(string name, string glyph, double glyphSize, string automationName, Action click)
     {
         var label = new StackPanel { Orientation = Orientation.Horizontal };
         label.Children.Add(new TextBlock
         {
-            Text = name, FontFamily = new FontFamily("Segoe UI"), FontSize = 10.5, FontWeight = FontWeights.SemiBold,
+            Text = name, FontFamily = new FontFamily("Segoe UI"), FontSize = 12.5, FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF)), VerticalAlignment = VerticalAlignment.Center,
         });
         label.Children.Add(new TextBlock
         {
-            Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = glyphSize,
+            Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = glyphSize * KeyGlyphScale,
             Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(5, 1, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
         });
-        var key = new Button { Template = KeyTemplate, Content = label, Focusable = false, Cursor = Cursors.Hand };
+        var key = new Button { Template = HoverKeyTemplate, Content = label, Focusable = false, Cursor = Cursors.Hand };
         AutomationProperties.SetName(key, automationName);
         key.Click += (_, _) => click();
         return key;
@@ -854,7 +943,7 @@ public sealed class SpectrumDeck : FrameworkElement
     }
 
     /// <summary>Clicks on the right half change the look; clicks on the left half change the pattern.</summary>
-    private static bool IsLookSide(Point p) => p.X >= DeckWidth / 2;
+    private bool IsLookSide(Point p) => p.X >= _width / 2;
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
@@ -1141,7 +1230,7 @@ public sealed class SpectrumDeck : FrameworkElement
     /// <summary>Briefly names the look or pattern that has just come up, in the middle of the display.</summary>
     private void ShowCaption(string what, string name)
     {
-        if (!IsLoaded || !IsVisible) return;
+        if (!_captions || !IsLoaded || !IsVisible) return;
         var dim = Frozen(new SolidColorBrush(Color.FromArgb(0xA8, 0xFF, 0xFF, 0xFF)));
         var head = SpectrumDesign.Text(what, 8, dim, FontWeights.Bold, _pixelsPerDip);
         var body = SpectrumDesign.Text(name, 13, Brushes.White, FontWeights.SemiBold, _pixelsPerDip);

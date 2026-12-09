@@ -78,6 +78,26 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- A preset button over the visualizer when it's on the whole radio: its number, dim while it has no station and
+             in the accent color while its station plays. It works like the radio's own: hold it to put the station
+             playing on it, or right-click it to choose one of your favorites. -->
+        <Style x:Key="GlassPreset" TargetType="Button" BasedOn="{StaticResource GlassSmall}">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Content" Value="{Binding Number}" />
+            <Setter Property="ToolTip" Value="{Binding ToolTip}" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Number, StringFormat='Preset {0}'}" />
+            <Setter Property="local:RadioPresets.IsKey" Value="True" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasStation}" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource InkDim}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                    <Setter Property="Foreground" Value="{Binding AccentBrush, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
 
         <!-- The keys' colors, like a modern head unit's: gloss black keys, the same whatever the panel's finish. The
              face is black, a touch lighter at the top and catching a little light again at its foot. -->
@@ -466,17 +486,21 @@
                 </Grid>
             </Border>
 
-            <controls:VuMeterDeck x:Name="Meters" Grid.Row="2" Margin="20,20,20,0" Visibility="Collapsed"
-                                  AutomationProperties.Name="VU meters" />
-            <controls:SpectrumDeck x:Name="Spectrum" Grid.Row="3" Margin="20,20,20,0" Visibility="Collapsed"
-                                   AutomationProperties.Name="Spectrum analyzer" />
+            <!-- The meters' piece holds the analyzer too when the two are put together (see MeterSpectrumPanel) -->
+            <controls:MeterSpectrumPanel x:Name="MeterUnit" Grid.Row="2" Margin="20,20,20,0" Visibility="Collapsed">
+                <controls:VuMeterDeck x:Name="Meters" AutomationProperties.Name="VU meters" />
+            </controls:MeterSpectrumPanel>
+            <Border x:Name="SpectrumUnit" Grid.Row="3" Margin="20,20,20,0" Visibility="Collapsed">
+                <controls:SpectrumDeck x:Name="Spectrum" AutomationProperties.Name="Spectrum analyzer" />
+            </Border>
             <controls:EqualizerDeck x:Name="Equalizer" Grid.Row="6" Margin="20,0,20,20" Visibility="Collapsed"
                                     AutomationProperties.Name="Equalizer" />
             <controls:MapDeck x:Name="WorldMapDeck" Grid.Row="1" Margin="20,20,20,0" Visibility="Collapsed"
                               AutomationProperties.Name="World map" />
 
             <!-- ============ The radio: one LCD screen behind glass ============ -->
-            <Grid x:Name="RadioPart" Grid.Row="5" Margin="20" Height="254">
+            <!-- Its height, and the square picture's, follow the preset rows shown: see SizeScreen -->
+            <Grid x:Name="RadioPart" Grid.Row="5" Margin="20" Height="224">
                 <!-- The bezel: a dark frame like the meters' windows -->
                 <Border CornerRadius="10" BorderBrush="#C8000000" BorderThickness="1">
                     <Border.Background>
@@ -489,9 +513,6 @@
                 <Border CornerRadius="9" BorderBrush="#1AFFFFFF" BorderThickness="1" Margin="1" IsHitTestVisible="False" />
 
                 <Grid x:Name="LedScreen" Margin="6">
-                    <Grid.Clip>
-                        <RectangleGeometry Rect="0,0,588,242" RadiusX="5" RadiusY="5" />
-                    </Grid.Clip>
                     <Grid.Background>
                         <RadialGradientBrush Center="0.62,0.4" GradientOrigin="0.62,0.4" RadiusX="0.7" RadiusY="1.2">
                             <GradientStop Color="#FF11141B" Offset="0" />
@@ -500,7 +521,7 @@
                     </Grid.Background>
 
                     <!-- ============ What's playing and the controls ============ -->
-                    <Grid x:Name="InfoPanel" Margin="260,8,10,4">
+                    <Grid x:Name="InfoPanel" Margin="230,8,10,4">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
@@ -591,11 +612,10 @@
                                        TextWrapping="Wrap" TextTrimming="CharacterEllipsis" LineHeight="28"
                                        LineStackingStrategy="BlockLineHeight" MaxHeight="56"
                                        ToolTip="{Binding ModernTitle}" />
-                            <TextBlock Text="{Binding ModernSubtitle}" Style="{StaticResource Line}" FontSize="14.5" Margin="0,3,0,0"
-                                       ToolTip="{Binding ModernSubtitle}" />
-                            <TextBlock Text="{Binding ModernDetail}" Style="{StaticResource Line}" FontSize="12"
-                                       Foreground="{DynamicResource InkDim}" Margin="0,3,0,0"
-                                       Visibility="{Binding ModernDetail, Converter={StaticResource NullToVis}}" />
+                            <!-- The artist, then the album and year in smaller, dimmer type on the same line -->
+                            <TextBlock Style="{StaticResource Line}" FontSize="14.5" Margin="0,3,0,0" ToolTip="{Binding ModernSubtitleLine}"
+                                       ><Run Text="{Binding ModernSubtitle, Mode=OneWay}" /><Run Text="{Binding ModernDetailSuffix, Mode=OneWay}"
+                                       FontSize="12" Foreground="{DynamicResource InkDim}" /></TextBlock>
                         </StackPanel>
 
                         <!-- Tuning bar -->
@@ -670,7 +690,7 @@
 
                     <!-- ============ Picture: album art, the station's logo or the visualizer ============ -->
                     <!-- It spreads across the whole screen when the visualizer fills the radio -->
-                    <Grid x:Name="Picture" Width="242" HorizontalAlignment="Left" Background="#FF0C0C10"
+                    <Grid x:Name="Picture" Width="212" HorizontalAlignment="Left" Background="#FF0C0C10"
                           MouseEnter="Screen_MouseEnter" MouseLeave="Screen_MouseLeave"
                           MouseLeftButtonDown="Screen_MouseLeftButtonDown">
 
@@ -774,6 +794,41 @@
                                 </Button.Template>
                             </Button>
 
+                            <!-- With the visualizer on the whole radio, a row of keys over the controls: the preset
+                                 buttons in the middle (with the second row's, when it's on), and the volume on the right,
+                                 which shows the level for a moment, since the fader is hidden under the visualizer -->
+                            <Grid x:Name="FillKeys" Grid.Row="2" VerticalAlignment="Bottom" Margin="8,0,8,44" Visibility="Collapsed">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[0]}" Click="Preset_Click" />
+                                    <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[1]}" Click="Preset_Click" />
+                                    <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[2]}" Click="Preset_Click" />
+                                    <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[3]}" Click="Preset_Click" />
+                                    <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[4]}" Click="Preset_Click" />
+                                    <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[5]}" Click="Preset_Click" />
+                                    <StackPanel Orientation="Horizontal"
+                                                Visibility="{Binding SecondPresetRow, Converter={StaticResource BoolToVis}}">
+                                        <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[6]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[7]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[8]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[9]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[10]}" Click="Preset_Click" />
+                                        <Button Style="{StaticResource GlassPreset}" DataContext="{Binding Presets[11]}" Click="Preset_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="FillVolume" Foreground="{DynamicResource Ink}" FontSize="11.5" FontWeight="SemiBold"
+                                               VerticalAlignment="Center" Margin="0,0,2,0" Opacity="0" IsHitTestVisible="False">
+                                        <TextBlock.Effect>
+                                            <DropShadowEffect ShadowDepth="0" BlurRadius="5" Opacity="0.75" Color="Black" />
+                                        </TextBlock.Effect>
+                                    </TextBlock>
+                                    <Button Style="{StaticResource GlassSmall}" Content="&#xE993;" ToolTip="Volume down (↓)"
+                                            Click="VolumeDown_Click" AutomationProperties.Name="Volume down" />
+                                    <Button Style="{StaticResource GlassSmall}" Content="&#xE995;" ToolTip="Volume up (↑)"
+                                            Click="VolumeUp_Click" AutomationProperties.Name="Volume up" />
+                                </StackPanel>
+                            </Grid>
+
                             <!-- With the visualizer on the whole radio: what's playing, and the basic controls -->
                             <StackPanel x:Name="FillInfo" Grid.Row="2" HorizontalAlignment="Left" VerticalAlignment="Bottom"
                                         Margin="12,0,0,11" MaxWidth="180" Visibility="Collapsed" IsHitTestVisible="False">
@@ -791,9 +846,13 @@
                                         ToolTip="{Binding Player.IsActive, Converter={StaticResource PlayTip}}" />
                                 <Button Style="{StaticResource GlassSmall}" Content="&#xE893;" ToolTip="Next station (→)"
                                         Click="Next_Click" />
+                                <!-- Plays a station picked at random; right-click it to choose what it picks from -->
+                                <Button x:Name="FillRandomKey" Style="{StaticResource GlassSmall}" Content="&#xE8B1;" Click="Random_Click"
+                                        ContextMenuOpening="Random_MenuOpening" ToolTip="{Binding RandomToolTip}"
+                                        AutomationProperties.Name="Random station" />
                             </StackPanel>
 
-                            <Border Grid.Row="2" HorizontalAlignment="Center" Margin="0,0,0,10" CornerRadius="13"
+                            <Border Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,10" CornerRadius="13"
                                     Background="#59000000" Padding="2">
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton x:Name="ArtMode" Style="{StaticResource Segment}" GroupName="ScreenMode"
@@ -819,7 +878,7 @@
                     <!-- It tucks 2 px under the album art's edge, so the two meet with no seam (at fractional scales two
                          soft edges side by side would let the dark screen show through as a thin line); the screen's own
                          rounded corners clip its far side -->
-                    <Grid x:Name="PanelPane" Margin="240,0,0,0" Background="Black" Visibility="Collapsed" Opacity="0"
+                    <Grid x:Name="PanelPane" Margin="210,0,0,0" Background="Black" Visibility="Collapsed" Opacity="0"
                           MouseEnter="PanelPane_MouseEnter" MouseLeave="PanelPane_MouseLeave"
                           MouseLeftButtonDown="Screen_MouseLeftButtonDown" ClipToBounds="True">
                         <controls:VisualizerView x:Name="PanelVis" />

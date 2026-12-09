@@ -307,11 +307,6 @@ public sealed class AppSettings
     public bool DrawOnProcessor { get; set; }
     public bool StartWithWindows { get; set; }
     public bool StartMinimized { get; set; }
-    /// <summary>
-    /// Silent updates: the app looks for a newer release on GitHub, downloads it in the background, and installs it with
-    /// no windows when the app closes (or before it starts, when Windows starts it).
-    /// </summary>
-    public bool AutoUpdate { get; set; } = true;
     /// <summary>The version that last ran, so the app can say when it was updated.</summary>
     public string? LastVersion { get; set; }
     /// <summary>
@@ -428,6 +423,27 @@ public sealed class AppSettings
     /// Controls.VuColors): a preset's key, "Album", or "#RRGGBB". A look that isn't here lights its domes like its lamps.
     /// </summary>
     public Dictionary<string, string> VuMeterDomes { get; set; } = new();
+    /// <summary>The meters have their glowing domes; without them the needles rise from the faces' bottom edges.</summary>
+    public bool VuMeterDomesOn { get; set; } = true;
+    /// <summary>
+    /// The meters and the spectrum analyzer on one piece, while both are shown: "Apart" (each on a piece of its own),
+    /// "MetersLeft" (both meters, then the analyzer), "MetersRight" (the analyzer, then both meters) or "MetersAround"
+    /// (the analyzer between the two meters), or "StackedLeft" and "StackedRight" (the meters one above the other, then
+    /// the analyzer, or the other way round). See Controls.MeterSpectrumPanel.
+    /// </summary>
+    public string MetersWithSpectrum { get; set; } = "Apart";
+    /// <summary>
+    /// How tall the stacked meters are beside the analyzer, from 1 (as tall as the analyzer) to 2 (twice that), as
+    /// dragged by their grab bar.
+    /// </summary>
+    public double StackedMetersHeight { get; set; } = 1;
+    /// <summary>
+    /// What plays inside the meters, behind their scales and needles: "None", "Visualizer" or "Spectrum" (an analyzer
+    /// in each meter, in the analyzer's look and colors). See Controls.MeterBackdrop.
+    /// </summary>
+    public string VuMeterBackdrop { get; set; } = "None";
+    /// <summary>How strongly what plays inside the meters shows, from 0.1 (faint) to 1 (in place of the faces).</summary>
+    public double VuMeterBackdropOpacity { get; set; } = 0.5;
 
     // Spectrum analyzer that sits with the radio
     public bool SpectrumAnalyzer { get; set; }

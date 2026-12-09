@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -54,8 +55,8 @@ public partial class ModernRadio : Window, IRadioWidget
         // The grips sit in the metal's margin, left of each piece. The units sit on the radio's one plate, so a lifted
         // one rides on a card of the same metal.
         _mover = new PieceMover(this, Body, 4, ApplyLayoutSettings,
-            () => new BrushedPlate { ThemeKey = App.Instance.Settings.Current.VuMeterTheme }, (WidgetUnits.MapKey, WorldMapDeck), (WidgetUnits.MetersKey, Meters),
-            (WidgetUnits.SpectrumKey, Spectrum), (WidgetUnits.EqualizerKey, Equalizer), (WidgetUnits.RadioKey, RadioPart));
+            () => new BrushedPlate { ThemeKey = App.Instance.Settings.Current.VuMeterTheme }, (WidgetUnits.MapKey, WorldMapDeck), (WidgetUnits.MetersKey, MeterUnit),
+            (WidgetUnits.SpectrumKey, SpectrumUnit), (WidgetUnits.EqualizerKey, Equalizer), (WidgetUnits.RadioKey, RadioPart));
         _vm = vm;
         _backlight = new Backlight(this, vm);
         RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
@@ -73,6 +74,14 @@ public partial class ModernRadio : Window, IRadioWidget
         Tuner.PositionHovered += (_, f) => _tunerTip.Content = _vm.StationTooltip(f);
         // The picture's corners stay rounded as it grows across the screen
         Picture.SizeChanged += (_, _) => UpdatePictureClip();
+        // The screen's own corners are rounded, whatever its height
+        LedScreen.SizeChanged += (_, e) => LedScreen.Clip = new RectangleGeometry(new Rect(e.NewSize), 5, 5);
+        SizeScreen();
+        DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock)).AddValueChanged(TitleText, (_, _) => FitTitle());
+        TitleText.SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) FitTitle();
+        };
         // The grooves in the plate follow the units as they're shown, hidden or moved (cheap when nothing moved)
         Body.LayoutUpdated += (_, _) => UpdateSeams();
 
@@ -90,6 +99,10 @@ public partial class ModernRadio : Window, IRadioWidget
 
         Meters.GainSource = () => _vm.Player.OutputGain;
         Meters.ModeClicked += (_, _) => WidgetMenu.ToggleMeterMode();
+        Meters.BackdropChosen += (_, backdrop) => WidgetMenu.SetMeterBackdrop(backdrop);
+        Meters.BackdropOpacityChosen += (_, opacity) => WidgetMenu.SetMeterBackdropOpacity(opacity);
+        MeterUnit.ArrangementChosen += (_, arrangement) => WidgetMenu.SetMetersWithSpectrum(arrangement);
+        Meters.StackClicked += (_, _) => WidgetMenu.ToggleStackedMeters();
         Meters.ColorChosen += (_, chosen) => WidgetMenu.SetVuColor(chosen.Part, Meters.ThemeKey, chosen.Spec);
         Meters.CustomColorRequested += (_, part) => ColorWheelWindow.OpenVuColor(this, Meters.ThemeKey, part);
         Meters.IsActive = vm.Player.IsActive;
@@ -98,6 +111,7 @@ public partial class ModernRadio : Window, IRadioWidget
         Spectrum.LookClicked += (_, _) => WidgetMenu.NextSpectrumLook();
         Spectrum.PatternClicked += (_, _) => WidgetMenu.NextSpectrumPattern();
         WidgetUnits.AttachSpectrumGrab(this, Spectrum);
+        WidgetUnits.AttachMetersGrab(this, MeterUnit);
         Spectrum.ColorsChosen += (_, spec) => WidgetMenu.SetSpectrumColors(Spectrum.LookKey, spec);
         Spectrum.CustomColorsRequested += (_, _) => ColorWheelWindow.OpenBarColors(this, Spectrum.LookKey);
         Spectrum.BackgroundChosen += (_, spec) => WidgetMenu.SetSpectrumBackground(Spectrum.LookKey, spec);
@@ -159,7 +173,7 @@ public partial class ModernRadio : Window, IRadioWidget
         Scale.ScaleY = scale;
         Topmost = s.WidgetTopmost;
         ApplyPlate();
-        WidgetUnits.Apply(this, RadioPart, Meters, Meters, Spectrum, Spectrum, Equalizer, Equalizer, WorldMapDeck, WorldMapDeck,
+        WidgetUnits.Apply(this, RadioPart, MeterUnit, MeterUnit, Meters, SpectrumUnit, SpectrumUnit, Spectrum, Equalizer, Equalizer, WorldMapDeck, WorldMapDeck,
             above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20), arrange: ArrangeFeet);
         UpdateScreenMode();
         WxButton.Visibility = s.WidgetWxKey ? Visibility.Visible : Visibility.Collapsed;
@@ -197,7 +211,7 @@ public partial class ModernRadio : Window, IRadioWidget
         RadioPart.Margin = new Thickness(20);
         if (!feet) return;
         const double rim = BrushedPlate.PieceRim, drop = BrushedPlate.FootDrop;
-        var units = new FrameworkElement[] { WorldMapDeck, Meters, Spectrum, Equalizer, RadioPart }
+        var units = new FrameworkElement[] { WorldMapDeck, MeterUnit, SpectrumUnit, Equalizer, RadioPart }
             .Where(u => u.Visibility == Visibility.Visible).OrderBy(Grid.GetRow).ToList();
         for (int i = 0; i < units.Count; i++)
             units[i].Margin = new Thickness(20, i == 0 ? rim : 2 * rim + drop, 20, i == units.Count - 1 ? rim + drop : 0);
@@ -211,7 +225,7 @@ public partial class ModernRadio : Window, IRadioWidget
     {
         var units = new List<Rect>();
         var plate = VisualTreeHelper.GetOffset(Plate);
-        foreach (var unit in new FrameworkElement[] { TitleBar, WorldMapDeck, Meters, Spectrum, Equalizer, RadioPart })
+        foreach (var unit in new FrameworkElement[] { TitleBar, WorldMapDeck, MeterUnit, SpectrumUnit, Equalizer, RadioPart })
         {
             if (unit.Visibility != Visibility.Visible || unit.ActualHeight < 1) continue;
             var at = VisualTreeHelper.GetOffset(unit) - plate;
@@ -291,8 +305,45 @@ public partial class ModernRadio : Window, IRadioWidget
 
     // ------------------------------------------------------------------ screen: album art or visualizer
 
+    /// <summary>The screen's height with one row of preset buttons; a second row makes it a row taller.</summary>
+    private const double ScreenHeight = 212, PresetRowHeight = 19;
+
     /// <summary>The picture's size beside the controls: square, the screen's height.</summary>
-    private const double PictureSize = 242;
+    private double PictureSize => ScreenHeight + (_vm.SecondPresetRow ? PresetRowHeight : 0);
+
+    /// <summary>
+    /// Sizes the screen for the preset rows shown: the radio grows by a row for the second, so the song's lines keep
+    /// their room, and the square picture beside the controls grows with it.
+    /// </summary>
+    private void SizeScreen()
+    {
+        double size = PictureSize;
+        RadioPart.Height = size + 12;
+        InfoPanel.Margin = new Thickness(size + 18, 8, 10, 4);
+        PanelPane.Margin = new Thickness(size - 2, 0, 0, 0);
+        if (_face != Face.WholeRadio)
+        {
+            Picture.BeginAnimation(WidthProperty, null);
+            Picture.Width = size;
+        }
+    }
+
+    /// <summary>
+    /// The title takes one line at its full size; one too long for that wraps onto two lines in smaller type (cut
+    /// short after that), so it fits the screen.
+    /// </summary>
+    private void FitTitle()
+    {
+        double width = TitleText.ActualWidth;
+        if (width <= 0) return;
+        var text = new FormattedText(TitleText.Text ?? "", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            new Typeface(TitleText.FontFamily, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 23, Brushes.White,
+            VisualTreeHelper.GetDpi(TitleText).PixelsPerDip);
+        bool oneLine = text.WidthIncludingTrailingWhitespace <= width;
+        TitleText.FontSize = oneLine ? 23 : 18;
+        TitleText.LineHeight = oneLine ? 28 : 21;
+        TitleText.MaxHeight = oneLine ? 28 : 42;
+    }
 
     /// <summary>The screen's width, which the visualizer takes when it fills the radio.</summary>
     private const double ScreenWidth = 588;
@@ -368,6 +419,7 @@ public partial class ModernRadio : Window, IRadioWidget
         var fillExtras = face == Face.WholeRadio ? Visibility.Visible : Visibility.Collapsed;
         FillInfo.Visibility = fillExtras;
         FillTransport.Visibility = fillExtras;
+        FillKeys.Visibility = fillExtras;
 
         // The controls fade out as the visualizer takes their place, and back in once it has gone
         bool controls = face == Face.Controls;
@@ -531,6 +583,9 @@ public partial class ModernRadio : Window, IRadioWidget
                     {
                         EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
                     });
+                break;
+            case nameof(WidgetViewModel.SecondPresetRow):
+                SizeScreen();
                 break;
             case nameof(WidgetViewModel.DisplayStation):
                 UpdateLogo();
@@ -887,7 +942,7 @@ public partial class ModernRadio : Window, IRadioWidget
         var parts = new List<(BackUnit, Rect)>();
         foreach (var (unit, kind) in new (FrameworkElement, BackUnit)[]
                  {
-                     (WorldMapDeck, BackUnit.Map), (Meters, BackUnit.Meters), (Spectrum, BackUnit.Spectrum),
+                     (WorldMapDeck, BackUnit.Map), (MeterUnit, BackUnit.Meters), (SpectrumUnit, BackUnit.Spectrum),
                      (Equalizer, BackUnit.Equalizer), (RadioPart, BackUnit.Radio),
                  })
         {
@@ -961,15 +1016,36 @@ public partial class ModernRadio : Window, IRadioWidget
 
     private async void PlayRandom()
     {
-        if (await _vm.PlayRandomAsync(note => RadioPresets.ShowRandomNote(RandomKey, note)) is { } why)
-            RadioPresets.ShowRandomNote(RandomKey, why);
+        // With the visualizer on the whole radio, the notes go over its random key, the one in view
+        var key = _face == Face.WholeRadio ? FillRandomKey : RandomKey;
+        if (await _vm.PlayRandomAsync(note => RadioPresets.ShowRandomNote(key, note)) is { } why)
+            RadioPresets.ShowRandomNote(key, why);
     }
 
-    /// <summary>Right-clicking the random key: its own window, to choose the countries it picks from.</summary>
+    /// <summary>Right-clicking a random key: its own window, to choose the countries it picks from.</summary>
     private void Random_MenuOpening(object sender, ContextMenuEventArgs e)
     {
         e.Handled = true;
-        RadioPresets.OpenRandomPicker(RandomKey, _vm);
+        RadioPresets.OpenRandomPicker(sender as FrameworkElement ?? RandomKey, _vm);
+    }
+
+    private void VolumeDown_Click(object sender, RoutedEventArgs e) => StepVolume(-5);
+    private void VolumeUp_Click(object sender, RoutedEventArgs e) => StepVolume(5);
+
+    /// <summary>
+    /// The volume keys over the visualizer on the whole radio, which hides the fader: they turn it down or up a step,
+    /// like ↓ and ↑, and the level shows beside them for a moment.
+    /// </summary>
+    private void StepVolume(int delta)
+    {
+        _vm.ChangeVolume(delta);
+        var player = _vm.Player;
+        FillVolume.Text = player.IsMuted || player.Volume == 0 ? "Muted" : $"Volume {player.Volume}";
+        var show = new DoubleAnimationUsingKeyFrames();
+        show.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        show.KeyFrames.Add(new DiscreteDoubleKeyFrame(1, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2))));
+        show.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.6))));
+        FillVolume.BeginAnimation(OpacityProperty, show);
     }
 
     // ------------------------------------------------------------------ the fader's knob mutes

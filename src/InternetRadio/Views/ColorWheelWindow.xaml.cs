@@ -391,7 +391,9 @@ public partial class ColorWheelWindow : Window
             var look = _vuLook;
             var specs = VuColors.Parts.Select(p => p == _vuPart ? spec : WidgetMenu.VuColorOf(p, look)).ToArray();
             BarSample.Background = new SolidColorBrush(Color.FromRgb(0x1D, 0x1D, 0x20));
-            BarImage.Source = VuMeterDeck.SampleMeters(look, specs, AlbumStandIn, 214, 92);
+            // With the domes hidden, the sample shows them only while their own color is being picked
+            bool domes = _vuPart == VuPart.Domes || App.Instance.Settings.Current.VuMeterDomesOn;
+            BarImage.Source = VuMeterDeck.SampleMeters(look, specs, AlbumStandIn, 214, 92, domes);
             VuMeterDeck.PreviewColor(_vuPart, look, spec);
             return;
         }

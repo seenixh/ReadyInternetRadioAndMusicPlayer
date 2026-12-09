@@ -12,28 +12,29 @@ namespace InternetRadio.Services;
 /// release (seenixh/ReadyRadio). When that's newer than this version, it downloads the release's installer in the
 /// background and keeps it only if it matches the SHA-256 checksum published with it. The installer then runs with no
 /// windows when the app closes, or, when Windows starts the app, before it starts (the app comes back by itself once the
-/// update is in). Nothing asks or pops up; the log says what happened. Turned off in Settings, it does none of this.
+/// update is in). Nothing asks or pops up; the log says what happened. It's always on: there's no switch for it.
 /// </summary>
 public sealed class UpdateService
 {
     private const string LatestRelease = "https://api.github.com/repos/seenixh/ReadyRadio/releases/latest";
+
+    /// <summary>The app's repository on GitHub: its source code, releases and release notes.</summary>
+    public const string RepositoryUrl = "https://github.com/seenixh/ReadyRadio";
     private const string InstallerPrefix = "ReadyRadio-Setup-";
     private static readonly TimeSpan FirstCheck = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Every = TimeSpan.FromHours(12);
 
     private readonly HttpClient _http;
-    private readonly SettingsService _settings;
     private readonly DispatcherTimer _timer;
 
-    public UpdateService(HttpClient http, SettingsService settings)
+    public UpdateService(HttpClient http)
     {
         _http = http;
-        _settings = settings;
         _timer = new DispatcherTimer { Interval = FirstCheck };
         _timer.Tick += async (_, _) =>
         {
             _timer.Interval = Every;
-            if (_settings.Current.AutoUpdate) await CheckAsync();
+            await CheckAsync();
         };
     }
 
@@ -79,19 +80,10 @@ public sealed class UpdateService
         _timer.Start();
     }
 
-    /// <summary>Automatic updates were turned on or off in Settings.</summary>
-    public void SettingChanged()
-    {
-        ShowState();
-        if (_settings.Current.AutoUpdate && !IsChecking) _ = CheckAsync();
-    }
-
     private void ShowState()
     {
-        if (!_settings.Current.AutoUpdate) SetStatus("Automatic updates are off.");
-        else if (FindReady() is { } ready) SetStatus(ReadyText(ready.Version));
-        else if (Status.Length == 0 || Status.StartsWith("Automatic", StringComparison.Ordinal))
-            SetStatus("Updates install by themselves when there's a new version.");
+        if (FindReady() is { } ready) SetStatus(ReadyText(ready.Version));
+        else if (Status.Length == 0) SetStatus("Updates install by themselves when there's a new version.");
     }
 
     private static string ReadyText(Version v) =>

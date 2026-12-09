@@ -71,6 +71,10 @@ public partial class RadioWidget : Window, IRadioWidget
 
         Meters.GainSource = () => _vm.Player.OutputGain;
         Meters.ModeClicked += (_, _) => WidgetMenu.ToggleMeterMode();
+        Meters.BackdropChosen += (_, backdrop) => WidgetMenu.SetMeterBackdrop(backdrop);
+        Meters.BackdropOpacityChosen += (_, opacity) => WidgetMenu.SetMeterBackdropOpacity(opacity);
+        MeterUnit.ArrangementChosen += (_, arrangement) => WidgetMenu.SetMetersWithSpectrum(arrangement);
+        Meters.StackClicked += (_, _) => WidgetMenu.ToggleStackedMeters();
         Meters.ColorChosen += (_, chosen) => WidgetMenu.SetVuColor(chosen.Part, Meters.ThemeKey, chosen.Spec);
         Meters.CustomColorRequested += (_, part) => ColorWheelWindow.OpenVuColor(this, Meters.ThemeKey, part);
         Meters.IsActive = vm.Player.IsActive;
@@ -79,6 +83,7 @@ public partial class RadioWidget : Window, IRadioWidget
         Spectrum.LookClicked += (_, _) => WidgetMenu.NextSpectrumLook();
         Spectrum.PatternClicked += (_, _) => WidgetMenu.NextSpectrumPattern();
         WidgetUnits.AttachSpectrumGrab(this, Spectrum);
+        WidgetUnits.AttachMetersGrab(this, MeterUnit);
         Spectrum.ColorsChosen += (_, spec) => WidgetMenu.SetSpectrumColors(Spectrum.LookKey, spec);
         Spectrum.CustomColorsRequested += (_, _) => ColorWheelWindow.OpenBarColors(this, Spectrum.LookKey);
         Spectrum.BackgroundChosen += (_, spec) => WidgetMenu.SetSpectrumBackground(Spectrum.LookKey, spec);
@@ -147,7 +152,7 @@ public partial class RadioWidget : Window, IRadioWidget
         SpectrumPlate.ThemeKey = s.VuMeterTheme;
         EqualizerPlate.ThemeKey = s.VuMeterTheme;
         MapPlate.ThemeKey = s.VuMeterTheme;
-        WidgetUnits.Apply(this, RadioPart, MeterHost, Meters, SpectrumHost, Spectrum, EqualizerHost, Equalizer, MapHost, WorldMapDeck,
+        WidgetUnits.Apply(this, RadioPart, MeterHost, MeterUnit, Meters, SpectrumHost, SpectrumSlot, Spectrum, EqualizerHost, Equalizer, MapHost, WorldMapDeck,
             above: new Thickness(0, 0, 0, FootDrop), below: new Thickness(0, FootDrop, 0, 0));
         // The lowest piece stands on its feet too: they hang below it, so leave room for them in the layout or the
         // scaled window cuts them off

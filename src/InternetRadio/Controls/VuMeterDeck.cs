@@ -38,13 +38,18 @@ public sealed record VuTheme(string Key, string Name, VuPlate Plate, VuFace Face
     private static Color Rgb(byte r, byte g, byte b) => Color.FromRgb(r, g, b);
 }
 
+/// <summary>What plays inside the VU meters, behind their scales and needles.</summary>
+public enum MeterBackdrop { None, Visualizer, Spectrum }
+
 /// <summary>
 /// A pair of analog VU meters with the mode button between them. It draws only the meter windows and the
 /// buttons; the brushed metal around them is a <see cref="BrushedPlate"/> the radio puts behind it. The needles
 /// follow what the radio is playing (left and right, or bass and treble) with the slow, slightly springy swing of a
 /// real VU meter. Everything that doesn't move is drawn once; each frame only turns the needles and dims the lamps.
 /// While the pointer is over the meters a Colors key shows, like the analyzer's: it opens a strip of lamp and face
-/// colors, which each look keeps.
+/// colors, which each look keeps, and an Inside key, which opens a strip for what plays inside them. The meters can
+/// stand apart with the spectrum analyzer between them (see <see cref="Between"/>) or one above the other (see
+/// <see cref="Stacked"/>), and the visualizer or the analyzer can play inside them (see <see cref="Backdrop"/>).
 /// </summary>
 public sealed class VuMeterDeck : FrameworkElement
 {
@@ -54,8 +59,20 @@ public sealed class VuMeterDeck : FrameworkElement
     /// <summary>Corner radius of a meter window's frame; the radio's screen and the plate match it.</summary>
     public const double WindowRadius = 8;
 
-    // Layout, in the deck's own units: two meter windows with a column for the buttons between them
-    private static readonly Rect[] MeterWindows = { new(0, 0, 270, 152), new(330, 0, 270, 152) };
+    // Layout, in the deck's own units: two meter windows with a column for the buttons between them, or with
+    // something else between them (see Between)
+    public const double MeterWidth = 270;
+    private const double ButtonColumn = DeckWidth - 2 * MeterWidth;
+    private Rect[] _windows = { new(0, 0, MeterWidth, DeckHeight), new(MeterWidth + ButtonColumn, 0, MeterWidth, DeckHeight) };
+    private double _width = DeckWidth, _height = DeckHeight;
+    private double? _between;
+    private bool _stacked;
+    /// <summary>The metal between the two meters when they're stacked, one above the other.</summary>
+    public const double StackGap = 10;
+    // How much bigger than the meters the keys and strips are drawn, for meters drawn small; and how far past the
+    // meters (in the keys' units) the strips reach, over what shares their piece
+    private double _keyZoom = 1;
+    private Thickness _stripReach;
     private const double BezelWidth = 6;
     private const double ScaleRadius = 116;
     private const double SweepDegrees = 94;
@@ -78,11 +95,19 @@ public sealed class VuMeterDeck : FrameworkElement
 
     private readonly VisualCollection _children;
     private readonly DrawingVisual _background = new();
+    // What plays inside the meters, behind the scales: the visualizer, one picture across both faces, seen through
+    // each; or an analyzer in each face (made when first wanted)
+    private readonly VisualizerView _visualizer = new() { Visibility = Visibility.Collapsed, IsHitTestVisible = false, Opacity = 0.5 };
+    private SpectrumDeck[]? _faceSpectrums;
+    private Action<SpectrumDeck>? _spectrumStyle;
+    private Func<double>? _gainSource;
+    private readonly DrawingVisual _markings = new();
     private readonly DrawingVisual[] _glow = { new(), new() };
     private readonly DrawingVisual[] _shade = { new(), new() };
     private readonly ContainerVisual[] _needleClip = { new(), new() };
     private readonly DrawingVisual[] _needle = { new(), new() };
     private readonly RotateTransform[] _needleAngle = { new(), new() };
+    private readonly TranslateTransform[] _needleAt = { new(), new() };
     private readonly DrawingVisual _domes = new();
     private readonly DrawingVisual[] _domeLit = { new(), new() };
     private readonly DrawingVisual _front = new();
@@ -102,13 +127,59 @@ public sealed class VuMeterDeck : FrameworkElement
 
     private string _themeKey = VuTheme.All[0].Key;
     private bool _toneMode;
+    private bool _domesOn = true;
+    private MeterBackdrop _backdrop;
+    private double _backdropOpacity = 0.5;
     private bool _isActive;
     private Color _albumColor = Color.FromRgb(0xFF, 0x7A, 0x45);
 
-    // The Colors key, shown while the pointer is over the meters, and the strip of colors for the lamps, the faces or
-    // the domes, with a tab for each
+    // The Colors and Inside keys, shown while the pointer is over the meters; the strip of colors for the lamps, the
+    // faces or the domes, with a tab for each; and the strip for what plays inside the meters
     private readonly Grid _keys = new() { Opacity = 0, IsHitTestVisible = false };
+    private readonly StackPanel _rightKeys = new()
+    {
+        Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+    };
+    private readonly Button _insideButton;
+    private readonly Border _insidePanel;
+    private readonly Button[] _insideChoices = new Button[3];
+    private readonly StackPanel _opacityRow = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
+    private readonly TextBlock _opacityText = new()
+    {
+        FontFamily = new FontFamily("Segoe UI"), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
+        Width = 36, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+    };
+    private bool _insideOpen;
+    private const string InsideGlyph = "\uE81E", SwitchGlyph = "\uE8AB";
+    private static readonly (MeterBackdrop Backdrop, string Name, string Long)[] InsideChoices =
+    {
+        (MeterBackdrop.None, "Nothing", "nothing"),
+        (MeterBackdrop.Visualizer, "Visualizer", "the visualizer"),
+        (MeterBackdrop.Spectrum, "Analyzer", "the spectrum analyzer"),
+    };
     private readonly Button _modeKey;
+    // With the meters apart, the mode switch is a key that shows with the Colors key, or while the pointer is on the
+    // analyzer sharing their piece; it fades on its own. The Stack key stands beside it, while the analyzer is on.
+    private readonly Grid _modeLayer = new() { Opacity = 0, IsHitTestVisible = false };
+    private readonly StackPanel _leftKeys = new()
+    {
+        Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+    };
+    private readonly Button _modeHover;
+    private readonly Button _stackKey;
+    private readonly TextBlock _stackName;
+    private readonly System.Windows.Shapes.Path _stackSymbol;
+    private bool _canStack;
+    // The Stack key's symbol: what the meters become, one above the other or side by side
+    private static readonly Geometry StackedSymbol = Frozen(new GeometryGroup
+    {
+        Children = { new RectangleGeometry(new Rect(0.65, 1, 11.7, 4.6), 1.2, 1.2), new RectangleGeometry(new Rect(0.65, 7.4, 11.7, 4.6), 1.2, 1.2) },
+    });
+    private static readonly Geometry SideBySideSymbol = Frozen(new GeometryGroup
+    {
+        Children = { new RectangleGeometry(new Rect(0.65, 3.2, 5.3, 6.6), 1.2, 1.2), new RectangleGeometry(new Rect(7.05, 3.2, 5.3, 6.6), 1.2, 1.2) },
+    });
+    private bool _pointed, _pieceHovered, _modeShown;
     private readonly Button _colorsButton;
     private readonly Border _colorsPanel;
     private readonly StackPanel _swatches = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -133,19 +204,13 @@ public sealed class VuMeterDeck : FrameworkElement
     {
         _children = new VisualCollection(this);
         _children.Add(_background);
+        _children.Add(_visualizer);
+        _children.Add(_markings);
         for (int i = 0; i < 2; i++) _children.Add(_glow[i]);
         for (int i = 0; i < 2; i++) _children.Add(_shade[i]);
         for (int i = 0; i < 2; i++)
         {
-            var pivot = Pivot(i);
-            _needle[i].Transform = new TransformGroup
-            {
-                Children = { _needleAngle[i], new TranslateTransform(pivot.X, pivot.Y) },
-            };
-            // The needle stops a little short of the face's bottom edge, under the dome: cut off along the same edge as
-            // the dome, the edge's soft pixels would let a sliver of the bright needle show below the dark dome.
-            var face = Face(i);
-            _needleClip[i].Clip = Frozen(new RectangleGeometry(new Rect(face.X, face.Y, face.Width, face.Height - NeedleUnderDome), 4, 4));
+            _needle[i].Transform = new TransformGroup { Children = { _needleAngle[i], _needleAt[i] } };
             _needleClip[i].Children.Add(_needle[i]);
             _children.Add(_needleClip[i]);
         }
@@ -155,23 +220,42 @@ public sealed class VuMeterDeck : FrameworkElement
         for (int i = 0; i < 2; i++) _children.Add(_peak[i]);
 
         // The parts that never move are kept as bitmaps, so a moving needle only redraws itself.
-        foreach (var still in new ContainerVisual[] { _background, _domes, _front, _glow[0], _glow[1], _shade[0], _shade[1], _domeLit[0], _domeLit[1] })
+        foreach (var still in new ContainerVisual[] { _background, _markings, _domes, _front, _glow[0], _glow[1], _shade[0], _shade[1], _domeLit[0], _domeLit[1] })
             still.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
 
-        // The Colors key sits in the top corner of the right meter, as the analyzer's does in its display
+        // The Colors key sits in the top corner of the right meter, as the analyzer's does in its display, with the
+        // Inside key beside it
         _colorsButton = SpectrumDeck.MakeKey("Colors", SpectrumDeck.PaletteGlyph, 10, "Meter colors", () => ShowColors(!_colorsOpen));
-        _colorsButton.HorizontalAlignment = HorizontalAlignment.Right;
-        _colorsButton.VerticalAlignment = VerticalAlignment.Top;
-        _colorsButton.Margin = new Thickness(0, BezelWidth + 6, BezelWidth + 7, 0);
+        _insideButton = SpectrumDeck.MakeKey("Inside", InsideGlyph, 10, "What plays inside the meters", () => ShowInside(!_insideOpen));
+        _insideButton.Margin = new Thickness(0, 0, 4, 0);
+        _rightKeys.Children.Add(_insideButton);
+        _rightKeys.Children.Add(_colorsButton);
         _colorsPanel = MakeColorsPanel();
+        _insidePanel = MakeInsidePanel();
         // The mode key is drawn; this stands in for it for accessibility tools
         _modeKey = DeckAccess.StandIn(ModeButton, "Mode", "T", () => ModeClicked?.Invoke(this, EventArgs.Empty));
+        // Apart, it sits in the top corner of the left meter, as the analyzer's Pattern key does in its display
+        _modeHover = SpectrumDeck.MakeKey("Mode", SpectrumDeck.Chevron, 8, "Mode", () => ModeClicked?.Invoke(this, EventArgs.Empty));
+        _modeHover.Margin = new Thickness(0, 0, 4, 0);
+        _modeHover.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetAcceleratorKey(_modeHover, "T");
+        // Beside it, the Stack key
+        _stackKey = MakeStackKey(out _stackName, out _stackSymbol);
+        _stackKey.Visibility = Visibility.Collapsed;
+        _leftKeys.Margin = new Thickness(BezelWidth + 7, BezelWidth + 6, 0, 0);
+        _leftKeys.Children.Add(_modeHover);
+        _leftKeys.Children.Add(_stackKey);
         _keys.Children.Add(_modeKey);
-        _keys.Children.Add(_colorsButton);
+        _modeLayer.Children.Add(_leftKeys);
+        _keys.Children.Add(_rightKeys);
         _keys.Children.Add(_colorsPanel);
+        _keys.Children.Add(_insidePanel);
+        _children.Add(_modeLayer);
         _children.Add(_keys);
+        PlaceMeters();
         UpdateKeyTips();
         UpdateModeKey();
+        FillInside();
 
         Loaded += (_, _) =>
         {
@@ -201,8 +285,25 @@ public sealed class VuMeterDeck : FrameworkElement
     /// <summary>Someone clicked the mode switch (left/right or bass/treble).</summary>
     public event EventHandler? ModeClicked;
 
+    /// <summary>Someone clicked the Stack key: stack the meters beside the analyzer, or put stacked ones side by side.</summary>
+    public event EventHandler? StackClicked;
+
+    /// <summary>Someone chose what plays inside the meters on their Inside strip. The meters already show it; the radio keeps it.</summary>
+    public event EventHandler<MeterBackdrop>? BackdropChosen;
+
+    /// <summary>Someone made what plays inside the meters fainter or stronger on the Inside strip. The meters already show it.</summary>
+    public event EventHandler<double>? BackdropOpacityChosen;
+
     /// <summary>How much the volume setting has scaled the sound being measured; the meters divide it back out.</summary>
-    public Func<double>? GainSource { get; set; }
+    public Func<double>? GainSource
+    {
+        get => _gainSource;
+        set
+        {
+            _gainSource = value;
+            foreach (var deck in _faceSpectrums ?? Array.Empty<SpectrumDeck>()) deck.GainSource = value;
+        }
+    }
 
     /// <summary>
     /// Someone picked a color for a part of the meters, for the look showing now: a preset's key, "Album", "Own" for
@@ -316,6 +417,314 @@ public sealed class VuMeterDeck : FrameworkElement
         }
     }
 
+    /// <summary>
+    /// The glowing domes at the bottom of the faces, over the needles' pivots. Without them, the needles rise from the
+    /// faces' bottom edges, as on a meter whose pivots sit below its window.
+    /// </summary>
+    public bool ShowDomes
+    {
+        get => _domesOn;
+        set
+        {
+            if (value == _domesOn) return;
+            _domesOn = value;
+            ClipNeedles();
+            RenderAll();
+            UpdateKeyTips();
+            if (_colorsOpen) FillSwatches();
+        }
+    }
+
+    /// <summary>
+    /// Under a dome, the needle stops a little short of the face's bottom edge: cut off along the same edge as the
+    /// dome, the edge's soft pixels would let a sliver of the bright needle show below the dark dome. Without one, it
+    /// runs down to the edge.
+    /// </summary>
+    private void ClipNeedles()
+    {
+        for (int i = 0; i < 2; i++)
+        {
+            var face = Face(i);
+            double under = _domesOn ? NeedleUnderDome : 0;
+            _needleClip[i].Clip = Frozen(new RectangleGeometry(new Rect(face.X, face.Y, face.Width, face.Height - under), 4, 4));
+        }
+    }
+
+    /// <summary>
+    /// How far apart the two meters stand, in the deck's own units. Null (as usual) leaves the column with the mode
+    /// button between them; a width leaves that much room between them (for the spectrum analyzer, or just the metal
+    /// between two windows), and the mode switch becomes a key that shows with the Colors key. The deck is as wide as
+    /// the two meters and the room.
+    /// </summary>
+    public double? Between
+    {
+        get => _between;
+        set
+        {
+            if (value is { } v) value = Math.Max(0, double.IsFinite(v) ? v : ButtonColumn);
+            if (value == _between) return;
+            _between = value;
+            PlaceMeters();
+            InvalidateMeasure();
+            RenderAll();
+            UpdateModeKey();
+        }
+    }
+
+    private bool StandApart => _between != null || _stacked;
+
+    /// <summary>
+    /// The two meters stand one above the other, with <see cref="StackGap"/> of metal between them, rather than side
+    /// by side; the mode switch is then a key, as with <see cref="Between"/>.
+    /// </summary>
+    public bool Stacked
+    {
+        get => _stacked;
+        set
+        {
+            if (value == _stacked) return;
+            _stacked = value;
+            PlaceMeters();
+            InvalidateMeasure();
+            RenderAll();
+            UpdateModeKey();
+        }
+    }
+
+    /// <summary>
+    /// Whether the Stack key shows beside the Mode key (while the spectrum analyzer is on): it stacks the meters beside
+    /// the analyzer, on one piece, or puts stacked meters side by side again.
+    /// </summary>
+    public bool CanStack
+    {
+        get => _canStack;
+        set
+        {
+            if (value == _canStack) return;
+            _canStack = value;
+            UpdateModeHover();
+        }
+    }
+
+    /// <summary>
+    /// How much bigger than the meters their keys and strips are drawn: for meters drawn small, so the keys stay the
+    /// size of the analyzer's beside them. 1 as usual.
+    /// </summary>
+    public double KeyZoom
+    {
+        get => _keyZoom;
+        set
+        {
+            value = Math.Clamp(double.IsFinite(value) ? value : 1, 1, 4);
+            if (Math.Abs(value - _keyZoom) < 0.001) return;
+            _keyZoom = value;
+            var zoom = value == 1 ? Transform.Identity : new ScaleTransform(value, value);
+            _keys.RenderTransform = zoom;
+            _modeLayer.RenderTransform = zoom;
+            UpdateKeyPlaces();
+            InvalidateMeasure();
+        }
+    }
+
+    /// <summary>
+    /// How far past the meters' left and right edges their strips (colors, and what plays inside) reach, in the keys'
+    /// units: over the analyzer sharing their piece, so a strip runs along the whole piece.
+    /// </summary>
+    public Thickness StripReach
+    {
+        get => _stripReach;
+        set
+        {
+            if (value == _stripReach) return;
+            _stripReach = value;
+            UpdateKeyPlaces();
+        }
+    }
+
+    /// <summary>
+    /// Puts the keys in their corners (the Colors and Inside keys in the second meter's top corner) and the strips along
+    /// the top. Stacked, the meters are small: the keys show just their symbols.
+    /// </summary>
+    private void UpdateKeyPlaces()
+    {
+        double z = _keyZoom;
+        var second = _windows[1];
+        _rightKeys.Margin = new Thickness(0, second.Top / z + BezelWidth + 6, (_width - second.Right) / z + BezelWidth + 7, 0);
+        foreach (var strip in new[] { _colorsPanel, _insidePanel })
+            strip.Margin = new Thickness(BezelWidth + 4 - _stripReach.Left, BezelWidth + 4, BezelWidth + 4 - _stripReach.Right, 0);
+        Compact(_modeHover, _stacked, SpectrumDeck.Chevron, 8, SwitchGlyph);
+        Compact(_insideButton, _stacked, InsideGlyph, 10, InsideGlyph);
+        Compact(_colorsButton, _stacked, SpectrumDeck.PaletteGlyph, 10, SpectrumDeck.PaletteGlyph);
+        // The Stack key shows what the meters would become
+        _stackName.Visibility = _stacked ? Visibility.Collapsed : Visibility.Visible;
+        _stackSymbol.Data = _stacked ? SideBySideSymbol : StackedSymbol;
+        _stackSymbol.Margin = _stacked ? new Thickness(-1, 1, 1, 0) : new Thickness(6, 1, 0, 0);
+        string stackTip = _stacked ? "Put the meters side by side" : "Stack the meters, one above the other, beside the analyzer";
+        _stackKey.ToolTip = stackTip;
+        AutomationProperties.SetName(_stackKey, stackTip);
+    }
+
+    /// <summary>A key with its name and symbol, or (compact) just a symbol.</summary>
+    private static void Compact(Button key, bool compact, string glyph, double glyphSize, string compactGlyph)
+    {
+        if (key.Content is not StackPanel { Children: [TextBlock name, TextBlock symbol] }) return;
+        name.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        symbol.Text = compact ? compactGlyph : glyph;
+        symbol.FontSize = (compact ? 10 : glyphSize) * SpectrumDeck.KeyGlyphScale;
+        symbol.Margin = compact ? new Thickness(-1, 1, 1, 0) : new Thickness(5, 1, 0, 0);
+    }
+
+    /// <summary>The Stack key: a key like the others, with two little meters drawn for its symbol.</summary>
+    private Button MakeStackKey(out TextBlock name, out System.Windows.Shapes.Path symbol)
+    {
+        var key = SpectrumDeck.MakeKey("Stack", "", 10, "Stack the meters", () => StackClicked?.Invoke(this, EventArgs.Empty));
+        var label = (StackPanel)key.Content;
+        name = (TextBlock)label.Children[0];
+        symbol = new System.Windows.Shapes.Path
+        {
+            // Drawn on 13 by 13, shown as big as the other keys' symbols
+            Data = StackedSymbol, Width = 13, Height = 13, Stretch = Stretch.None, StrokeThickness = 1.2,
+            LayoutTransform = new ScaleTransform(15 / 13.0, 15 / 13.0),
+            Stroke = Frozen(new SolidColorBrush(Color.FromArgb(0xC8, 0xFF, 0xFF, 0xFF))),
+            Fill = Frozen(new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF))),
+            Margin = new Thickness(6, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+        };
+        label.Children.RemoveAt(1);
+        label.Children.Add(symbol);
+        return key;
+    }
+
+    /// <summary>
+    /// The pointer is on the piece these meters share with the spectrum analyzer: their Mode key shows, even while the
+    /// pointer is on the analyzer.
+    /// </summary>
+    public bool PieceHovered
+    {
+        get => _pieceHovered;
+        set
+        {
+            if (value == _pieceHovered) return;
+            _pieceHovered = value;
+            FadeModeKey();
+        }
+    }
+
+    private void FadeModeKey()
+    {
+        bool show = _pointed || _pieceHovered;
+        if (show == _modeShown) return;
+        _modeShown = show;
+        _modeLayer.IsHitTestVisible = show;
+        _modeLayer.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 1 : 0, SpectrumDeck.KeyFade));
+    }
+
+    /// <summary>Puts the meter windows, and what moves with them, where <see cref="Between"/> says.</summary>
+    private void PlaceMeters()
+    {
+        if (_stacked)
+        {
+            _width = MeterWidth;
+            _height = 2 * DeckHeight + StackGap;
+            _windows = new[] { new Rect(0, 0, MeterWidth, DeckHeight), new Rect(0, DeckHeight + StackGap, MeterWidth, DeckHeight) };
+        }
+        else
+        {
+            double gap = _between ?? ButtonColumn;
+            _width = 2 * MeterWidth + gap;
+            _height = DeckHeight;
+            _windows = new[] { new Rect(0, 0, MeterWidth, DeckHeight), new Rect(MeterWidth + gap, 0, MeterWidth, DeckHeight) };
+        }
+        for (int i = 0; i < 2; i++)
+        {
+            var pivot = Pivot(i);
+            _needleAt[i].X = pivot.X;
+            _needleAt[i].Y = pivot.Y;
+        }
+        ClipNeedles();
+        // The visualizer shows through the two faces only
+        _visualizer.Clip = Frozen(new GeometryGroup
+        {
+            Children = { new RectangleGeometry(Face(0), 4, 4), new RectangleGeometry(Face(1), 4, 4) },
+        });
+        _modeKey.Visibility = StandApart ? Visibility.Collapsed : Visibility.Visible;
+        UpdateKeyPlaces();
+        UpdateModeHover();
+    }
+
+    /// <summary>
+    /// What plays inside the meters, behind their scales and needles: nothing, the visualizer (while the radio is on),
+    /// or a spectrum analyzer in each meter, in the analyzer's look, pattern and colors (see <see cref="StyleSpectrum"/>).
+    /// </summary>
+    public MeterBackdrop Backdrop
+    {
+        get => _backdrop;
+        set
+        {
+            if (value == _backdrop) return;
+            _backdrop = value;
+            if (value == MeterBackdrop.Spectrum) MakeFaceSpectrums();
+            UpdateBackdrop();
+            FillInside();
+        }
+    }
+
+    /// <summary>How strongly what plays inside the meters shows over their faces, from 0.1 to 1 (in place of them).</summary>
+    public double BackdropOpacity
+    {
+        get => _backdropOpacity;
+        set
+        {
+            _backdropOpacity = Math.Clamp(double.IsFinite(value) ? value : 0.5, 0.1, 1);
+            _visualizer.Opacity = _backdropOpacity;
+            foreach (var deck in _faceSpectrums ?? Array.Empty<SpectrumDeck>()) deck.Opacity = _backdropOpacity;
+            FillInside();
+        }
+    }
+
+    /// <summary>
+    /// Gives the analyzers inside the meters the analyzer's look, pattern and colors, now and whenever they're made.
+    /// </summary>
+    public void StyleSpectrum(Action<SpectrumDeck> style)
+    {
+        _spectrumStyle = style;
+        foreach (var deck in _faceSpectrums ?? Array.Empty<SpectrumDeck>()) style(deck);
+    }
+
+    private void UpdateBackdrop()
+    {
+        // The visualizer only runs while the radio plays; the analyzers' bars fall away when it stops
+        _visualizer.Visibility = _backdrop == MeterBackdrop.Visualizer && _isActive ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var deck in _faceSpectrums ?? Array.Empty<SpectrumDeck>())
+            deck.Visibility = _backdrop == MeterBackdrop.Spectrum ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>
+    /// An analyzer in each meter's window, showing only its display, through the face: no keys, no captions, and the
+    /// pointer goes to the meters.
+    /// </summary>
+    private void MakeFaceSpectrums()
+    {
+        if (_faceSpectrums != null) return;
+        _faceSpectrums = new SpectrumDeck[2];
+        int at = _children.IndexOf(_markings);
+        for (int i = 0; i < 2; i++)
+        {
+            var deck = new SpectrumDeck
+            {
+                IsHitTestVisible = false, Focusable = false, CanStretch = false, Captions = false,
+                DisplayWidth = MeterWidth, Stretch = DeckHeight / SpectrumDeck.DeckHeight, Opacity = _backdropOpacity,
+                Visibility = Visibility.Collapsed, GainSource = _gainSource, AlbumColor = _albumColor, IsActive = _isActive,
+                // The analyzer's own window frame stays hidden behind the meter's
+                Clip = Frozen(new RectangleGeometry(new Rect(BezelWidth, BezelWidth, MeterWidth - 2 * BezelWidth, DeckHeight - 2 * BezelWidth), 4, 4)),
+            };
+            AutomationProperties.SetName(deck, i == 0 ? "Analyzer in the left meter" : "Analyzer in the right meter");
+            _spectrumStyle?.Invoke(deck);
+            _faceSpectrums[i] = deck;
+            _children.Insert(at + i, deck);
+        }
+        InvalidateMeasure();
+    }
+
     /// <summary>The radio is on: the lamps light and the needles follow the sound.</summary>
     public bool IsActive
     {
@@ -325,6 +734,8 @@ public sealed class VuMeterDeck : FrameworkElement
             if (value == _isActive) return;
             _isActive = value;
             UpdateRunning();
+            foreach (var deck in _faceSpectrums ?? Array.Empty<SpectrumDeck>()) deck.IsActive = value;
+            UpdateBackdrop();
         }
     }
 
@@ -336,6 +747,7 @@ public sealed class VuMeterDeck : FrameworkElement
         {
             if (value == _albumColor) return;
             _albumColor = value;
+            foreach (var deck in _faceSpectrums ?? Array.Empty<SpectrumDeck>()) deck.AlbumColor = value;
             if (_themeKey == VuTheme.AlbumKey || VuColors.Parts.Any(p => Shown(p) == VuColors.AlbumKey)) RenderAll();
             if (_colorsOpen) FillSwatches();
         }
@@ -366,20 +778,46 @@ public sealed class VuMeterDeck : FrameworkElement
     /// <summary>What accessibility tools read for the mode key: what the meters show, and what pressing it shows.</summary>
     private void UpdateModeKey()
     {
-        AutomationProperties.SetItemStatus(_modeKey, _toneMode ? "Showing bass and treble" : "Showing the left and right channels");
-        AutomationProperties.SetHelpText(_modeKey, _toneMode ? "Show the left and right channels" : "Show bass and treble");
+        foreach (var key in new[] { _modeKey, _modeHover })
+        {
+            AutomationProperties.SetItemStatus(key, _toneMode ? "Showing bass and treble" : "Showing the left and right channels");
+            AutomationProperties.SetHelpText(key, _toneMode ? "Show the left and right channels" : "Show bass and treble");
+        }
+        _modeHover.ToolTip = _toneMode ? "Show the left and right channels (T)" : "Show bass and treble (T)";
     }
+
+    /// <summary>
+    /// The Mode key shows with the meters apart, and the Stack key while the analyzer is on, unless a strip is over them.
+    /// </summary>
+    private void UpdateModeHover()
+    {
+        bool clear = !_colorsOpen && !_insideOpen;
+        _modeHover.Visibility = StandApart && clear ? Visibility.Visible : Visibility.Collapsed;
+        _stackKey.Visibility = _canStack && clear ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>The keys' layers, in their own units: as big as the meters, made smaller by <see cref="KeyZoom"/>.</summary>
+    private Size KeysSize => new(_width / _keyZoom, _height / _keyZoom);
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        _keys.Measure(new Size(DeckWidth, DeckHeight));
-        return new(DeckWidth, DeckHeight);
+        _visualizer.Measure(new Size(_width, _height));
+        foreach (var deck in _faceSpectrums ?? Array.Empty<SpectrumDeck>()) deck.Measure(new Size(MeterWidth, DeckHeight));
+        _modeLayer.Measure(KeysSize);
+        _keys.Measure(KeysSize);
+        return new(_width, _height);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        _keys.Arrange(new Rect(0, 0, DeckWidth, DeckHeight));
-        return new(DeckWidth, DeckHeight);
+        _visualizer.Arrange(new Rect(0, 0, _width, _height));
+        if (_faceSpectrums != null)
+        {
+            for (int i = 0; i < 2; i++) _faceSpectrums[i].Arrange(_windows[i]);
+        }
+        _modeLayer.Arrange(new Rect(KeysSize));
+        _keys.Arrange(new Rect(KeysSize));
+        return new(_width, _height);
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -391,7 +829,7 @@ public sealed class VuMeterDeck : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         var p = e.GetPosition(this);
-        if (Inflated(ModeButton, 6).Contains(p))
+        if (!StandApart && Inflated(ModeButton, 6).Contains(p))
         {
             ModeClicked?.Invoke(this, EventArgs.Empty);
             e.Handled = true;
@@ -404,9 +842,10 @@ public sealed class VuMeterDeck : FrameworkElement
         base.OnMouseMove(e);
         var p = e.GetPosition(this);
         // The Colors key and the strip over the buttons have tips of their own
-        bool onKeys = _colorsButton.IsMouseOver || (_colorsOpen && _colorsPanel.IsMouseOver);
+        bool onKeys = _rightKeys.IsMouseOver || _leftKeys.IsMouseOver || (_colorsOpen && _colorsPanel.IsMouseOver)
+            || (_insideOpen && _insidePanel.IsMouseOver);
         string? tip = onKeys ? null
-            : Inflated(ModeButton, 6).Contains(p) ? (_toneMode ? "Show the left and right channels" : "Show bass and treble")
+            : !StandApart && Inflated(ModeButton, 6).Contains(p) ? (_toneMode ? "Show the left and right channels" : "Show bass and treble")
             : null;
         Cursor = tip != null ? Cursors.Hand : null;
         if (!Equals(ToolTip, tip)) ToolTip = tip;
@@ -430,23 +869,34 @@ public sealed class VuMeterDeck : FrameworkElement
     /// <summary>The Colors key fades in while the pointer is over the meters, and out when it leaves.</summary>
     private void ShowKeys(bool show)
     {
+        _pointed = show;
+        FadeModeKey();
         _keys.IsHitTestVisible = show;
         _keys.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 1 : 0, SpectrumDeck.KeyFade));
-        if (!show) ShowColors(false);
+        if (!show)
+        {
+            ShowColors(false);
+            ShowInside(false);
+        }
     }
 
     private static string Plural(VuPart part) => part switch { VuPart.Lamps => "lamps", VuPart.Faces => "faces", _ => "domes" };
     private static string Singular(VuPart part) => part switch { VuPart.Lamps => "lamp", VuPart.Faces => "face", _ => "dome" };
 
-    /// <summary>The parts the look showing can change: the album colors look lights its lamps in the cover's color.</summary>
-    private IEnumerable<VuPart> Choosable => VuColors.Parts.Where(p => !(p == VuPart.Lamps && _themeKey == VuTheme.AlbumKey));
+    /// <summary>
+    /// The parts the look showing can change: the album colors look lights its lamps in the cover's color, and the
+    /// domes have a color only while they're shown.
+    /// </summary>
+    private IEnumerable<VuPart> Choosable => VuColors.Parts.Where(p =>
+        !(p == VuPart.Lamps && _themeKey == VuTheme.AlbumKey) && !(p == VuPart.Domes && !_domesOn));
 
     private void UpdateKeyTips()
     {
-        var now = string.Join(", ", Choosable.Select(p => $"{Plural(p)}: {VuColors.For(p).NameOf(_spec[(int)p]).ToLowerInvariant()}"));
-        _colorsButton.ToolTip = _themeKey == VuTheme.AlbumKey
-            ? $"Colors for the meter faces and domes ({now})"
-            : $"Colors for the lamps, the meter faces and the domes ({now})";
+        var parts = Choosable.ToList();
+        var now = string.Join(", ", parts.Select(p => $"{Plural(p)}: {VuColors.For(p).NameOf(_spec[(int)p]).ToLowerInvariant()}"));
+        var names = parts.Select(p => p == VuPart.Faces ? "the meter faces" : $"the {Plural(p)}").ToList();
+        string which = names.Count == 1 ? names[0] : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
+        _colorsButton.ToolTip = $"Colors for {which} ({now})";
     }
 
     /// <summary>
@@ -527,17 +977,178 @@ public sealed class VuMeterDeck : FrameworkElement
     private void ShowColors(bool open)
     {
         if (open == _colorsOpen) return;
+        if (open) ShowInside(false);
         _colorsOpen = open;
         if (open) FillSwatches();
         _colorsPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        // The key makes room, so all of the right meter's scale shows above the strip
-        _colorsButton.Visibility = open ? Visibility.Hidden : Visibility.Visible;
+        // The keys make room, so all of the right meter's scale shows above the strip
+        _rightKeys.Visibility = open || _insideOpen ? Visibility.Hidden : Visibility.Visible;
+        UpdateModeHover();
         if (!open) ClearPreview();
+    }
+
+    // ------------------------------------------------------------------ what plays inside the meters
+
+    /// <summary>
+    /// The strip for what plays inside the meters, along their top like the strip of colors: nothing, the visualizer
+    /// or the spectrum analyzer, and how strongly it shows (the wheel over it steps too).
+    /// </summary>
+    private Border MakeInsidePanel()
+    {
+        var heading = new TextBlock
+        {
+            Text = "INSIDE THE METERS", FontFamily = new FontFamily("Segoe UI"), FontSize = 8, FontWeight = FontWeights.Bold,
+            Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)), VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 1, 14, 0),
+        };
+
+        var choices = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var (backdrop, name, full) in InsideChoices)
+        {
+            var choice = new Button
+            {
+                Template = SpectrumDeck.TabTemplate, Focusable = false, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 12, 0),
+                Content = new TextBlock { Text = name, FontFamily = new FontFamily("Segoe UI"), FontSize = 11, FontWeight = FontWeights.SemiBold },
+                ToolTip = backdrop == MeterBackdrop.None ? "Nothing inside the meters" : $"Play {full} inside the meters",
+            };
+            AutomationProperties.SetName(choice, backdrop == MeterBackdrop.None ? "Nothing inside the meters" : $"{name} inside the meters");
+            var chosen = backdrop;
+            choice.Click += (_, _) => ChooseBackdrop(chosen);
+            choice.MouseEnter += (_, _) => SpectrumDeck.TabInk(choice);
+            choice.MouseLeave += (_, _) => SpectrumDeck.TabInk(choice);
+            _insideChoices[(int)backdrop] = choice;
+            choices.Children.Add(choice);
+        }
+
+        var divider = new Border
+        {
+            Width = 1, Height = 16, Background = new SolidColorBrush(Color.FromArgb(0x33, 0xFF, 0xFF, 0xFF)),
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 14, 0),
+        };
+        _opacityRow.Children.Add(new TextBlock
+        {
+            Text = "OPACITY", FontFamily = new FontFamily("Segoe UI"), FontSize = 8, FontWeight = FontWeights.Bold,
+            Foreground = new SolidColorBrush(Color.FromArgb(0x99, 0xFF, 0xFF, 0xFF)), VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 1, 8, 0),
+        });
+        _opacityRow.Children.Add(StepKey("\uE738", "Fainter", -0.1));
+        _opacityRow.Children.Add(_opacityText);
+        _opacityRow.Children.Add(StepKey("\uE710", "Stronger", 0.1));
+        _opacityRow.ToolTip = "How strongly it shows over the faces. The wheel over it changes it too.";
+        _opacityRow.MouseWheel += (_, e) =>
+        {
+            StepOpacity(e.Delta > 0 ? 0.05 : -0.05);
+            e.Handled = true;
+        };
+        AutomationProperties.SetName(_opacityText, "Opacity inside the meters");
+
+        var close = new Button
+        {
+            Template = SpectrumDeck.KeyTemplate, Focusable = false, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0), ToolTip = "Close",
+            Content = new TextBlock
+            {
+                Text = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 9,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(-2, 2, 0, 1),
+            },
+        };
+        AutomationProperties.SetName(close, "Close the inside strip");
+        close.Click += (_, _) => ShowInside(false);
+
+        var middle = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        middle.Children.Add(choices);
+        middle.Children.Add(divider);
+        middle.Children.Add(_opacityRow);
+
+        var row = new DockPanel { MinHeight = 26 };
+        DockPanel.SetDock(heading, Dock.Left);
+        DockPanel.SetDock(close, Dock.Right);
+        row.Children.Add(heading);
+        row.Children.Add(close);
+        row.Children.Add(middle);
+
+        var panel = new Border
+        {
+            Child = row, Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.FromArgb(0xE8, 0x0E, 0x0E, 0x11)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x4C, 0xFF, 0xFF, 0xFF)),
+            Padding = new Thickness(10, 5, 6, 5), VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(BezelWidth + 4, BezelWidth + 4, BezelWidth + 4, 0),
+        };
+        AutomationProperties.SetName(panel, "Inside the meters strip");
+        // A click on the strip stays here, rather than dragging the radio
+        panel.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        return panel;
+    }
+
+    private Button StepKey(string glyph, string name, double step)
+    {
+        var key = new Button
+        {
+            Template = SpectrumDeck.KeyTemplate, Focusable = false, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = name,
+            Content = new TextBlock
+            {
+                Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 9,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xE0, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(-1, 2, 1, 1),
+            },
+        };
+        AutomationProperties.SetName(key, name);
+        key.Click += (_, _) => StepOpacity(step);
+        return key;
+    }
+
+    /// <summary>Opens or closes the strip for what plays inside the meters.</summary>
+    private void ShowInside(bool open)
+    {
+        if (open == _insideOpen) return;
+        if (open) ShowColors(false);
+        _insideOpen = open;
+        if (open) FillInside();
+        _insidePanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        _rightKeys.Visibility = open || _colorsOpen ? Visibility.Hidden : Visibility.Visible;
+        UpdateModeHover();
+    }
+
+    private void ChooseBackdrop(MeterBackdrop backdrop)
+    {
+        Backdrop = backdrop;
+        BackdropChosen?.Invoke(this, backdrop);
+    }
+
+    /// <summary>Makes what plays inside fainter or stronger, in steps of 5%, from 10% to 100%.</summary>
+    private void StepOpacity(double step)
+    {
+        if (_backdrop == MeterBackdrop.None) return;
+        double value = Math.Clamp(Math.Round((_backdropOpacity + step) * 20) / 20, 0.1, 1);
+        if (Math.Abs(value - _backdropOpacity) < 0.001) return;
+        BackdropOpacity = value;
+        BackdropOpacityChosen?.Invoke(this, value);
+    }
+
+    /// <summary>Shows on the strip and the Inside key what plays inside the meters, and how strongly.</summary>
+    private void FillInside()
+    {
+        if (_insideChoices[0] == null) return;
+        foreach (var (backdrop, _, _) in InsideChoices)
+        {
+            var choice = _insideChoices[(int)backdrop];
+            choice.Tag = backdrop == _backdrop ? "On" : null;
+            SpectrumDeck.TabInk(choice);
+        }
+        int percent = (int)Math.Round(_backdropOpacity * 100);
+        _opacityText.Text = $"{percent}%";
+        bool on = _backdrop != MeterBackdrop.None;
+        _opacityRow.IsEnabled = on;
+        _opacityRow.Opacity = on ? 1 : 0.4;
+        string what = InsideChoices.First(c => c.Backdrop == _backdrop).Long;
+        _insideButton.ToolTip = on ? $"What plays inside the meters (now {what}, at {percent}%)" : "What plays inside the meters (now nothing)";
+        AutomationProperties.SetItemStatus(_insideButton, on ? $"{what}, {percent}%" : "nothing");
+        AutomationProperties.SetItemStatus(_opacityText, $"{percent}%");
     }
 
     private void FillSwatches()
     {
-        // The album colors look lights its lamps in the cover's color: it has only faces and domes to choose
+        // The album colors look lights its lamps in the cover's color, and hidden domes have no color to choose
         if (!Choosable.Contains(_showing)) _showing = VuPart.Faces;
         foreach (var part in VuColors.Parts)
         {
@@ -635,16 +1246,17 @@ public sealed class VuMeterDeck : FrameworkElement
         specs[(int)part] = spec;
         var (theme, face, dome) = Look(_themeKey, specs, _albumColor);
         var picture = new DrawingGroup();
-        using (var dc = picture.Open()) DrawMiniMeter(dc, new Rect(0, 0, 26, 20), face, theme.Glow, dome, 12, bigDome: part == VuPart.Domes);
+        using (var dc = picture.Open()) DrawMiniMeter(dc, new Rect(0, 0, 26, 20), face, theme.Glow, dome, 12, _domesOn, bigDome: part == VuPart.Domes);
         picture.Freeze();
         return Frozen(new DrawingImage(picture));
     }
 
     /// <summary>
     /// A pair of lit meters in a look, with the given colors by part (see <see cref="VuPart"/>), as a picture for the
-    /// color wheel's sample. <paramref name="album"/> stands in for the album cover's color.
+    /// color wheel's sample. <paramref name="album"/> stands in for the album cover's color; <paramref name="domes"/>
+    /// says whether the meters have their domes.
     /// </summary>
-    internal static ImageSource SampleMeters(string themeKey, IReadOnlyList<string?> specs, Color album, double width, double height)
+    internal static ImageSource SampleMeters(string themeKey, IReadOnlyList<string?> specs, Color album, double width, double height, bool domes = true)
     {
         var (theme, face, dome) = Look(themeKey, specs, album);
         var picture = new DrawingGroup();
@@ -658,7 +1270,7 @@ public sealed class VuMeterDeck : FrameworkElement
                 dc.DrawRoundedRectangle(Vertical(Hex(0x2C2C2F), Hex(0x0C0C0E)), Pen(Color.FromArgb(0xB0, 0, 0, 0), 1), window, 6, 6);
                 var f = new Rect(window.X + 4, window.Y + 4, window.Width - 8, window.Height - 8);
                 dc.PushClip(Frozen(new RectangleGeometry(f, 3, 3)));
-                DrawMiniMeter(dc, f, face, theme.Glow, dome, i == 0 ? -6 : 16);
+                DrawMiniMeter(dc, f, face, theme.Glow, dome, i == 0 ? -6 : 16, domes);
                 dc.Pop();
             }
         }
@@ -668,9 +1280,10 @@ public sealed class VuMeterDeck : FrameworkElement
 
     /// <summary>
     /// A small meter filling <paramref name="r"/>: the face lit from below by its lamp, the scale with its red end, the
-    /// needle at <paramref name="needle"/> degrees, and the dome over the needle's pivot, larger when it's the point.
+    /// needle at <paramref name="needle"/> degrees, and (with <paramref name="domes"/>) the dome over the needle's
+    /// pivot, larger when it's the point.
     /// </summary>
-    private static void DrawMiniMeter(DrawingContext dc, Rect r, FaceColors face, Color glow, Color dome, double needle, bool bigDome = false)
+    private static void DrawMiniMeter(DrawingContext dc, Rect r, FaceColors face, Color glow, Color dome, double needle, bool domes = true, bool bigDome = false)
     {
         dc.PushClip(Frozen(new RectangleGeometry(r)));
         dc.DrawRectangle(face.Background, null, r);
@@ -699,6 +1312,11 @@ public sealed class VuMeterDeck : FrameworkElement
             dc.DrawLine(Pen(Color.FromArgb((byte)(255 * face.NeedleShadow), 0, 0, 0), line * 1.1), pivot + new Vector(line, line * 0.5),
                 OnArc(pivot, radius * 1.04, needle) + new Vector(line, line * 0.5));
         dc.DrawLine(Pen(face.Needle, line * 1.1), pivot, OnArc(pivot, radius * 1.04, needle));
+        if (!domes)
+        {
+            dc.Pop();
+            return;
+        }
         double domeX = radius * (bigDome ? 0.42 : 0.27), domeY = radius * (bigDome ? 0.32 : 0.2);
         dc.DrawEllipse(Frozen(new RadialGradientBrush
         {
@@ -865,19 +1483,19 @@ public sealed class VuMeterDeck : FrameworkElement
 
     private static double AngleFor(double position) => (position - 0.5) * SweepDegrees;
 
-    private static Rect Face(int i)
+    private Rect Face(int i)
     {
-        var w = MeterWindows[i];
+        var w = _windows[i];
         return new Rect(w.X + BezelWidth, w.Y + BezelWidth, w.Width - 2 * BezelWidth, w.Height - 2 * BezelWidth);
     }
 
-    private static Point Pivot(int i)
+    private Point Pivot(int i)
     {
         var f = Face(i);
         return new Point(f.X + f.Width / 2, f.Bottom + 6);
     }
 
-    private static Point PeakLed(int i)
+    private Point PeakLed(int i)
     {
         var f = Face(i);
         return new Point(f.Right - 15, f.Bottom - 15);
@@ -966,17 +1584,27 @@ public sealed class VuMeterDeck : FrameworkElement
         var plate = PlateFor(theme.Plate);
 
         using (var dc = _background.RenderOpen()) DrawBackground(dc, plate, face);
+        using (var dc = _markings.RenderOpen())
+        {
+            for (int i = 0; i < 2; i++) DrawMarkings(dc, i, face);
+        }
         for (int i = 0; i < 2; i++)
         {
             using (var dc = _glow[i].RenderOpen()) DrawGlow(dc, i, theme.Glow, face.GlowAlpha);
             using (var dc = _shade[i].RenderOpen()) dc.DrawRoundedRectangle(Brushes.Black, null, Face(i), 4, 4);
             using (var dc = _needle[i].RenderOpen()) DrawNeedle(dc, face);
-            using (var dc = _domeLit[i].RenderOpen()) DrawDome(dc, i, dome, lit: true);
+            using (var dc = _domeLit[i].RenderOpen())
+            {
+                if (_domesOn) DrawDome(dc, i, dome, lit: true);
+            }
             using (var dc = _peak[i].RenderOpen()) DrawLight(dc, PeakLed(i), Hex(0xFF3B30), 3.2);
         }
         using (var dc = _domes.RenderOpen())
         {
-            for (int i = 0; i < 2; i++) DrawDome(dc, i, dome, lit: false);
+            if (_domesOn)
+            {
+                for (int i = 0; i < 2; i++) DrawDome(dc, i, dome, lit: false);
+            }
         }
         using (var dc = _front.RenderOpen()) DrawFront(dc, theme);
         Apply(0, _clock.Elapsed.TotalSeconds);
@@ -984,9 +1612,16 @@ public sealed class VuMeterDeck : FrameworkElement
 
     private void DrawBackground(DrawingContext dc, PlateColors plate, FaceColors face)
     {
-        // The metal between the meters counts as the meters too, so the Colors key stays while the pointer crosses it
-        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, DeckWidth, DeckHeight));
+        // The metal between the meters counts as the meters too, so the Colors key stays while the pointer crosses it.
+        // Apart, what's between them (the analyzer) has the pointer to itself.
+        // Stacked, the metal between them counts too.
+        if (StandApart && !_stacked)
+        {
+            foreach (var w in _windows) dc.DrawRectangle(Brushes.Transparent, null, w);
+        }
+        else dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, _width, _height));
         for (int i = 0; i < 2; i++) DrawMeter(dc, i, face);
+        if (StandApart) return;
 
         // The mode button, with its name engraved underneath
         DrawButton(dc, ModeButton);
@@ -995,15 +1630,19 @@ public sealed class VuMeterDeck : FrameworkElement
         DrawCentered(dc, Text(_toneMode ? "B / T" : "L / R", 7.5, Brush(KeyInk), FontWeights.Bold), Center(ModeButton));
     }
 
+    /// <summary>A meter's window and its face; the scale is drawn over them (see <see cref="DrawMarkings"/>), above the visualizer.</summary>
     private void DrawMeter(DrawingContext dc, int i, FaceColors face)
     {
-        var w = MeterWindows[i];
+        var w = _windows[i];
         dc.DrawRoundedRectangle(Vertical(Hex(0x2C2C2F), Hex(0x0C0C0E)), Pen(Color.FromArgb(0xB0, 0, 0, 0), 1), w, 8, 8);
         dc.DrawRoundedRectangle(null, Pen(Color.FromArgb(0x16, 255, 255, 255), 1), Inflated(w, -1.5), 7, 7);
+        dc.DrawRoundedRectangle(face.Background, null, Face(i), 4, 4);
+    }
 
+    /// <summary>A meter's scale, its marks and numbers, and its names.</summary>
+    private void DrawMarkings(DrawingContext dc, int i, FaceColors face)
+    {
         var f = Face(i);
-        dc.DrawRoundedRectangle(face.Background, null, f, 4, 4);
-
         var p = Pivot(i);
         double zero = PositionFor(0);
         dc.DrawGeometry(null, Pen(face.Scale, 1.2), Arc(p, ScaleRadius, AngleFor(0), AngleFor(zero)));
@@ -1037,7 +1676,7 @@ public sealed class VuMeterDeck : FrameworkElement
         (-3, true), (-2, true), (-1, true), (0, true), (0.5, false), (1, true), (1.5, false), (2, true), (2.5, false), (3, true),
     };
 
-    private static void DrawGlow(DrawingContext dc, int i, Color glow, double alpha)
+    private void DrawGlow(DrawingContext dc, int i, Color glow, double alpha)
     {
         var f = Face(i);
         var brush = Frozen(new RadialGradientBrush
@@ -1075,7 +1714,7 @@ public sealed class VuMeterDeck : FrameworkElement
         dc.DrawGeometry(Brush(face.Needle), null, shape);
     }
 
-    private static void DrawDome(DrawingContext dc, int i, Color glow, bool lit)
+    private void DrawDome(DrawingContext dc, int i, Color glow, bool lit)
     {
         // The lamp housing over the needle's pivot, in the lamps' color or one chosen for it.
         var f = Face(i);

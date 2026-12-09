@@ -890,7 +890,8 @@ public sealed class SettingsPageViewModel : ObservableObject
         RestoreCommand = RelayCommand.From(Restore);
         ClearLibraryCommand = RelayCommand.From(ClearLibrary, () => app.Library.Stations.Count > 0);
         OpenRadioBrowserCommand = RelayCommand.From(() => Shell.Open("https://www.radio-browser.info"));
-        CheckForUpdatesCommand = AsyncRelayCommand.From(() => app.Updates.CheckAsync(), () => S.AutoUpdate && !app.Updates.IsChecking);
+        CheckForUpdatesCommand = AsyncRelayCommand.From(() => app.Updates.CheckAsync(), () => !app.Updates.IsChecking);
+        OpenRepositoryCommand = RelayCommand.From(() => Shell.Open(Services.UpdateService.RepositoryUrl));
         app.Updates.Changed += (_, _) =>
         {
             OnPropertyChanged(nameof(UpdateStatus));
@@ -1042,6 +1043,19 @@ public sealed class SettingsPageViewModel : ObservableObject
 
     private string VuLookKey => Controls.VuTheme.Find(S.VuMeterTheme).Key;
 
+    /// <summary>The glowing domes at the bottom of the meters; without them the needles rise from the faces' bottom edges.</summary>
+    public bool VuMeterDomesOn
+    {
+        get => S.VuMeterDomesOn;
+        set
+        {
+            S.VuMeterDomesOn = value;
+            Save();
+            _app.RefreshWidgetLayout();
+            OnPropertyChanged();
+        }
+    }
+
     /// <summary>The meters' lamp, face and dome colors for the look above.</summary>
     public VuColorSetting VuLamp { get; }
     public VuColorSetting VuFace { get; }
@@ -1065,15 +1079,51 @@ public sealed class SettingsPageViewModel : ObservableObject
         set => SetMeterOption(value, v => S.VuMeterMode = v);
     }
 
-    public IReadOnlyList<FilterOption> VuMeterPositions { get; } = new[]
+    /// <summary>What can play inside the meters, behind their scales and needles.</summary>
+    public IReadOnlyList<FilterOption> VuMeterBackdrops { get; } = new[]
     {
-        new FilterOption("Above the radio", "Above"), new FilterOption("Below the radio", "Below"),
+        new FilterOption("Nothing", "None"), new FilterOption("The visualizer", "Visualizer"),
+        new FilterOption("The spectrum analyzer", "Spectrum"),
     };
 
-    public FilterOption? SelectedVuMeterPosition
+    public FilterOption? SelectedVuMeterBackdrop
     {
-        get => VuMeterPositions.FirstOrDefault(o => o.Value == S.VuMeterPosition) ?? VuMeterPositions[0];
-        set => SetMeterOption(value, v => S.VuMeterPosition = v);
+        get => VuMeterBackdrops.FirstOrDefault(o => o.Value == S.VuMeterBackdrop) ?? VuMeterBackdrops[0];
+        set
+        {
+            SetMeterOption(value, v => S.VuMeterBackdrop = v);
+            OnPropertyChanged(nameof(HasVuMeterBackdrop));
+        }
+    }
+
+    public bool HasVuMeterBackdrop => SelectedVuMeterBackdrop?.Value != "None";
+
+    /// <summary>How strongly what plays inside the meters shows, in percent (10 to 100).</summary>
+    public double VuMeterBackdropOpacity
+    {
+        get => Math.Round(S.VuMeterBackdropOpacity * 100);
+        set
+        {
+            double v = Math.Clamp(Math.Round(value) / 100, 0.1, 1);
+            if (Math.Abs(v - S.VuMeterBackdropOpacity) < 0.001) return;
+            S.VuMeterBackdropOpacity = v;
+            Save();
+            _app.RefreshWidgetLayout();
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(VuMeterBackdropOpacityText));
+        }
+    }
+
+    public string VuMeterBackdropOpacityText => $"{Math.Round(S.VuMeterBackdropOpacity * 100)}%";
+
+    /// <summary>The meters and the analyzer on pieces of their own, or together on one.</summary>
+    public IReadOnlyList<FilterOption> MetersWithSpectrumOptions { get; } =
+        Controls.MeterSpectrumPanel.Arrangements.Select(a => new FilterOption(a.Name, a.Key)).ToList();
+
+    public FilterOption? SelectedMetersWithSpectrum
+    {
+        get => MetersWithSpectrumOptions.FirstOrDefault(o => o.Value == S.MetersWithSpectrum) ?? MetersWithSpectrumOptions[0];
+        set => SetMeterOption(value, v => S.MetersWithSpectrum = v);
     }
 
     // ---- Spectrum analyzer
@@ -1187,12 +1237,6 @@ public sealed class SettingsPageViewModel : ObservableObject
         set => SetMeterOption(value, v => S.SpectrumPattern = v);
     }
 
-    public FilterOption? SelectedSpectrumPosition
-    {
-        get => VuMeterPositions.FirstOrDefault(o => o.Value == S.SpectrumPosition) ?? VuMeterPositions[0];
-        set => SetMeterOption(value, v => S.SpectrumPosition = v);
-    }
-
     // ---- Equalizer unit
 
     public bool EqualizerUnit
@@ -1207,12 +1251,6 @@ public sealed class SettingsPageViewModel : ObservableObject
         }
     }
 
-    public FilterOption? SelectedEqualizerPosition
-    {
-        get => VuMeterPositions.FirstOrDefault(o => o.Value == (S.EqualizerPosition == "Above" ? "Above" : "Below"));
-        set => SetMeterOption(value, v => S.EqualizerPosition = v);
-    }
-
     // ---- World map unit
 
     public bool WidgetMap
@@ -1225,12 +1263,6 @@ public sealed class SettingsPageViewModel : ObservableObject
             _app.RefreshWidgetLayout();
             OnPropertyChanged();
         }
-    }
-
-    public FilterOption? SelectedWidgetMapPosition
-    {
-        get => VuMeterPositions.FirstOrDefault(o => o.Value == (S.WidgetMapPosition == "Below" ? "Below" : "Above"));
-        set => SetMeterOption(value, v => S.WidgetMapPosition = v);
     }
 
     private void SetMeterOption(FilterOption? option, Action<string> apply)
@@ -1647,20 +1679,11 @@ public sealed class SettingsPageViewModel : ObservableObject
 
     // ---- updates
 
-    /// <summary>Silent updates: a new version downloads in the background and installs when the app closes.</summary>
-    public bool AutoUpdate
-    {
-        get => S.AutoUpdate;
-        set
-        {
-            S.AutoUpdate = value;
-            Save();
-            _app.Updates.SettingChanged();
-        }
-    }
-
     public string UpdateStatus => _app.Updates.Status;
     public ICommand CheckForUpdatesCommand { get; }
+
+    /// <summary>Opens the app's repository on GitHub: its source code, releases and release notes.</summary>
+    public ICommand OpenRepositoryCommand { get; }
 
     // ---- backlight
 
