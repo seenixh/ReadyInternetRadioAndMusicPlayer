@@ -135,7 +135,7 @@ public sealed class AlarmService : ObservableObject
             var span = next.Value - DateTime.Now;
             var when = next.Value.Date == DateTime.Today ? "today" :
                        next.Value.Date == DateTime.Today.AddDays(1) ? "tomorrow" : next.Value.ToString("dddd");
-            return $"Next alarm {when} at {next.Value:HH:mm} (in {(int)span.TotalHours} h {span.Minutes} min)";
+            return $"Next alarm {when} at {Clock.Time(next.Value)} (in {(int)span.TotalHours} h {span.Minutes} min)";
         }
     }
 

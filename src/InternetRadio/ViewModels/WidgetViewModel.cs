@@ -7,6 +7,45 @@ using InternetRadio.Services;
 
 namespace InternetRadio.ViewModels;
 
+/// <summary>One of the radio's preset buttons: the station on it, if any, and whether it's the one playing.</summary>
+public sealed class PresetKey : ObservableObject
+{
+    private Station? _station;
+    private string? _name;
+    private bool _isPlaying;
+
+    public PresetKey(int number) => Number = number;
+
+    public int Number { get; }
+
+    public Station? Station => _station;
+
+    public bool HasStation => _station != null;
+
+    /// <summary>Its station is the one playing: its number lights.</summary>
+    public bool IsPlaying => _isPlaying;
+
+    /// <summary>The keyboard key that presses it: 1 to 6, then Shift+1 to Shift+6 for the second row.</summary>
+    private string Shortcut => Number <= StationPresetsService.RowSize ? $"{Number}" : $"Shift+{Number - StationPresetsService.RowSize}";
+
+    public string ToolTip => _station is { } s
+        ? $"Preset {Number}: {s.Name}\nClick it (or press {Shortcut}) to play it.\n" +
+          "Hold it to put the station playing on it instead.\nRight-click it to choose one of your favorites for it."
+        : $"Preset {Number} is empty\nHold it to put the station playing on it.\nRight-click it to choose one of your favorites for it.";
+
+    internal void Update(Station? station, bool playing)
+    {
+        if (ReferenceEquals(station, _station) && station?.Name == _name && playing == _isPlaying) return;
+        _station = station;
+        _name = station?.Name;
+        _isPlaying = playing;
+        OnPropertyChanged(string.Empty);
+    }
+}
+
+/// <summary>A brief note over a preset button: what just went on it, or how to put a station on it.</summary>
+public sealed record PresetNote(int Number, string Title, string Text);
+
 public sealed class BandOption
 {
     public BandOption(string id, string name, string shortName)
@@ -101,9 +140,19 @@ public sealed class WidgetViewModel : ObservableObject
             if (_band.Id == LocalBand && e.PropertyName == nameof(LocalStationsService.IsSearching)) RaiseAll();
         };
         app.AlbumArt.PropertyChanged += (_, _) => RaiseModern();
+        app.Presets.Changed += (_, _) =>
+        {
+            UpdatePresets();
+            OnPropertyChanged(nameof(SecondPresetRow));
+        };
     }
 
     public PlayerService Player { get; }
+
+    /// <summary>The modern radio's six preset buttons, under its keys.</summary>
+    public IReadOnlyList<PresetKey> Presets { get; } =
+        Enumerable.Range(1, StationPresetsService.Count).Select(n => new PresetKey(n)).ToArray();
+
     public StreamRecorder Recorder { get; }
     public SleepTimerService SleepTimer { get; }
     public ObservableCollection<BandOption> Bands { get; } = new();
@@ -307,6 +356,7 @@ public sealed class WidgetViewModel : ObservableObject
         {
             if (_band.Id == "wx") _ = FindWeatherThenPlayAsync();
             else if (_band.Id == LocalBand) _ = FindLocalThenPlayAsync();
+            else if (_app.Library.Stations.Count == 0) _ = PlayFirstStationAsync();
             else _app.ShowMainWindow();
             return;
         }
@@ -475,6 +525,151 @@ public sealed class WidgetViewModel : ObservableObject
 
     public void ChangeVolume(int delta) => Player.Volume += delta;
 
+    /// <summary>A note to show briefly over a preset button.</summary>
+    public event EventHandler<PresetNote>? PresetNoted;
+
+    private void Note(int number, string title, string text) => PresetNoted?.Invoke(this, new PresetNote(number, title, text));
+
+    /// <summary>
+    /// A preset button: plays the station on it, straight away, even mid-tuning. Next and previous then carry on
+    /// through the band if the station is in it, or through the favorites. An empty one says how to put a station on it.
+    /// </summary>
+    public void PressPreset(int number)
+    {
+        if (number > _app.Presets.ShownCount) return; // the second row, hidden
+        if (_app.Presets.StationAt(number) is not { } station)
+        {
+            Note(number, $"Preset {number} is empty",
+                "Hold it to put the station playing on it, or right-click it to choose one of your favorites for it.");
+            return;
+        }
+        bool wasTuning = _isTuning;
+        if (wasTuning)
+        {
+            _tuneDelay.Stop();
+            _isTuning = false;
+        }
+        if (!ReferenceEquals(station, Player.CurrentStation) || !Player.IsActive)
+        {
+            var queue = _stations.Contains(station)
+                ? _stations
+                : _app.Library.Stations.Where(s => s.IsFavorite).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            Player.Play(station, queue);
+        }
+        if (wasTuning)
+        {
+            // The needle goes back to the station playing
+            SyncIndex();
+            RaiseAll();
+        }
+    }
+
+    /// <summary>The 1 to 6 keys press the preset buttons; with Shift, the second row's (7 to 12).</summary>
+    public void PressPresetKey(int digit, bool shift) => PressPreset(shift ? digit + StationPresetsService.RowSize : digit);
+
+    /// <summary>The second row of preset buttons, 7 to 12, shows under the first.</summary>
+    public bool SecondPresetRow
+    {
+        get => _app.Presets.SecondRow;
+        set => _app.Presets.SecondRow = value;
+    }
+
+    /// <summary>A preset button held down: the station playing (or the last one played) goes on it.</summary>
+    public void HoldPreset(int number)
+    {
+        if (Player.CurrentStation is not { } station)
+        {
+            Note(number, $"Preset {number}", "Nothing's playing to put on it. Play a station, then hold the button again.");
+            return;
+        }
+        if (station.IsLocal)
+        {
+            Note(number, $"Preset {number}", "A song from My music can't go on a preset button, only a station.");
+            return;
+        }
+        PutOnPreset(number, station);
+    }
+
+    /// <summary>Puts a station on a preset button (and in the library and favorites, if it isn't yet), with a note.</summary>
+    public void PutOnPreset(int number, Station station)
+    {
+        if (station.IsLocal) return;
+        var saved = station;
+        if (!_app.Library.IsInLibrary(station))
+        {
+            saved = _app.Library.AddOrGet(station);
+            if (ReferenceEquals(station, Player.CurrentStation)) Player.ReplaceCurrentStation(saved);
+        }
+        if (_app.Presets.StationAt(number)?.Id == saved.Id && saved.IsFavorite)
+        {
+            Note(number, $"Preset {number}", $"{saved.Name} is on it already.");
+            return;
+        }
+        bool wasFavorite = saved.IsFavorite;
+        _app.Presets.Set(number, saved);
+        OnPropertyChanged(nameof(IsFavorite));
+        Note(number, $"Preset {number}", wasFavorite
+            ? $"{saved.Name} is on it now."
+            : $"{saved.Name} is on it now, and in your favorites.");
+    }
+
+    /// <summary>Takes the station off a preset button (it stays a favorite).</summary>
+    public void EmptyPreset(int number)
+    {
+        if (_app.Presets.StationAt(number) is not { } station) return;
+        _app.Presets.Set(number, null);
+        Note(number, $"Preset {number}", $"{station.Name} is off it now. It's still in your favorites.");
+    }
+
+    private void UpdatePresets()
+    {
+        foreach (var key in Presets)
+        {
+            var station = _app.Presets.StationAt(key.Number);
+            key.Update(station, station != null && Player.IsActive && Player.CurrentStation?.Id == station.Id);
+        }
+    }
+
+    private bool _findingFirst;
+
+    /// <summary>
+    /// The power key on a new install, with nothing in the library yet: the radio just comes on. It plays the most
+    /// popular station from this PC's country (as set in Windows) among the world map's stations, or the world's most
+    /// popular when there's none from it; Next and Back step through the next most popular. Only if the directory can't
+    /// be reached does the library open instead, to find stations there.
+    /// </summary>
+    private async Task PlayFirstStationAsync()
+    {
+        if (_findingFirst) return;
+        _findingFirst = true;
+        try
+        {
+            var map = _app.StationMap;
+            if (map.Directory.Count == 0) await map.LoadAsync(everyStation: true, refresh: false);
+            // Something else started while the stations came
+            if (Player.IsActive || Player.CurrentStation != null) return;
+            var all = map.Directory;
+            if (all.Count == 0)
+            {
+                _app.ShowMainWindow();
+                return;
+            }
+            string country = System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName;
+            var near = all.Where(s => string.Equals(s.CountryCode, country, StringComparison.OrdinalIgnoreCase)).ToList();
+            var popular = (near.Count > 0 ? near : all).OrderByDescending(s => s.Votes).Take(25).Select(s => s.ToStation()).ToList();
+            Player.Play(popular[0], popular);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Finding a first station to play failed", ex);
+            if (!Player.IsActive) _app.ShowMainWindow();
+        }
+        finally
+        {
+            _findingFirst = false;
+        }
+    }
+
     private async Task FindLocalThenPlayAsync()
     {
         if (_app.Local.HasArea) await _app.Local.RefreshAsync();
@@ -640,5 +835,6 @@ public sealed class WidgetViewModel : ObservableObject
         OnPropertyChanged(nameof(IsWeatherOn));
         OnPropertyChanged(nameof(IsWeatherBand));
         RaiseModern();
+        UpdatePresets();
     }
 }

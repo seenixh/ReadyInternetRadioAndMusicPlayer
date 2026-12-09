@@ -1,6 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -103,11 +107,59 @@ public sealed class EqualizerDeck : FrameworkElement
     private IDisposable? _lease;
     private bool _isActive;
 
+    // Stand-ins for screen readers and other accessibility tools: the knob, the keys and the faders (see DeckAccess)
+    private readonly Grid _access = new() { IsHitTestVisible = false };
+    private readonly Slider _levelKnob;
+    private readonly ToggleButton _inKey, _lowCutKey, _fbqKey;
+    private readonly Button _rangeKey, _presetKey;
+    private readonly Slider[] _faders = new Slider[EqualizerState.BandCount];
+    private bool _syncing;
+
     public EqualizerDeck()
     {
         _children = new VisualCollection(this);
         foreach (var v in new[] { _background, _keys, _controls, _lights, _meter, _caption }) _children.Add(v);
         _background.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
+
+        // In the order they're read: the knob, the keys under it, the faders, then the keys on the right
+        var knob = new Rect(KnobCenter.X - KnobRadius - 5, KnobCenter.Y - KnobRadius - 5, 2 * KnobRadius + 10, 2 * KnobRadius + 10);
+        _levelKnob = DeckAccess.SliderStandIn(knob, "Level", v => { if (!_syncing) _state.Level = (float)v; });
+        _levelKnob.Minimum = EqualizerState.MinLevel;
+        _levelKnob.Maximum = EqualizerState.MaxLevel;
+        _levelKnob.SmallChange = 1;
+        _levelKnob.LargeChange = 3;
+        AutomationProperties.SetHelpText(_levelKnob, "The level of the sound coming out of the equalizer, in dB");
+        _inKey = DeckAccess.ToggleStandIn(InKey, "Equalizer in", "I", on => { if (!_syncing) _state.On = on; });
+        AutomationProperties.SetHelpText(_inKey, "On, the sound goes through the equalizer; off, it passes by untouched");
+        _lowCutKey = DeckAccess.ToggleStandIn(LowCutKey, "Low cut", null, on => { if (!_syncing) _state.LowCut = on; });
+        AutomationProperties.SetHelpText(_lowCutKey, "Takes away rumble and boom below 75 Hz");
+        _access.Children.Add(_levelKnob);
+        _access.Children.Add(_inKey);
+        _access.Children.Add(_lowCutKey);
+        for (int i = 0; i < _faders.Length; i++)
+        {
+            int band = i;
+            var slot = new Rect(FaderX(i) - FaderPitch / 2, SlotTop - 6, FaderPitch, SlotBottom - SlotTop + 12);
+            _faders[i] = DeckAccess.SliderStandIn(slot, EqualizerState.FrequencyName(i), v =>
+            {
+                // Only a real change: setting a band marks the faders as Custom and switches the equalizer in
+                if (!_syncing && Math.Abs(v - _state.GetBand(band)) > 0.001) _state.SetBand(band, (float)v);
+            });
+            AutomationProperties.SetHelpText(_faders[i], $"Boosts or cuts the sound around {EqualizerState.FrequencyName(i)}, in dB");
+            _access.Children.Add(_faders[i]);
+        }
+        _fbqKey = DeckAccess.ToggleStandIn(FbqKey, "FBQ", null, on => { if (!_syncing) _state.Fbq = on; });
+        AutomationProperties.SetHelpText(_fbqKey, "Lights the faders to show which bands are loudest");
+        _rangeKey = DeckAccess.StandIn(RangeKey, "Range", null, () => Press(Switch.Range));
+        AutomationProperties.SetHelpText(_rangeKey, "Switches the faders between ±12 dB and ±6 dB");
+        _presetKey = DeckAccess.StandIn(PresetKey, "Next preset", "Q", () => Press(Switch.Preset));
+        var flatKey = DeckAccess.StandIn(FlatKey, "Flat", null, () => Press(Switch.Flat));
+        AutomationProperties.SetHelpText(flatKey, "Every fader and the level to 0 dB");
+        _access.Children.Add(_fbqKey);
+        _access.Children.Add(_rangeKey);
+        _access.Children.Add(_presetKey);
+        _access.Children.Add(flatKey);
+        _children.Add(_access);
 
         Loaded += (_, _) =>
         {
@@ -135,6 +187,12 @@ public sealed class EqualizerDeck : FrameworkElement
 
     /// <summary>Someone pressed PRESET: the host loads the next preset into <see cref="State"/>.</summary>
     public event EventHandler? PresetClicked;
+
+    /// <summary>The IN/OUT key, from the keyboard.</summary>
+    public void ToggleIn() => Press(Switch.In);
+
+    /// <summary>The PRESET key, from the keyboard: the next preset comes up, and its name shows over the faders.</summary>
+    public void NextPreset() => Press(Switch.Preset);
 
     /// <summary>How much the volume setting has scaled the sound being measured; the meter divides it back out.</summary>
     public Func<double>? GainSource { get; set; }
@@ -196,6 +254,7 @@ public sealed class EqualizerDeck : FrameworkElement
             DrawControls();
             DrawLights(force: true);
         }
+        SyncAccess();
         UpdateRunning();
     }
 
@@ -203,8 +262,53 @@ public sealed class EqualizerDeck : FrameworkElement
 
     protected override int VisualChildrenCount => _children.Count;
     protected override Visual GetVisualChild(int index) => _children[index];
-    protected override Size MeasureOverride(Size availableSize) => new(DeckWidth, DeckHeight);
-    protected override Size ArrangeOverride(Size finalSize) => new(DeckWidth, DeckHeight);
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _access.Measure(new Size(DeckWidth, DeckHeight));
+        return new(DeckWidth, DeckHeight);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        _access.Arrange(new Rect(0, 0, DeckWidth, DeckHeight));
+        return new(DeckWidth, DeckHeight);
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new DeckAccess.GroupPeer(this, "Equalizer");
+
+    /// <summary>Brings the stand-ins up to date, so accessibility tools read what the keys, faders and knob show.</summary>
+    private void SyncAccess()
+    {
+        _syncing = true;
+        try
+        {
+            _inKey.IsChecked = _state.On;
+            _lowCutKey.IsChecked = _state.LowCut;
+            _fbqKey.IsChecked = _state.Fbq;
+            AutomationProperties.SetItemStatus(_rangeKey, $"±{_state.Range} dB");
+            AutomationProperties.SetItemStatus(_presetKey, _state.On ? $"Now {_state.PresetName}" : "Out");
+            AutomationProperties.SetHelpText(_presetKey, $"Loads the next preset (now {_state.PresetName})");
+            // Rounded as shown: a float's -7.2 would otherwise read as -7.19999980926514
+            _levelKnob.Value = Math.Round(_state.Level, 1);
+            AutomationProperties.SetItemStatus(_levelKnob, Db(_state.Level));
+            int range = _state.Range;
+            for (int i = 0; i < _faders.Length; i++)
+            {
+                var fader = _faders[i];
+                fader.Minimum = -range;
+                fader.Maximum = range;
+                fader.SmallChange = range == 12 ? 1 : 0.5;
+                fader.LargeChange = range / 4.0;
+                fader.Value = Math.Round(_state.GetBand(i), 1);
+                AutomationProperties.SetItemStatus(fader, Db(_state.GetBand(i)));
+            }
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
@@ -524,6 +628,7 @@ public sealed class EqualizerDeck : FrameworkElement
         DrawLights(force: true);
         _drawnMeterMask = -1;
         DrawMeter(_clock.Elapsed.TotalSeconds);
+        SyncAccess();
     }
 
     private void DrawBackground(DrawingContext dc, PlateColors plate)

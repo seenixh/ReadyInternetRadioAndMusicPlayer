@@ -22,13 +22,31 @@ public sealed class TrackHistoryEntry : ObservableObject
 {
     private string? _ratingKey;
     private bool _keyKnown;
+    private bool _inLibrary;
+
+    /// <summary>What a song from My music is kept under as a station ("music:…"), so its entries are known as songs.</summary>
+    public const string MusicPrefix = "music:";
 
     public DateTime Time { get; set; } = DateTime.Now;
     public string? StationId { get; set; }
     public string StationName { get; set; } = "";
     public string Title { get; set; } = "";
 
-    [JsonIgnore] public string TimeText => Time.Date == DateTime.Today ? Time.ToString("HH:mm") : Time.ToString("d MMM HH:mm");
+    /// <summary>The station's stream, so it's still known once added to the library or forgotten by Recently played. None for My music.</summary>
+    public string? StationUrl { get; set; }
+
+    /// <summary>A song from My music: what its rating is kept under there (the history works it out from the title otherwise).</summary>
+    public string? SongKey { get; set; }
+
+    /// <summary>The song played on a station in the library, or came from My music. Kept up to date by the library.</summary>
+    [JsonIgnore] public bool InLibrary { get => _inLibrary; set => Set(ref _inLibrary, value); }
+
+    [JsonIgnore] public bool IsMusic => StationId?.StartsWith(MusicPrefix, StringComparison.Ordinal) == true;
+
+    [JsonIgnore] public string TimeText => Time.Date == DateTime.Today ? Clock.Time(Time) : $"{Time:d MMM} {Clock.Time(Time)}";
+
+    /// <summary>The time format changed: the time is shown again.</summary>
+    public void RefreshTime() => OnPropertyChanged(nameof(TimeText));
 
     /// <summary>What the song's rating is kept under (the same as when it played).</summary>
     [JsonIgnore]
@@ -38,7 +56,7 @@ public sealed class TrackHistoryEntry : ObservableObject
         {
             if (!_keyKnown)
             {
-                _ratingKey = Services.SongKey.ForLine(Title, StationName);
+                _ratingKey = SongKey ?? Services.SongKey.ForLine(Title, StationName);
                 _keyKnown = true;
             }
             return _ratingKey;
@@ -66,6 +84,17 @@ public sealed class LibraryData
     public List<Station> Stations { get; set; } = new();
     public List<StationList> Lists { get; set; } = new();
     public List<TrackHistoryEntry> History { get; set; } = new();
+
+    /// <summary>Stations played that aren't in the library, for Recently played and Most played.</summary>
+    public List<Station> Played { get; set; } = new();
+}
+
+/// <summary>A column a page's list is sorted by, and which way.</summary>
+public sealed class ColumnSort
+{
+    /// <summary>The property sorted on: the column's sort member path.</summary>
+    public string Path { get; set; } = "";
+    public bool Descending { get; set; }
 }
 
 public sealed class AlarmSettings
@@ -130,7 +159,10 @@ public sealed class LikedSong : ObservableObject
     /// <summary>The cover's file name in the liked songs folder, when there was one.</summary>
     public string? Cover { get; set; }
 
-    [JsonIgnore] public string TimeText => Time.Date == DateTime.Today ? Time.ToString("HH:mm") : Time.ToString("d MMM yyyy");
+    [JsonIgnore] public string TimeText => Time.Date == DateTime.Today ? Clock.Time(Time) : Time.ToString("d MMM yyyy");
+
+    /// <summary>The time format changed: the time is shown again.</summary>
+    public void RefreshTime() => OnPropertyChanged(nameof(TimeText));
     [JsonIgnore] public string SongTitle => string.IsNullOrEmpty(Title) ? Line : Title;
     [JsonIgnore] public string ArtistText => Artist ?? "";
     [JsonIgnore] public string AlbumText => string.IsNullOrEmpty(Album) ? "" : string.IsNullOrEmpty(Year) ? Album : $"{Album} ({Year})";
@@ -194,13 +226,42 @@ public sealed class AppSettings
     public int Volume { get; set; } = 70;
     public bool Muted { get; set; }
     public string? LastStationId { get; set; }
+
+    /// <summary>
+    /// The stations on the radio's preset buttons (1 to 12), by station id, in button order (null for an empty one).
+    /// </summary>
+    public List<string?> StationPresets { get; set; } = new();
+
+    /// <summary>The radio shows a second row of preset buttons, 7 to 12, under the first.</summary>
+    public bool SecondPresetRow { get; set; }
     public bool ResumeOnStartup { get; set; }
+
+    /// <summary>Song history keeps the songs played from My music too. Off, they're left out (and the ones there are hidden).</summary>
+    public bool HistoryKeepsMusic { get; set; } = true;
 
     /// <summary>Ratings can be given in quarter stars (¼, ½, ¾), not just whole stars.</summary>
     public bool PartialStars { get; set; }
 
     /// <summary>The order the user dragged the tabs of a tabbed page into ("stations", "history"), by page name.</summary>
     public Dictionary<string, List<string>> TabOrder { get; set; } = new();
+
+    /// <summary>
+    /// The column each page's list was last sorted by, by page ("recently-played", "list:&lt;id&gt;", "song-history"…),
+    /// first column first. A page that isn't here shows its own order.
+    /// </summary>
+    public Dictionary<string, List<ColumnSort>> ColumnSorts { get; set; } = new();
+
+    /// <summary>
+    /// The order the user dragged each page's columns into, by page ("library" for all the library's pages), as column
+    /// headers. A page that isn't here shows its columns in their own order.
+    /// </summary>
+    public Dictionary<string, List<string>> ColumnOrders { get; set; } = new();
+
+    /// <summary>
+    /// The columns the user hid on each page (right-click a column header), by page as <see cref="ColumnOrders"/> is
+    /// ("library" for all the library's pages), as column headers. A page that isn't here shows all its columns.
+    /// </summary>
+    public Dictionary<string, List<string>> HiddenColumns { get; set; } = new();
     public int NetworkCachingMs { get; set; } = 1500;
     /// <summary>The LibVLC preset the equalizer's faders came from; -1 once they've been moved (or never set).</summary>
     public int EqualizerPreset { get; set; } = -1;
@@ -231,6 +292,8 @@ public sealed class AppSettings
 
     // General
     public string Theme { get; set; } = "System";
+    /// <summary>Times of day read "16:30" rather than "4:30 PM" (the default).</summary>
+    public bool Use24HourClock { get; set; }
     public bool StartWithWindows { get; set; }
     public bool StartMinimized { get; set; }
     public bool CloseToTray { get; set; } = true;
@@ -304,6 +367,14 @@ public sealed class AppSettings
 
     /// <summary>What the world map shows: "Library" (your stations) or "Directory" (every station with a location).</summary>
     public string MapSource { get; set; } = "Library";
+    /// <summary>Clicking a dot on the world map marks it, so you can see which stations you've tried.</summary>
+    public bool MapMarkClicked { get; set; } = true;
+    /// <summary>How a clicked dot is marked: "Line" (a line through it) or "Color" (another color).</summary>
+    public string MapMarkStyle { get; set; } = "Line";
+    /// <summary>The marks on clicked dots are kept but not shown, on the World map page and the radio's map.</summary>
+    public bool MapMarksHidden { get; set; }
+    /// <summary>The World map page's key is open (it stays open until closed).</summary>
+    public bool MapKeyOpen { get; set; }
 
     // VU meters that sit with the radio
     public bool VuMeters { get; set; }
@@ -313,6 +384,21 @@ public sealed class AppSettings
     public string VuMeterMode { get; set; } = "Stereo";
     /// <summary>"Above" or "Below" the radio.</summary>
     public string VuMeterPosition { get; set; } = "Above";
+    /// <summary>
+    /// The lamp color chosen for each look, by look key (see Controls.VuColors): a preset's key, "Album", or
+    /// "#RRGGBB". A look that isn't here keeps its own lamps.
+    /// </summary>
+    public Dictionary<string, string> VuMeterLamps { get; set; } = new();
+    /// <summary>
+    /// The meter face color chosen for each look, by look key (see Controls.VuColors): a preset's key, "Album", or
+    /// "#RRGGBB". A look that isn't here keeps its own faces.
+    /// </summary>
+    public Dictionary<string, string> VuMeterFaces { get; set; } = new();
+    /// <summary>
+    /// The color chosen for the glowing domes at the bottom of the meters, for each look, by look key (see
+    /// Controls.VuColors): a preset's key, "Album", or "#RRGGBB". A look that isn't here lights its domes like its lamps.
+    /// </summary>
+    public Dictionary<string, string> VuMeterDomes { get; set; } = new();
 
     // Spectrum analyzer that sits with the radio
     public bool SpectrumAnalyzer { get; set; }
@@ -320,6 +406,18 @@ public sealed class AppSettings
     public string SpectrumLook { get; set; } = "Led";
     /// <summary>One of Controls.SpectrumDeck.Patterns, e.g. "Classic".</summary>
     public string SpectrumPattern { get; set; } = "Classic";
+    /// <summary>How tall the analyzer is, from 1 (its usual height) to 2 (twice that), as dragged by its grab bar.</summary>
+    public double SpectrumHeight { get; set; } = 1;
+    /// <summary>
+    /// The bar colors chosen for each look, by look key (see Controls.SpectrumPalette): a preset's key, "Album", or
+    /// "#RRGGBB,#RRGGBB,#RRGGBB" (foot, top, peak). A look that isn't here keeps its own colors.
+    /// </summary>
+    public Dictionary<string, string> SpectrumColors { get; set; } = new();
+    /// <summary>
+    /// The background color chosen for each look's display, by look key (see Controls.SpectrumBackground): a preset's
+    /// key, "Album", or "#RRGGBB". A look that isn't here keeps its own background.
+    /// </summary>
+    public Dictionary<string, string> SpectrumBackgrounds { get; set; } = new();
     /// <summary>"Above" or "Below" the radio.</summary>
     public string SpectrumPosition { get; set; } = "Above";
 
@@ -332,8 +430,19 @@ public sealed class AppSettings
     public bool WidgetMap { get; set; }
     /// <summary>"Above" or "Below" the radio.</summary>
     public string WidgetMapPosition { get; set; } = "Above";
+
+    /// <summary>
+    /// The order of the radio's pieces, top to bottom: "map", "meters", "spectrum", "equalizer" and "radio", as the user
+    /// dragged them by their grips. Null: the order from each unit's position (above or below the radio). The positions
+    /// always agree with it: a piece before "radio" is above it.
+    /// </summary>
+    public List<string>? WidgetOrder { get; set; }
     /// <summary>"Directory" (every station with a location) or "Library" (your stations).</summary>
     public string WidgetMapSource { get; set; } = "Directory";
+    /// <summary>The key to the radio's map is open (KEY, or World map in the radio's menu; it stays open until closed).</summary>
+    public bool WidgetMapKeyOpen { get; set; }
+    /// <summary>The size of the radio map's key, as a scale of its standard size (resized with its grip or Ctrl + wheel).</summary>
+    public double WidgetMapKeyScale { get; set; } = 1;
 
     // Backlight: an LED strip behind the radio that lights up the wall around it
     public bool Backlight { get; set; }

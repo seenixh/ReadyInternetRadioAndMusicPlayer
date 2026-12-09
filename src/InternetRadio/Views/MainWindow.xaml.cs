@@ -401,7 +401,8 @@ public partial class MainWindow : Window
         var library = App.Instance.Library;
         if (e.Data.GetData(StationsDragFormat) is IList<Station> stations)
         {
-            library.AddToList(list, stations);
+            // From Recently played, ones not in the library join it first
+            library.AddToList(list, library.Adopt(stations));
         }
         else if (e.Data.GetData(DirectoryDragFormat) is IList<RbStation> results)
         {

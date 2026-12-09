@@ -93,35 +93,62 @@ internal static class WidgetPlacement
         Save(window);
     }
 
+    /// <summary>How much of the screen's height the whole radio takes up when it first opens on a new install.</summary>
+    private const double FirstShowHeight = 0.55;
+
+    /// <summary>The biggest the radio is made when it first opens: the extra large size.</summary>
+    private const double FirstShowLargest = 1.35;
+
     /// <summary>
-    /// The first time on a new install, with every unit showing: the radio gets smaller if it has to, so all of it fits
-    /// on the screen, and it opens in the middle of the screen.
+    /// The first time on a new install, with every unit showing: the radio is sized to the screen it's on, so all of it
+    /// takes up about <see cref="FirstShowHeight"/> of the screen's height (and fits its width), and opens in the middle.
+    /// It looks the same size on a small laptop as on a big desktop screen, at any display scaling, up to the extra
+    /// large size. On a screen too short for all of it even at the smallest size, the world map is left off; anything
+    /// still too tall keeps its top on the screen, so its title bar can be reached.
     /// </summary>
-    public static void FitFirstShow(Window window, FrameworkElement root, Action applyLayout)
+    /// <param name="root">The radio's content, which its size setting scales.</param>
+    public static void FitFirstShow(Window window, FrameworkElement root)
     {
-        if (!App.Instance.TakeFirstShowFit()) return;
+        if (!App.Instance.TakeFirstShowFit() || window is not IRadioWidget radio) return;
         var settings = App.Instance.Settings;
-        var work = SystemParameters.WorkArea;
-        double now = RadioResize.Clamp(settings.Current.WidgetScale);
-        window.UpdateLayout();
-        double w = root.ActualWidth * now, h = root.ActualHeight * now;
-        if (w > 1 && h > 1)
+        // Measured again after each change, which also catches anything in the layout that doesn't grow with the radio
+        for (int pass = 0; pass < 4; pass++)
         {
+            window.UpdateLayout();
+            double w = root.ActualWidth, h = root.ActualHeight;
+            if (w < 1 || h < 1) break;
+            var area = ScreenArea(window);
+            double now = RadioResize.Clamp(settings.Current.WidgetScale);
             // The margins around the radio don't scale
-            double spareW = window.ActualWidth - w, spareH = window.ActualHeight - h;
-            double fits = now * Math.Min((work.Width - 24 - spareW) / w, (work.Height - 24 - spareH) / h);
-            double scale = Math.Clamp(Math.Floor(fits * 100) / 100, RadioResize.Smallest, now);
-            if (scale < now - 0.001)
+            double spareWidth = window.ActualWidth - w * now, spareHeight = window.ActualHeight - h * now;
+            if (spareHeight + h * RadioResize.Smallest > area.Height && settings.Current.WidgetMap)
             {
-                settings.Current.WidgetScale = scale;
+                settings.Current.WidgetMap = false;
                 settings.Save();
-                applyLayout();
-                window.UpdateLayout();
+                radio.ApplyLayoutSettings();
+                continue;
             }
+            double fits = Math.Min((area.Height * FirstShowHeight - spareHeight) / h, (area.Width - 24 - spareWidth) / w);
+            double scale = Math.Clamp(Math.Floor(fits * 100) / 100, RadioResize.Smallest, FirstShowLargest);
+            if (Math.Abs(scale - now) < 0.005) break;
+            settings.Current.WidgetScale = scale;
+            settings.Save();
+            radio.ApplyLayoutSettings();
         }
-        window.Left = work.Left + Math.Max(0, (work.Width - window.ActualWidth) / 2);
-        window.Top = work.Top + Math.Max(0, (work.Height - window.ActualHeight) / 2);
+        window.UpdateLayout();
+        var screen = ScreenArea(window);
+        window.Left = screen.Left + Math.Max(0, (screen.Width - window.ActualWidth) / 2);
+        window.Top = screen.Top + Math.Max(0, (screen.Height - window.ActualHeight) / 2);
         Save(window);
+    }
+
+    /// <summary>The usable part of the screen the window is on, without the taskbar, in the window's own units.</summary>
+    internal static Rect ScreenArea(Window window)
+    {
+        if (PresentationSource.FromVisual(window) is not { CompositionTarget: { } target }) return SystemParameters.WorkArea;
+        var area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(window).Handle).WorkingArea;
+        var fromDevice = target.TransformFromDevice;
+        return new Rect(fromDevice.Transform(new Point(area.Left, area.Top)), fromDevice.Transform(new Point(area.Right, area.Bottom)));
     }
 
     public static void Place(Window window, double fallbackWidth, double fallbackHeight)
@@ -215,8 +242,8 @@ internal static class WidgetMenu
         Section(menu, "On the radio");
         if (modern) menu.Items.Add(ScreenMenu());
         menu.Items.Add(MapMenu());
-        menu.Items.Add(MetersMenu());
-        menu.Items.Add(SpectrumMenu());
+        menu.Items.Add(MetersMenu(() => Window.GetWindow(menu.PlacementTarget ?? menu)));
+        menu.Items.Add(SpectrumMenu(() => Window.GetWindow(menu.PlacementTarget ?? menu)));
         menu.Items.Add(EqualizerMenu());
         menu.Items.Add(VisualizerMenu());
 
@@ -482,8 +509,8 @@ internal static class WidgetMenu
 
     private static string OnOff(bool on) => on ? "On" : "Off";
 
-    /// <summary>VU meters submenu: show or hide them, their look, what they measure and where they sit.</summary>
-    public static MenuItem MetersMenu()
+    /// <summary>VU meters submenu: show or hide them, their look, their lamp, face and dome colors, what they measure and where they sit.</summary>
+    public static MenuItem MetersMenu(Func<Window?> owner)
     {
         var s = App.Instance.Settings.Current;
         var root = Submenu("VU meters", MetersIcon, OnOff(s.VuMeters));
@@ -498,7 +525,9 @@ internal static class WidgetMenu
                 x.VuMeters = true;
             })));
         }
-        Section(root, "Needles show");
+        string look = VuTheme.Find(s.VuMeterTheme).Key;
+        foreach (var part in VuColors.Parts) root.Items.Add(VuColorMenu(look, part, owner));
+        Section(root, "Needles show · T switches");
         root.Items.Add(Choice("Left and right", s.VuMeterMode != "Tone", () => ChangeMeters(x => x.VuMeterMode = "Stereo")));
         root.Items.Add(Choice("Bass and treble", s.VuMeterMode == "Tone", () => ChangeMeters(x => x.VuMeterMode = "Tone")));
         AddPosition(root, s.VuMeterPosition != "Below", above => ChangeMeters(x => x.VuMeterPosition = above ? "Above" : "Below"));
@@ -506,6 +535,62 @@ internal static class WidgetMenu
     }
 
     public static void ToggleMeters() => ChangeMeters(x => x.VuMeters = !x.VuMeters);
+
+    /// <summary>
+    /// Lamp, face or dome color submenu, for the VU meters' look showing: its own (for the domes, the lamps' color), the
+    /// album cover's, a ready-made color, or one picked on the wheel. Each look keeps its own; the album colors look
+    /// takes its lamps from the cover.
+    /// </summary>
+    private static MenuItem VuColorMenu(string look, VuPart part, Func<Window?> owner)
+    {
+        string title = part switch { VuPart.Lamps => "Lamp color", VuPart.Faces => "Face color", _ => "Dome color" };
+        if (part == VuPart.Lamps && look == VuTheme.AlbumKey)
+            return new MenuItem { Header = title, Icon = PaletteIcon, InputGestureText = "From the cover", IsEnabled = false };
+        var choices = VuColors.For(part);
+        var spec = VuColorOf(part, look);
+        var root = Submenu(title, PaletteIcon, choices.NameOf(spec));
+        root.Items.Add(Choice(choices.OwnName, spec == VuColors.OwnKey, () => SetVuColor(part, look, VuColors.OwnKey)));
+        root.Items.Add(Choice(part == VuPart.Faces ? "Album (the cover's color, deepened)" : "Album (the cover's color)", spec == VuColors.AlbumKey,
+            () => SetVuColor(part, look, VuColors.AlbumKey)));
+        Section(root, "Colors");
+        foreach (var (key, name, color) in choices.Presets)
+            root.Items.Add(Swatch(name, color, spec == key, () => SetVuColor(part, look, key)));
+        // A color from the wheel shows too, so it's clear it's the one in use
+        if (VuColors.IsCustom(spec) && choices.Resolve(spec, default) is { } own)
+            root.Items.Add(Swatch($"Your color ({spec})", own, true, () => { }));
+        root.Items.Add(Command("Pick a color…", PaletteIcon, () => ColorWheelWindow.OpenVuColor(owner(), look, part)));
+        return root;
+    }
+
+    /// <summary>Where the settings keep a part's colors, by look.</summary>
+    private static Dictionary<string, string> VuColorsKept(AppSettings s, VuPart part) => part switch
+    {
+        VuPart.Lamps => s.VuMeterLamps,
+        VuPart.Faces => s.VuMeterFaces,
+        _ => s.VuMeterDomes,
+    };
+
+    /// <summary>
+    /// The color saved for a part of the VU meters, for a look: a preset's key, "Album", "#RRGGBB", or "Own" for the
+    /// look's own (for the domes, the lamps' color).
+    /// </summary>
+    public static string VuColorOf(VuPart part, string look) =>
+        VuColorsKept(App.Instance.Settings.Current, part).TryGetValue(look, out var spec) && !string.IsNullOrWhiteSpace(spec) ? spec : VuColors.OwnKey;
+
+    /// <summary>A VU meter color changed, for one part and look or another.</summary>
+    public static event EventHandler? VuColorsChanged;
+
+    /// <summary>Keeps a color for a part of the VU meters, for a look, and shows it on the meters; "Own" puts back the look's own.</summary>
+    public static void SetVuColor(VuPart part, string look, string spec)
+    {
+        ChangeMeters(x =>
+        {
+            var kept = VuColorsKept(x, part);
+            if (string.IsNullOrWhiteSpace(spec) || spec == VuColors.OwnKey) kept.Remove(look);
+            else kept[look] = spec;
+        });
+        VuColorsChanged?.Invoke(null, EventArgs.Empty);
+    }
 
     /// <summary>Panel finish submenu: the VU meters' own metal, the other metals, and the light and dark woods.</summary>
     public static MenuItem FinishMenu()
@@ -549,19 +634,23 @@ internal static class WidgetMenu
         // A color from the wheel shows too, so it's clear it's the one in use
         if (RadioText.TryParse(key, out var own) && RadioText.Presets.All(p => RadioText.ToHex(p.Color) != key))
             root.Items.Add(Swatch($"Your color ({key})", own, true, () => { }));
-        root.Items.Add(Command("Pick a color…", PaletteIcon, () => TextColorWindow.Open(owner())));
+        root.Items.Add(Command("Pick a color…", PaletteIcon, () => ColorWheelWindow.OpenTextColor(owner())));
         Section(root);
         root.Items.Add(Toggle("Keys use the text color too", RadioText.KeysMatch, () => RadioText.UseKeys(!RadioText.KeysMatch)));
         return root;
     }
 
     /// <summary>A choice with a dot of its color beside its name.</summary>
-    private static MenuItem Swatch(string name, System.Windows.Media.Color color, bool chosen, Action action)
+    private static MenuItem Swatch(string name, System.Windows.Media.Color color, bool chosen, Action action) =>
+        Swatch(name, new System.Windows.Media.SolidColorBrush(color), chosen, action);
+
+    /// <summary>A choice with a dot beside its name, filled with its colors.</summary>
+    private static MenuItem Swatch(string name, System.Windows.Media.Brush fill, bool chosen, Action action)
     {
         var dot = new System.Windows.Shapes.Ellipse
         {
             Width = 12, Height = 12, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
-            Fill = new System.Windows.Media.SolidColorBrush(color),
+            Fill = fill,
             Stroke = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x50, 0, 0, 0)), StrokeThickness = 1,
         };
         var header = new StackPanel { Orientation = Orientation.Horizontal };
@@ -664,13 +753,13 @@ internal static class WidgetMenu
         PanelFinish.Use(settings.Current.PanelFinish);
     }
 
-    /// <summary>Spectrum analyzer submenu: show or hide it, its look, its pattern and where it sits.</summary>
-    public static MenuItem SpectrumMenu()
+    /// <summary>Spectrum analyzer submenu: show or hide it, its look, its bar and background colors, its pattern and where it sits.</summary>
+    public static MenuItem SpectrumMenu(Func<Window?> owner)
     {
         var s = App.Instance.Settings.Current;
         var root = Submenu("Spectrum analyzer", SpectrumIcon, OnOff(s.SpectrumAnalyzer));
         root.Items.Add(Toggle("Show spectrum analyzer", s.SpectrumAnalyzer, ToggleSpectrum, "S"));
-        Section(root, "Look");
+        Section(root, "Look · A for the next");
         string look = SpectrumDeck.FindLook(s.SpectrumLook).Key;
         foreach (var option in SpectrumDeck.Looks)
         {
@@ -681,7 +770,9 @@ internal static class WidgetMenu
                 x.SpectrumAnalyzer = true;
             })));
         }
-        Section(root, "Pattern");
+        root.Items.Add(SpectrumColorsMenu(look, owner));
+        root.Items.Add(SpectrumBackgroundMenu(look, owner));
+        Section(root, "Pattern · P for the next");
         string pattern = SpectrumDeck.FindPattern(s.SpectrumPattern).Key;
         foreach (var option in SpectrumDeck.Patterns)
         {
@@ -698,6 +789,94 @@ internal static class WidgetMenu
 
     public static void ToggleSpectrum() => ChangeMeters(x => x.SpectrumAnalyzer = !x.SpectrumAnalyzer);
 
+    /// <summary>
+    /// Bar colors submenu, for the look showing: its own colors, the album cover's, a ready-made set, or colors picked
+    /// on the wheel. Each look keeps its own; the album colors look has nothing to choose.
+    /// </summary>
+    private static MenuItem SpectrumColorsMenu(string look, Func<Window?> owner)
+    {
+        if (look == SpectrumDeck.AlbumKey)
+            return new MenuItem { Header = "Bar colors", Icon = PaletteIcon, InputGestureText = "From the cover", IsEnabled = false };
+        var spec = SpectrumColorsOf(look);
+        var root = Submenu("Bar colors", PaletteIcon, SpectrumPalette.NameOf(spec));
+        root.Items.Add(Choice("The look's own", spec == SpectrumPalette.OwnKey, () => SetSpectrumColors(look, SpectrumPalette.OwnKey)));
+        root.Items.Add(Choice("Album (the cover's color)", spec == SpectrumPalette.AlbumKey, () => SetSpectrumColors(look, SpectrumPalette.AlbumKey)));
+        Section(root, "Colors");
+        foreach (var preset in SpectrumPalette.Presets)
+        {
+            var key = preset.Key;
+            root.Items.Add(Swatch(preset.Name, Rising(preset.Run), spec == key, () => SetSpectrumColors(look, key)));
+        }
+        // Colors from the wheel show too, so it's clear they're the ones in use
+        if (SpectrumPalette.TryParseCustom(spec, out var foot, out var top, out _))
+            root.Items.Add(Swatch("Your colors", Rising(new[] { foot, top }), true, () => { }));
+        root.Items.Add(Command("Pick colors…", PaletteIcon, () => ColorWheelWindow.OpenBarColors(owner(), look)));
+        return root;
+    }
+
+    /// <summary>
+    /// Background submenu, for the look showing: its own background, a deep shade of the album cover's color, a
+    /// ready-made color, or one picked on the wheel. Each look keeps its own.
+    /// </summary>
+    private static MenuItem SpectrumBackgroundMenu(string look, Func<Window?> owner)
+    {
+        var spec = SpectrumBackgroundOf(look);
+        var root = Submenu("Background", PaletteIcon, SpectrumBackground.NameOf(spec));
+        root.Items.Add(Choice("The look's own", spec == SpectrumBackground.OwnKey, () => SetSpectrumBackground(look, SpectrumBackground.OwnKey)));
+        root.Items.Add(Choice("Album (the cover's color, deepened)", spec == SpectrumBackground.AlbumKey,
+            () => SetSpectrumBackground(look, SpectrumBackground.AlbumKey)));
+        Section(root, "Colors");
+        foreach (var (key, name, color) in SpectrumBackground.Presets)
+            root.Items.Add(Swatch(name, color, spec == key, () => SetSpectrumBackground(look, key)));
+        // A color from the wheel shows too, so it's clear it's the one in use
+        if (SpectrumBackground.IsCustom(spec) && SpectrumBackground.Resolve(spec, default) is { } own)
+            root.Items.Add(Swatch($"Your color ({spec})", own, true, () => { }));
+        root.Items.Add(Command("Pick a color…", PaletteIcon, () => ColorWheelWindow.OpenBackground(owner(), look)));
+        return root;
+    }
+
+    /// <summary>Colors running from the bottom up, like a bar's.</summary>
+    private static System.Windows.Media.Brush Rising(System.Windows.Media.Color[] run)
+    {
+        var brush = new System.Windows.Media.LinearGradientBrush { StartPoint = new Point(0, 1), EndPoint = new Point(0, 0) };
+        for (int k = 0; k < run.Length; k++) brush.GradientStops.Add(new System.Windows.Media.GradientStop(run[k], k / (double)(run.Length - 1)));
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>The bar colors saved for a look: a preset's key, "Album", three colors, or "Own" for the look's own.</summary>
+    public static string SpectrumColorsOf(string look) =>
+        App.Instance.Settings.Current.SpectrumColors.TryGetValue(look, out var spec) && !string.IsNullOrWhiteSpace(spec) ? spec : SpectrumPalette.OwnKey;
+
+    /// <summary>The background saved for a look: a preset's key, "Album", "#RRGGBB", or "Own" for the look's own.</summary>
+    public static string SpectrumBackgroundOf(string look) =>
+        App.Instance.Settings.Current.SpectrumBackgrounds.TryGetValue(look, out var spec) && !string.IsNullOrWhiteSpace(spec) ? spec : SpectrumBackground.OwnKey;
+
+    /// <summary>The bar colors or a background changed, for one look or another.</summary>
+    public static event EventHandler? SpectrumColorsChanged;
+
+    /// <summary>Keeps a background for a look, and shows it on the analyzer; "Own" puts back the look's own.</summary>
+    public static void SetSpectrumBackground(string look, string spec)
+    {
+        ChangeMeters(x =>
+        {
+            if (string.IsNullOrWhiteSpace(spec) || spec == SpectrumBackground.OwnKey) x.SpectrumBackgrounds.Remove(look);
+            else x.SpectrumBackgrounds[look] = spec;
+        });
+        SpectrumColorsChanged?.Invoke(null, EventArgs.Empty);
+    }
+
+    /// <summary>Keeps bar colors for a look, and shows them on the analyzer; "Own" puts back the look's own.</summary>
+    public static void SetSpectrumColors(string look, string spec)
+    {
+        ChangeMeters(x =>
+        {
+            if (string.IsNullOrWhiteSpace(spec) || spec == SpectrumPalette.OwnKey) x.SpectrumColors.Remove(look);
+            else x.SpectrumColors[look] = spec;
+        });
+        SpectrumColorsChanged?.Invoke(null, EventArgs.Empty);
+    }
+
     /// <summary>Equalizer submenu: show or hide the unit, switch it in or out, presets, and where it sits.</summary>
     public static MenuItem EqualizerMenu()
     {
@@ -707,8 +886,8 @@ internal static class WidgetMenu
         var names = PlayerService.GetEqualizerPresets();
         var root = Submenu("Equalizer", EqualizerIcon, OnOff(s.EqualizerUnit));
         root.Items.Add(Toggle("Show equalizer", s.EqualizerUnit, ToggleEqualizer, "E"));
-        Section(root, "Sound");
-        root.Items.Add(Toggle("Equalizer in", eq.On, () => eq.On = !eq.On));
+        Section(root, "Sound · Q for the next preset");
+        root.Items.Add(Toggle("Equalizer in", eq.On, () => eq.On = !eq.On, "I"));
         root.Items.Add(Toggle("Low cut (75 Hz)", eq.LowCut, () => eq.LowCut = !eq.LowCut));
         var presets = Submenu("Preset", ListIcon, eq.On ? eq.PresetName : "Out");
         for (int i = 0; i < names.Count; i++)
@@ -780,6 +959,11 @@ internal static class WidgetMenu
         bool all = s.WidgetMapSource != MapPageViewModel.LibrarySource;
         var root = Submenu("World map", MapIcon, OnOff(s.WidgetMap));
         root.Items.Add(Toggle("Show world map", s.WidgetMap, ToggleMap, "W"));
+        root.Items.Add(Toggle("Show the key", s.WidgetMapKeyOpen, () => ChangeMeters(x =>
+        {
+            x.WidgetMapKeyOpen = !x.WidgetMapKeyOpen;
+            if (x.WidgetMapKeyOpen) x.WidgetMap = true;
+        })));
         Section(root, "Stations");
         root.Items.Add(Choice("Every station", all, () => ChangeMeters(x =>
         {
@@ -791,6 +975,8 @@ internal static class WidgetMenu
             x.WidgetMapSource = MapPageViewModel.LibrarySource;
             x.WidgetMap = true;
         })));
+        // Marking the stations clicked, as in the World map page's key and a dot's own menu
+        MapActions.AddMarkItems(root);
         AddPosition(root, s.WidgetMapPosition != "Below", above => ChangeMeters(x => x.WidgetMapPosition = above ? "Above" : "Below"));
         return root;
     }
@@ -925,31 +1111,139 @@ internal static class WidgetMenu
 /// <summary>Puts the VU meters, analyzer, equalizer and map above or below a radio, or hides them, without moving the radio itself.</summary>
 internal static class WidgetUnits
 {
+    public const string MapKey = "map", MetersKey = "meters", SpectrumKey = "spectrum", EqualizerKey = "equalizer", RadioKey = "radio";
+
+    private static readonly string[] Units = { MapKey, MetersKey, SpectrumKey, EqualizerKey };
+
+    /// <summary>Set while a piece is dragged to a new place: the window stays where it is, rather than keeping the radio still.</summary>
+    public static bool HoldWindow { get; set; }
+
+    public static bool IsBelow(AppSettings s, string key) => key switch
+    {
+        MapKey => s.WidgetMapPosition == "Below",
+        MetersKey => s.VuMeterPosition == "Below",
+        SpectrumKey => s.SpectrumPosition == "Below",
+        EqualizerKey => s.EqualizerPosition != "Above",
+        _ => false,
+    };
+
+    private static void SetBelow(AppSettings s, string key, bool below)
+    {
+        string value = below ? "Below" : "Above";
+        switch (key)
+        {
+            case MapKey: s.WidgetMapPosition = value; break;
+            case MetersKey: s.VuMeterPosition = value; break;
+            case SpectrumKey: s.SpectrumPosition = value; break;
+            case EqualizerKey: s.EqualizerPosition = value; break;
+        }
+    }
+
     /// <summary>
-    /// Shows or hides the VU meters, the spectrum analyzer, the equalizer and the world map, above or below the radio,
-    /// without moving the radio on screen. The window's grid has ten rows: the title bar (app mode), map, meters,
-    /// analyzer and equalizer above, the radio (row 5), then equalizer, analyzer, meters and map below.
-    /// <paramref name="above"/> and <paramref name="below"/> are each unit's margins in those positions.
+    /// The pieces top to bottom, hidden ones too: the order they were dragged into, or with none, the one from their
+    /// positions (map, meters, analyzer and equalizer above the radio, then the same back out below it). A unit moved
+    /// to the other side of the radio from a menu goes right next to the radio there.
+    /// </summary>
+    public static List<string> Order(AppSettings s)
+    {
+        var order = new List<string>();
+        if (s.WidgetOrder != null)
+            foreach (string key in s.WidgetOrder)
+                if ((key == RadioKey || Units.Contains(key)) && !order.Contains(key)) order.Add(key);
+        if (order.Count == 0)
+        {
+            order.AddRange(Units.Where(k => !IsBelow(s, k)));
+            order.Add(RadioKey);
+            order.AddRange(Units.Reverse().Where(k => IsBelow(s, k)));
+            return order;
+        }
+        if (!order.Contains(RadioKey)) order.Add(RadioKey);
+        foreach (string key in Units)
+        {
+            if (!order.Contains(key)) order.Add(key);
+            bool below = IsBelow(s, key);
+            int at = order.IndexOf(key);
+            if (below == at > order.IndexOf(RadioKey)) continue;
+            order.RemoveAt(at);
+            int radio = order.IndexOf(RadioKey);
+            order.Insert(below ? radio + 1 : radio, key);
+        }
+        return order;
+    }
+
+    /// <summary>
+    /// Lets the analyzer's grab bar change its height: its bottom edge stays where it is on screen, and the radio
+    /// moves up as the analyzer grows (as far as the top of the screen). The height is kept when it's let go.
+    /// </summary>
+    public static void AttachSpectrumGrab(Window window, SpectrumDeck spectrum)
+    {
+        spectrum.StretchDragged += (_, stretch) =>
+        {
+            if (!window.IsLoaded || PresentationSource.FromVisual(spectrum) is not { CompositionTarget: { } target })
+            {
+                spectrum.Stretch = stretch;
+                return;
+            }
+            double before = spectrum.TranslatePoint(new Point(0, spectrum.ActualHeight), window).Y;
+            spectrum.Stretch = stretch;
+            window.UpdateLayout();
+            double after = spectrum.TranslatePoint(new Point(0, spectrum.ActualHeight), window).Y;
+            var area = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(window).Handle).WorkingArea;
+            double screenTop = target.TransformFromDevice.Transform(new Point(area.Left, area.Top)).Y;
+            double top = Math.Max(screenTop, window.Top - (after - before));
+            if (Math.Abs(top - window.Top) > 0.1) window.Top = top;
+        };
+        spectrum.StretchPicked += (_, _) =>
+        {
+            var settings = App.Instance.Settings;
+            settings.Current.SpectrumHeight = Math.Round(spectrum.Stretch, 3);
+            settings.Save();
+            WidgetPlacement.KeepOnScreen(window);
+        };
+    }
+
+    /// <summary>Keeps the pieces in this order, and each unit's position (above or below the radio) with it.</summary>
+    public static void SetOrder(AppSettings s, List<string> order)
+    {
+        s.WidgetOrder = order.ToList();
+        int radio = order.IndexOf(RadioKey);
+        foreach (string key in Units) SetBelow(s, key, order.IndexOf(key) > radio);
+    }
+
+    /// <summary>
+    /// Shows or hides the VU meters, the spectrum analyzer, the equalizer and the world map, and puts the pieces in
+    /// their order (<see cref="Order"/>), without moving the radio on screen (unless <see cref="HoldWindow"/>). The
+    /// window's grid has the title bar (app mode) in row 0 and the pieces in the rows after it, top to bottom.
+    /// <paramref name="above"/> and <paramref name="below"/> are a unit's margins above the radio and below it.
     /// </summary>
     public static void Apply(Window window, FrameworkElement radio, FrameworkElement meterHost, VuMeterDeck meters,
         FrameworkElement spectrumHost, SpectrumDeck spectrum, FrameworkElement equalizerHost, EqualizerDeck equalizer,
         FrameworkElement mapHost, MapDeck map, Thickness above, Thickness below)
     {
         var s = App.Instance.Settings.Current;
-        bool track = window.IsLoaded && window.IsVisible;
+        bool track = !HoldWindow && window.IsLoaded && window.IsVisible;
         var before = track ? radio.TranslatePoint(new Point(), window) : default;
 
-        Place(mapHost, s.WidgetMap, s.WidgetMapPosition == "Below", 1, 9, above, below);
-        Place(meterHost, s.VuMeters, s.VuMeterPosition == "Below", 2, 8, above, below);
-        Place(spectrumHost, s.SpectrumAnalyzer, s.SpectrumPosition == "Below", 3, 7, above, below);
-        Place(equalizerHost, s.EqualizerUnit, s.EqualizerPosition != "Above", 4, 6, above, below);
+        var order = Order(s);
+        int Row(string key) => 1 + order.IndexOf(key);
+        Place(mapHost, s.WidgetMap, IsBelow(s, MapKey), Row(MapKey), above, below);
+        Place(meterHost, s.VuMeters, IsBelow(s, MetersKey), Row(MetersKey), above, below);
+        Place(spectrumHost, s.SpectrumAnalyzer, IsBelow(s, SpectrumKey), Row(SpectrumKey), above, below);
+        Place(equalizerHost, s.EqualizerUnit, IsBelow(s, EqualizerKey), Row(EqualizerKey), above, below);
+        Grid.SetRow(radio, Row(RadioKey));
         equalizer.PlateKey = s.VuMeterTheme;
         map.PlateKey = s.VuMeterTheme;
         WidgetMap.Sync(map);
+        meters.LampsByLook = s.VuMeterLamps;
+        meters.FacesByLook = s.VuMeterFaces;
+        meters.DomesByLook = s.VuMeterDomes;
         meters.ThemeKey = s.VuMeterTheme;
         meters.ToneMode = s.VuMeterMode == "Tone";
+        spectrum.ColorsByLook = s.SpectrumColors;
+        spectrum.BackgroundsByLook = s.SpectrumBackgrounds;
         spectrum.LookKey = s.SpectrumLook;
         spectrum.PatternKey = s.SpectrumPattern;
+        spectrum.Stretch = s.SpectrumHeight;
         if (!track) return;
 
         window.UpdateLayout();
@@ -959,10 +1253,10 @@ internal static class WidgetUnits
         window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => WidgetPlacement.KeepOnScreen(window));
     }
 
-    private static void Place(FrameworkElement unit, bool show, bool isBelow, int aboveRow, int belowRow, Thickness above, Thickness below)
+    private static void Place(FrameworkElement unit, bool show, bool isBelow, int row, Thickness above, Thickness below)
     {
         unit.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        Grid.SetRow(unit, isBelow ? belowRow : aboveRow);
+        Grid.SetRow(unit, row);
         unit.Margin = isBelow ? below : above;
     }
 }
@@ -970,6 +1264,9 @@ internal static class WidgetUnits
 /// <summary>Connects a radio's world map unit to the app: its stations, playing them, and the MINE / ALL keys.</summary>
 internal static class WidgetMap
 {
+    /// <summary>Each map unit's key (shown in its own window beside the radio).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<MapDeck, RadioMapKey> Keys = new();
+
     private static bool ShowsAll => App.Instance.Settings.Current.WidgetMapSource != MapPageViewModel.LibrarySource;
 
     public static void Attach(MapDeck deck)
@@ -977,6 +1274,46 @@ internal static class WidgetMap
         var app = App.Instance;
         MapActions.Attach(deck.Map, () => deck.Map.Stations);
         deck.ShowsAll = ShowsAll;
+
+        // KEY: the key in its own window beside the radio, open until it's closed (with KEY again, its ×, or the menu)
+        var key = new RadioMapKey();
+        Keys.Add(deck, key);
+        key.CloseRequested += (_, _) => WidgetMenu.ChangeMeters(x => x.WidgetMapKeyOpen = false);
+        deck.KeyOpen = app.Settings.Current.WidgetMapKeyOpen;
+        deck.KeyClicked += (_, _) => WidgetMenu.ChangeMeters(x => x.WidgetMapKeyOpen = !x.WidgetMapKeyOpen);
+        RadioMapKeyWindow? keyWindow = null;
+        void ShowKey()
+        {
+            var radio = Window.GetWindow(deck);
+            bool show = deck.KeyOpen && deck.IsVisible && radio is { IsVisible: true };
+            if (!show)
+            {
+                keyWindow?.Hide();
+                return;
+            }
+            if (keyWindow != null && keyWindow.Radio != radio)
+            {
+                keyWindow.Close();
+                keyWindow = null;
+            }
+            if (keyWindow == null)
+            {
+                keyWindow = new RadioMapKeyWindow(radio!, deck, key);
+                var closing = keyWindow;
+                closing.Closed += (_, _) =>
+                {
+                    if (keyWindow == closing) keyWindow = null;
+                };
+            }
+            keyWindow.Place();
+            if (!keyWindow.IsVisible) keyWindow.Show();
+        }
+        // After the radio has laid itself out, so the key goes where the radio really is
+        void ShowKeySoon() => deck.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, ShowKey);
+        deck.KeyOpenChanged += (_, _) => ShowKeySoon();
+        deck.IsVisibleChanged += (_, _) => ShowKeySoon();
+        EventHandler onMarks = (_, _) => Recount(deck);
+
         EventHandler onChanged = (_, _) =>
         {
             if (deck.IsVisible) Refresh(deck);
@@ -985,8 +1322,16 @@ internal static class WidgetMap
         {
             app.StationMap.Changed -= onChanged;
             app.StationMap.Changed += onChanged;
+            app.MapMarks.Changed -= onMarks;
+            app.MapMarks.Changed += onMarks;
+            Recount(deck);
         };
-        deck.Unloaded += (_, _) => app.StationMap.Changed -= onChanged;
+        deck.Unloaded += (_, _) =>
+        {
+            app.StationMap.Changed -= onChanged;
+            app.MapMarks.Changed -= onMarks;
+            keyWindow?.Close();
+        };
         // The station list is only fetched (or read from this PC) once the map is on screen
         deck.IsVisibleChanged += (_, _) =>
         {
@@ -999,12 +1344,23 @@ internal static class WidgetMap
     /// <summary>Follows the settings after they changed (e.g. MINE / ALL from the menu).</summary>
     public static void Sync(MapDeck deck)
     {
+        deck.KeyOpen = App.Instance.Settings.Current.WidgetMapKeyOpen;
         if (deck.ShowsAll == ShowsAll) return;
         deck.ShowsAll = ShowsAll;
         if (deck.IsVisible) _ = LoadAsync(deck);
     }
 
-    private static void Refresh(MapDeck deck) => deck.Map.Stations = App.Instance.StationMap.Build(deck.ShowsAll);
+    private static void Refresh(MapDeck deck)
+    {
+        deck.Map.Stations = App.Instance.StationMap.Build(deck.ShowsAll);
+        Recount(deck);
+    }
+
+    /// <summary>The key's counts follow the map's stations and the marks.</summary>
+    private static void Recount(MapDeck deck)
+    {
+        if (Keys.TryGetValue(deck, out var key)) key.Model.Refresh(deck.Map.Stations, deck.ShowsAll);
+    }
 
     private static async Task LoadAsync(MapDeck deck)
     {

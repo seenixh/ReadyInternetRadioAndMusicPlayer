@@ -1,6 +1,7 @@
 <UserControl x:Class="InternetRadio.Views.LibraryView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:infra="clr-namespace:InternetRadio.Infrastructure"
              xmlns:controls="clr-namespace:InternetRadio.Controls">
     <Grid>
         <Grid.RowDefinitions>
@@ -34,6 +35,9 @@
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                            Visibility="{Binding SearchText, Converter={StaticResource InverseNullToVis}}" />
             </Grid>
+            <ComboBox Width="126" Margin="0,0,6,0" ItemsSource="{Binding LibraryOptions}" SelectedItem="{Binding SelectedLibrary}"
+                      ToolTip="Show the stations in your library, the ones that aren't, or both" DockPanel.Dock="Left"
+                      Visibility="{Binding ShowsLibrary, Converter={StaticResource BoolToVis}}" />
             <ComboBox Width="150" Margin="0,0,6,0" ItemsSource="{Binding CountryOptions}" SelectedItem="{Binding SelectedCountry}"
                       ToolTip="Filter by country" DockPanel.Dock="Left" />
             <ComboBox Width="140" Margin="0,0,12,0" ItemsSource="{Binding GenreOptions}" SelectedItem="{Binding SelectedGenre}"
@@ -66,6 +70,9 @@
                         <MenuItem Header="Remove selected from this list" Icon="&#xE738;" Command="{Binding RemoveFromListCommand}"
                                   Visibility="{Binding IsListSection, Converter={StaticResource BoolToVis}}" />
                         <MenuItem Header="Clear search and filters" Icon="&#xE71C;" Command="{Binding ClearFiltersCommand}" />
+                        <MenuItem Header="{Binding ClearPlaysHeader}" Icon="&#xE74D;" Command="{Binding ClearPlaysCommand}"
+                                  ToolTip="Forget every station you've played. The stations in your library stay in it."
+                                  Visibility="{Binding ShowsLibrary, Converter={StaticResource BoolToVis}}" />
                     </ContextMenu>
                 </Button.ContextMenu>
             </Button>
@@ -87,9 +94,12 @@
 
         <!-- Stations -->
         <DataGrid x:Name="Grid" Grid.Row="3" ItemsSource="{Binding View}" SelectedItem="{Binding SelectedStation}"
+                  infra:ColumnMemory.Key="{Binding SortKey}" infra:ColumnMemory.LayoutKey="library"
+                  infra:ColumnMemory.TieBreak="{Binding SortTieBreak}"
+                  infra:ColumnMemory.PageOrder="{Binding PageOrder}"
                   AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow"
                   HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" CanUserDeleteRows="False"
-                  CanUserResizeRows="False" CanUserReorderColumns="False" RowHeight="50"
+                  CanUserResizeRows="False" CanUserReorderColumns="True" RowHeight="50"
                   Background="Transparent" BorderThickness="0"
                   EnableRowVirtualization="True" EnableColumnVirtualization="True"
                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
@@ -102,6 +112,8 @@
                     <MenuItem Header="Play" Icon="&#xE768;" InputGestureText="Enter" Command="{Binding PlayCommand}" FontWeight="SemiBold" />
                     <MenuItem Header="Favorite" IsCheckable="True" IsChecked="{Binding SelectedStation.IsFavorite, Mode=OneWay}"
                               Command="{Binding ToggleFavoriteCommand}" />
+                    <MenuItem Header="Add to library" Icon="&#xE710;" Command="{Binding AddToLibraryCommand}"
+                              Visibility="{Binding ShowsLibrary, Converter={StaticResource BoolToVis}}" />
                     <Separator />
                     <MenuItem Header="Add to list" Icon="&#xE8FD;" ItemsSource="{Binding Lists}"
                               Visibility="{Binding Lists.Count, Converter={StaticResource CountToVis}}">
@@ -114,6 +126,22 @@
                         </MenuItem.ItemContainerStyle>
                     </MenuItem>
                     <MenuItem Header="Add to a new list…" Icon="&#xE710;" Command="{Binding AddToNewListCommand}" />
+                    <!-- Favorites: the modern radio's preset buttons, 1 to 6 -->
+                    <MenuItem Header="Add to preset button" Icon="&#xE718;" ItemsSource="{Binding PresetChoices}"
+                              InputGestureText="{Binding PresetSummary}"
+                              Visibility="{Binding ShowsPresets, Converter={StaticResource BoolToVis}}"
+                              ToolTip="Put this station on one of the radio's preset buttons. Pick a ticked one to take it off.">
+                        <MenuItem.ItemContainerStyle>
+                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                <Setter Property="Header" Value="{Binding Header}" />
+                                <Setter Property="InputGestureText" Value="{Binding Station}" />
+                                <Setter Property="IsCheckable" Value="True" />
+                                <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=OneWay}" />
+                                <Setter Property="Command" Value="{Binding DataContext.SetPresetCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                <Setter Property="CommandParameter" Value="{Binding Number}" />
+                            </Style>
+                        </MenuItem.ItemContainerStyle>
+                    </MenuItem>
                     <MenuItem Header="Remove from this list" Icon="&#xE738;" Command="{Binding RemoveFromListCommand}"
                               Visibility="{Binding IsListSection, Converter={StaticResource BoolToVis}}" />
                     <Separator />
@@ -122,11 +150,14 @@
                     <MenuItem Header="Open station website" Icon="&#xE774;" Command="{Binding OpenHomepageCommand}" />
                     <MenuItem Header="Check if these stations work" Icon="&#xE9D5;" Command="{Binding CheckStatusCommand}" />
                     <Separator />
+                    <MenuItem Header="{Binding ForgetHeader}" Icon="&#xE738;" Command="{Binding ForgetPlaysCommand}"
+                              ToolTip="Forget that you played it. A station in your library stays in it."
+                              Visibility="{Binding ShowsLibrary, Converter={StaticResource BoolToVis}}" />
                     <MenuItem Header="Remove from library" Icon="&#xE74D;" InputGestureText="Del" Command="{Binding DeleteCommand}" />
                 </ContextMenu>
             </DataGrid.ContextMenu>
             <DataGrid.Columns>
-                <DataGridTemplateColumn Width="56" CanUserSort="False" CanUserResize="False">
+                <DataGridTemplateColumn Width="56" CanUserSort="False" CanUserResize="False" infra:ColumnMemory.Name="Logo">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Grid Width="36" Height="36" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -160,7 +191,7 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <DataGridTemplateColumn Header="★" Width="44" SortMemberPath="IsFavorite">
+                <DataGridTemplateColumn Header="★" Width="44" SortMemberPath="IsFavorite" infra:ColumnMemory.Name="Favorite (★)">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <Button Style="{StaticResource IconButton}" Width="32" Height="32" FontSize="14"
@@ -175,6 +206,26 @@
                         <DataTemplate>
                             <controls:StarRating Value="{Binding Rating, BindingGroupName=Rating, UpdateSourceTrigger=PropertyChanged}" StarSize="13" VerticalAlignment="Center" HorizontalAlignment="Left"
                                                  Margin="4,0" AutomationProperties.Name="Rating" Subject="station" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+
+                <!-- Recently played and Most played: whether the station is in the library -->
+                <DataGridTemplateColumn x:Name="LibraryColumn" Header="Library" Width="96" SortMemberPath="InLibrary" infra:ColumnMemory.Offered="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0">
+                                <TextBlock x:Name="Mark" Text="&#xE73E;" Style="{StaticResource Glyph}" FontSize="11" Margin="0,0,6,0"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="Word" Text="Added" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding InLibrary}" Value="False">
+                                    <Setter TargetName="Mark" Property="Visibility" Value="Hidden" />
+                                    <Setter TargetName="Word" Property="Text" Value="Not added" />
+                                    <Setter TargetName="Word" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
@@ -195,7 +246,7 @@
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
 
-                <DataGridTextColumn Header="Plays" Width="64" Binding="{Binding PlayCount}" ElementStyle="{StaticResource CellTextSecondary}" />
+                <DataGridTextColumn Header="Plays" Width="64" Binding="{Binding PlayCount}" SortMemberPath="PlayCount" ElementStyle="{StaticResource CellTextSecondary}" />
                 <DataGridTextColumn Header="Last played" Width="110" SortMemberPath="LastPlayed"
                                     Binding="{Binding LastPlayed, Converter={StaticResource RelativeTime}}" ElementStyle="{StaticResource CellTextSecondary}" />
             </DataGrid.Columns>

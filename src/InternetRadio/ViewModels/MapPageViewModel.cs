@@ -17,7 +17,9 @@ public sealed class MapPageViewModel : ObservableObject
     private readonly LibraryService _library;
     private readonly SettingsService _settings;
     private readonly StationMapService _map;
+    private readonly MapMarksService _marks;
     private readonly DispatcherTimer _filterTimer;
+    private string _markCounts = "";
 
     private List<MapStation> _all = new();
     private IReadOnlyList<MapStation> _stations = Array.Empty<MapStation>();
@@ -32,6 +34,7 @@ public sealed class MapPageViewModel : ObservableObject
         _library = app.Library;
         _settings = app.Settings;
         _map = app.StationMap;
+        _marks = app.MapMarks;
 
         _filterTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _filterTimer.Tick += (_, _) =>
@@ -44,6 +47,18 @@ public sealed class MapPageViewModel : ObservableObject
         ClearFilterCommand = RelayCommand.From(() => Filter = "");
 
         _map.Changed += (_, _) => { if (_shown) Rebuild(); };
+
+        ToggleKeyCommand = RelayCommand.From(() => KeyOpen = !KeyOpen);
+        ClearMarksCommand = RelayCommand.From(MapActions.ClearMarks, () => _marks.HasAny);
+        _marks.Changed += (_, _) =>
+        {
+            OnPropertyChanged(nameof(MarkClicked));
+            OnPropertyChanged(nameof(MarkWithLine));
+            OnPropertyChanged(nameof(MarkWithColor));
+            OnPropertyChanged(nameof(MarksHidden));
+            CountMarks();
+            CommandManager.InvalidateRequerySuggested();
+        };
     }
 
     /// <summary>Asks the page to frame these stations on the map (after a search).</summary>
@@ -51,6 +66,60 @@ public sealed class MapPageViewModel : ObservableObject
 
     public ICommand RefreshCommand { get; }
     public ICommand ClearFilterCommand { get; }
+    public ICommand ToggleKeyCommand { get; }
+    public ICommand ClearMarksCommand { get; }
+
+    // ------------------------------------------------------------------ the key, and marking the dots clicked
+
+    /// <summary>The key is open. It stays open (even after the app restarts) until it's closed.</summary>
+    public bool KeyOpen
+    {
+        get => _settings.Current.MapKeyOpen;
+        set
+        {
+            if (value == KeyOpen) return;
+            _settings.Current.MapKeyOpen = value;
+            _settings.Save();
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Clicking a dot marks it.</summary>
+    public bool MarkClicked
+    {
+        get => _marks.Enabled;
+        set => _marks.Enabled = value;
+    }
+
+    /// <summary>A clicked dot gets a line through it (the default)…</summary>
+    public bool MarkWithLine
+    {
+        get => !_marks.UsesColor;
+        set { if (value) _marks.UsesColor = false; }
+    }
+
+    /// <summary>…or changes color.</summary>
+    public bool MarkWithColor
+    {
+        get => _marks.UsesColor;
+        set { if (value) _marks.UsesColor = true; }
+    }
+
+    /// <summary>The marks are kept but not shown.</summary>
+    public bool MarksHidden
+    {
+        get => _marks.Hidden;
+        set => _marks.Hidden = value;
+    }
+
+    /// <summary>"12 clicked · 98 not clicked yet · 110 of your stations on the map" (the whole map, whatever a search shows).</summary>
+    public string MarkCounts
+    {
+        get => _markCounts;
+        private set => Set(ref _markCounts, value);
+    }
+
+    private void CountMarks() => MarkCounts = _marks.CountText(_all, ShowsDirectory);
 
     /// <summary>The dots on the map (after the search filter).</summary>
     public IReadOnlyList<MapStation> Stations
@@ -146,6 +215,7 @@ public sealed class MapPageViewModel : ObservableObject
     private void Rebuild()
     {
         _all = _map.Build(ShowsDirectory);
+        CountMarks();
         ApplyFilter(frame: false);
     }
 

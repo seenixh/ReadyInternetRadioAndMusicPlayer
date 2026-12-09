@@ -66,9 +66,11 @@
 
                         <TextBlock Text="Time" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,4">
-                            <ComboBox Width="80" ItemsSource="{Binding Hours}" SelectedItem="{Binding AlarmHour}" />
+                            <ComboBox Width="80" ItemsSource="{Binding Hours}" SelectedItem="{Binding AlarmHour}" AutomationProperties.Name="Alarm hour" />
                             <TextBlock Text=":" FontSize="18" Margin="8,0" VerticalAlignment="Center" />
-                            <ComboBox Width="80" ItemsSource="{Binding Minutes}" SelectedItem="{Binding AlarmMinute}" />
+                            <ComboBox Width="80" ItemsSource="{Binding Minutes}" SelectedItem="{Binding AlarmMinute}" AutomationProperties.Name="Alarm minute" />
+                            <ComboBox Width="80" Margin="8,0,0,0" ItemsSource="{Binding Periods}" SelectedItem="{Binding AlarmPeriod}" AutomationProperties.Name="Alarm AM or PM"
+                                      Visibility="{Binding TwelveHour, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
 
                         <TextBlock Grid.Row="1" Text="Days" VerticalAlignment="Center" />

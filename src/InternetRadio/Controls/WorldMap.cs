@@ -28,8 +28,12 @@ public sealed class WorldMap : FrameworkElement
     private const double FrameZoomLimit = 192;
     private const double DetailScale = 7;       // from here on the 1:50m outlines are worth drawing
     private const double AnimationSeconds = 0.32;
-    // Stations that share one spot fan out between these zoom levels (pixels per map unit)
-    private const double SpreadStart = 14, SpreadFull = 110;
+    // Stations that share one spot sit on a spiral around it, this far apart in map units (about 5 km at the equator).
+    // The spiral is part of the map: it grows as the map does, so zooming magnifies everything alike about the mouse
+    // (a dot under it stays under it), a crowd is a blot from afar, and it thins out the closer you zoom in
+    private const double SpreadStep = 0.035;
+    // Dots grow as you zoom in, from a speck for the whole world to this at the closest zoom
+    private const double SmallestDot = 2.6, LargestDot = 8.5;
     private const double GoldenAngle = 2.39996322972865332;
     private static readonly TimeSpan SongDelay = TimeSpan.FromMilliseconds(450);
 
@@ -86,21 +90,28 @@ public sealed class WorldMap : FrameworkElement
     // order they're drawn in (directory, then country-only, then yours; the best of a shared spot on top)
     private byte[] _kind = Array.Empty<byte>();
     private float[] _fanX = Array.Empty<float>(), _fanY = Array.Empty<float>();
+    private Dictionary<MapStation, int>? _index; // made when a list is framed
     private int[] _order = Array.Empty<int>();
     private int[] _rank = Array.Empty<int>();
     private float[] _sx = Array.Empty<float>(), _sy = Array.Empty<float>();
     private HashSet<int> _playing = new();
+    /// <summary>Which stations were clicked before (see <see cref="Marks"/>).</summary>
+    private bool[] _marked = Array.Empty<bool>();
+    private bool _markColor;
     /// <summary>How many stations sit on each country's label point (place not known), by country code.</summary>
     private Dictionary<string, int> _onCountry = new(StringComparer.OrdinalIgnoreCase);
     private const byte DirectoryDot = 0, CountryDot = 1, LibraryDot = 2;
+    /// <summary>Added to a dot's kind for its clicked-before picture.</summary>
+    private const int Marked = 3;
 
     // The dot bitmap and the dot pictures stamped into it
     private WriteableBitmap? _bitmap;
     private double _deviceScale = 1;
-    private readonly Sprite?[] _sprites = new Sprite?[3];
+    private readonly Sprite?[] _sprites = new Sprite?[6];
     private double _spriteRadius = -1;
     private Palette? _spritePalette;
-    private double _dotRadius = 3, _fanSpacing, _fan;
+    private bool? _spriteMarkColor;
+    private double _dotRadius = 3;
 
     // Hover card
     private int _hover = -1;
@@ -183,6 +194,21 @@ public sealed class WorldMap : FrameworkElement
         set => SetValue(PlayingProperty, value);
     }
 
+    /// <summary>The stations clicked before: their dots get a line through them, or another color.</summary>
+    public Services.MapMarksService? Marks { get; set; }
+
+    /// <summary>The marks (or how they look) changed: the dots show them again.</summary>
+    public void RefreshMarks()
+    {
+        var list = Stations ?? Array.Empty<MapStation>();
+        _marked = new bool[list.Count];
+        if (Marks is { HasAny: true, Hidden: false } marks)
+            for (int i = 0; i < list.Count; i++) _marked[i] = marks.IsMarked(list[i]);
+        _markColor = Marks?.UsesColor == true;
+        if (_hover >= 0) DrawCard();
+        Invalidate();
+    }
+
     /// <summary>A small map (the radio's): smaller type on the hover card.</summary>
     public bool Compact
     {
@@ -229,7 +255,7 @@ public sealed class WorldMap : FrameworkElement
     public void Show(IEnumerable<MapStation> stations)
     {
         var bounds = Rect.Empty;
-        foreach (var s in stations) bounds.Union(s.Position);
+        foreach (var s in stations) bounds.Union(Shown(s));
         if (bounds.IsEmpty || ActualWidth <= 0) return;
         const double pad = 0.62;
         double scale = bounds.Width < 1e-4 && bounds.Height < 1e-4
@@ -354,6 +380,7 @@ public sealed class WorldMap : FrameworkElement
         _kind = new byte[n];
         _fanX = new float[n];
         _fanY = new float[n];
+        _index = null;
         _sx = new float[n];
         _sy = new float[n];
         _rank = new int[n];
@@ -400,6 +427,7 @@ public sealed class WorldMap : FrameworkElement
         for (int k = 0; k < _order.Length; k++) _rank[_order[k]] = k;
 
         SetHover(-1);
+        RefreshMarks();
         OnPlayingChanged();
     }
 
@@ -490,7 +518,7 @@ public sealed class WorldMap : FrameworkElement
             if (at.X < -100 || at.Y < -20 || at.X > ActualWidth + 100 || at.Y > ActualHeight + 20) continue;
             // Stations whose place isn't known sit on the label point: put the name under them
             double below = _onCountry.TryGetValue(country.Code, out int n)
-                ? _fanSpacing * _fan * Math.Sqrt(n - 1) + _dotRadius + 4 + text.Height / 2
+                ? SpreadStep * _scale * Math.Sqrt(n - 1) + _dotRadius + 4 + text.Height / 2
                 : 0;
             dc.DrawText(text, new Point(at.X - text.Width / 2, at.Y - text.Height / 2 + below));
         }
@@ -506,18 +534,36 @@ public sealed class WorldMap : FrameworkElement
         return t;
     }
 
-    /// <summary>Dot size grows as you zoom in: small enough to see the crowd from afar, easy to hit up close.</summary>
-    private static double DotRadiusFor(double scale) => Math.Clamp(2.5 + 0.62 * Math.Log2(Math.Max(scale, 1) / 5), 2.6, 5.2);
+    /// <summary>
+    /// Dot size grows as you zoom in, all the way: small enough to see the crowd from afar, easy to hit up close, and
+    /// never smaller beside the land around it than a step further out.
+    /// </summary>
+    private static double DotRadiusFor(double scale) =>
+        Math.Clamp(2.5 + 0.62 * Math.Log2(Math.Max(scale, 1) / 5), SmallestDot, LargestDot);
+
+    /// <summary>Where a station's dot is on the map (its spot, or its place on the spiral around a shared one).</summary>
+    private Point Shown(MapStation station)
+    {
+        _index ??= Stations is { } list ? IndexStations(list) : new Dictionary<MapStation, int>();
+        return _index.TryGetValue(station, out int i) && i < _fanX.Length
+            ? new Point(station.Position.X + _fanX[i] * SpreadStep, station.Position.Y + _fanY[i] * SpreadStep)
+            : station.Position;
+    }
+
+    private static Dictionary<MapStation, int> IndexStations(IReadOnlyList<MapStation> list)
+    {
+        var index = new Dictionary<MapStation, int>(list.Count, ReferenceEqualityComparer.Instance);
+        for (int i = 0; i < list.Count; i++) index.TryAdd(list[i], i);
+        return index;
+    }
 
     /// <summary>Where every dot is on screen now (NaN when it's out of view).</summary>
     private void LayOutDots()
     {
         _dotRadius = DotRadiusFor(_scale);
-        _fanSpacing = (2 * _dotRadius + 1.4) / 1.77; // neighbors on the spiral end up a dot and a bit apart
-        _fan = Math.Clamp(Math.Log(_scale / SpreadStart) / Math.Log(SpreadFull / SpreadStart), 0, 1);
         if (Stations is not { } list) return;
         double w = ActualWidth, h = ActualHeight, margin = _dotRadius + 2;
-        double fan = _fanSpacing * _fan;
+        double fan = SpreadStep * _scale;
         for (int i = 0; i < list.Count; i++)
         {
             var p = list[i].Position;
@@ -547,15 +593,30 @@ public sealed class WorldMap : FrameworkElement
         }
 
         double radius = _dotRadius * _deviceScale;
-        if (Math.Abs(radius - _spriteRadius) > 0.05 || !ReferenceEquals(_spritePalette, _palette))
+        if (Math.Abs(radius - _spriteRadius) > 0.05 || !ReferenceEquals(_spritePalette, _palette) || _spriteMarkColor != _markColor)
         {
             _spriteRadius = radius;
             _spritePalette = _palette;
+            _spriteMarkColor = _markColor;
             var p = _palette;
-            double edge = Math.Max(0.8, _deviceScale * 0.7);
+            double edge = Math.Max(0.8, _deviceScale * 0.7), ring = Math.Max(1.3, radius * 0.36);
             _sprites[DirectoryDot] = Sprite.Dot(radius, p.DirectoryColor, p.EdgeColor, edge);
             _sprites[LibraryDot] = Sprite.Dot(radius, p.MineColor, p.EdgeColor, edge);
-            _sprites[CountryDot] = Sprite.Dot(radius, p.RingFill, p.MineColor, Math.Max(1.3, radius * 0.36));
+            _sprites[CountryDot] = Sprite.Dot(radius, p.RingFill, p.MineColor, ring);
+            // Clicked before: another color, or the same dot with a line through it
+            if (_markColor)
+            {
+                _sprites[Marked + DirectoryDot] = Sprite.Dot(radius, p.MarkColor, p.EdgeColor, edge);
+                _sprites[Marked + LibraryDot] = Sprite.Dot(radius, p.MarkColor, p.EdgeColor, edge);
+                _sprites[Marked + CountryDot] = Sprite.Dot(radius, p.RingFill, p.MarkColor, ring);
+            }
+            else
+            {
+                double line = Math.Max(1.3, radius * 0.36);
+                _sprites[Marked + DirectoryDot] = Sprite.Dot(radius, p.DirectoryColor, p.EdgeColor, edge, p.SlashColor, p.EdgeColor, line);
+                _sprites[Marked + LibraryDot] = Sprite.Dot(radius, p.MineColor, p.EdgeColor, edge, p.SlashColor, p.EdgeColor, line);
+                _sprites[Marked + CountryDot] = Sprite.Dot(radius, p.RingFill, p.MineColor, ring, p.SlashColor, p.EdgeColor, line);
+            }
         }
 
         var bitmap = _bitmap;
@@ -572,7 +633,8 @@ public sealed class WorldMap : FrameworkElement
                 {
                     float x = _sx[i];
                     if (float.IsNaN(x)) continue;
-                    _sprites[_kind[i]]!.Stamp(buffer, stride, pw, ph, x * k, _sy[i] * k);
+                    int look = _kind[i] + (i < _marked.Length && _marked[i] ? Marked : 0);
+                    _sprites[look]!.Stamp(buffer, stride, pw, ph, x * k, _sy[i] * k);
                 }
             }
             bitmap.AddDirtyRect(new Int32Rect(0, 0, pw, ph));
@@ -693,6 +755,7 @@ public sealed class WorldMap : FrameworkElement
         var hint = new List<string>();
         if (s.Saved is { IsFavorite: true }) hint.Add("★ Favorite");
         else if (s.InLibrary) hint.Add("In your library");
+        if (_hover < _marked.Length && _marked[_hover]) hint.Add("Clicked before");
         hint.Add(playing ? "Playing · click to stop" : "Click to play");
         int hidden = HiddenUnder(_hover);
         if (hidden > 0) hint.Add($"{hidden:N0} more here · zoom in");
@@ -893,26 +956,52 @@ public sealed class WorldMap : FrameworkElement
             _px = px;
         }
 
-        /// <summary>A disc of <paramref name="fill"/> with a <paramref name="rimWidth"/>-pixel rim, smoothed at the edge.</summary>
-        public static Sprite Dot(double radius, Color fill, Color rim, double rimWidth)
+        /// <summary>
+        /// A disc of <paramref name="fill"/> with a <paramref name="rimWidth"/>-pixel rim, smoothed at the edge; with a
+        /// <paramref name="line"/> color, a line through it from bottom left to top right (a station clicked before),
+        /// edged in <paramref name="lineEdge"/> so it reads on any dot and on the land around it.
+        /// </summary>
+        public static Sprite Dot(double radius, Color fill, Color rim, double rimWidth, Color? line = null, Color lineEdge = default, double lineWidth = 0)
         {
-            int size = (int)Math.Ceiling(radius * 2 + 2);
+            double half = lineWidth / 2, edgeHalf = half + Math.Max(0.9, lineWidth * 0.4);
+            double length = radius + 1.5;                       // how far the line reaches from the middle
+            double reach = line == null ? radius : length + edgeHalf;
+            int size = (int)Math.Ceiling(reach * 2 + 2);
             double c = size / 2.0;
             var px = new uint[size * size];
             for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++)
             {
                 double dx = x + 0.5 - c, dy = y + 0.5 - c, d = Math.Sqrt(dx * dx + dy * dy);
+                // The disc, premultiplied
                 double cover = Math.Clamp(radius - d + 0.5, 0, 1);
-                if (cover <= 0) continue;
                 double inner = Math.Clamp(radius - rimWidth - d + 0.5, 0, 1);
                 double fa = fill.A / 255.0 * inner, ra = rim.A / 255.0 * (1 - inner);
                 double a = (fa + ra) * cover;
                 double r = (fill.R * fa + rim.R * ra) / 255 * cover;
                 double g = (fill.G * fa + rim.G * ra) / 255 * cover;
                 double b = (fill.B * fa + rim.B * ra) / 255 * cover;
+                if (line is { } lc)
+                {
+                    // Distance across the line (through the middle, going up to the right) and along it
+                    double across = Math.Abs(dx + dy) / Math.Sqrt(2), along = Math.Abs(dx - dy) / Math.Sqrt(2);
+                    Over(lineEdge, Math.Clamp(edgeHalf - across + 0.5, 0, 1) * Math.Clamp(length + edgeHalf - half - along + 0.5, 0, 1));
+                    Over(lc, Math.Clamp(half - across + 0.5, 0, 1) * Math.Clamp(length - along + 0.5, 0, 1));
+                }
+                if (a <= 0) continue;
                 px[y * size + x] = ((uint)Math.Round(a * 255) << 24) | ((uint)Math.Round(r * 255) << 16)
                                    | ((uint)Math.Round(g * 255) << 8) | (uint)Math.Round(b * 255);
+
+                // Lays a color over what's there, k of the way
+                void Over(Color color, double k)
+                {
+                    k *= color.A / 255.0;
+                    if (k <= 0) return;
+                    a = k + a * (1 - k);
+                    r = color.R / 255.0 * k + r * (1 - k);
+                    g = color.G / 255.0 * k + g * (1 - k);
+                    b = color.B / 255.0 * k + b * (1 - k);
+                }
             }
             return new Sprite(size, px);
         }
@@ -952,6 +1041,8 @@ public sealed class WorldMap : FrameworkElement
         public required Brush CardBackground, CardShadow, CardSecondary, CardTertiary, CardSong, CardHint;
         public required Pen PlayingRing, HoverRing, CardEdge;
         public required Color MineColor, DirectoryColor, EdgeColor, RingFill;
+        /// <summary>A station clicked before: its dot's color, or the line through it.</summary>
+        public required Color MarkColor, SlashColor;
 
         public static Palette For(bool dark, Color accent)
         {
@@ -984,6 +1075,8 @@ public sealed class WorldMap : FrameworkElement
                 DirectoryColor = directory,
                 EdgeColor = dark ? Color.FromArgb(0xC8, 0x08, 0x0C, 0x10) : Color.FromArgb(0xF0, 0xFF, 0xFF, 0xFF),
                 RingFill = A(ocean, 0x90),
+                MarkColor = dark ? Color.FromRgb(0xA7, 0x8B, 0xFA) : Color.FromRgb(0x7C, 0x3A, 0xED),
+                SlashColor = dark ? Colors.White : Color.FromRgb(0x1B, 0x1F, 0x24),
             };
         }
     }

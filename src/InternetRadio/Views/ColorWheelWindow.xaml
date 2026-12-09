@@ -1,4 +1,4 @@
-<Window x:Class="InternetRadio.Views.TextColorWindow"
+<Window x:Class="InternetRadio.Views.ColorWheelWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Radio text color" SizeToContent="WidthAndHeight" ResizeMode="NoResize"
@@ -28,7 +28,8 @@
         </Style>
     </Window.Resources>
 
-    <!-- A color wheel for the radio's text: around it for the color, toward the middle for paler, the slider for brightness -->
+    <!-- A color wheel: around it for the color, toward the middle for paler, the slider for brightness. It picks the
+         radio's text color, or the analyzer's bar colors (the bottom of the bars, their top, and the peaks). -->
     <Grid Margin="24,20,24,18">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -37,8 +38,8 @@
         </Grid.RowDefinitions>
 
         <StackPanel>
-            <TextBlock Text="Pick a color for the radio's text" FontSize="20" FontWeight="SemiBold" />
-            <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,0" MaxWidth="500" TextWrapping="Wrap" HorizontalAlignment="Left"
+            <TextBlock x:Name="Heading" Text="Pick a color for the radio's text" FontSize="20" FontWeight="SemiBold" />
+            <TextBlock x:Name="Explain" Style="{StaticResource Caption}" Margin="0,2,0,0" MaxWidth="500" TextWrapping="Wrap" HorizontalAlignment="Left"
                        Text="Go around the wheel for the color, and toward its middle for paler shades. The slider sets how bright it is. The radio shows it as you pick." />
         </StackPanel>
 
@@ -50,6 +51,8 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel>
+                <!-- Bar colors only: which of the three colors the wheel sets -->
+                <StackPanel x:Name="SlotRow" Orientation="Horizontal" Margin="0,0,0,14" Visibility="Collapsed" />
                 <Grid x:Name="WheelHost" Width="240" Height="240" Background="Transparent" Cursor="Cross"
                       MouseLeftButtonDown="Wheel_MouseLeftButtonDown" MouseMove="Wheel_MouseMove"
                       MouseLeftButtonUp="Wheel_MouseLeftButtonUp" AutomationProperties.Name="Color wheel">
@@ -70,14 +73,18 @@
             </StackPanel>
 
             <StackPanel Grid.Column="2" Width="236">
-                <TextBlock Text="On the radio" Margin="0,0,0,6" />
-                <Border CornerRadius="10" Background="#FF141418" BorderBrush="#FF2C2C33" BorderThickness="1" Padding="16,12,16,14">
+                <TextBlock x:Name="SampleHeading" Text="On the radio" Margin="0,0,0,6" />
+                <Border x:Name="TextSample" CornerRadius="10" Background="#FF141418" BorderBrush="#FF2C2C33" BorderThickness="1" Padding="16,12,16,14">
                     <StackPanel>
                         <TextBlock x:Name="SampleContext" Text="Now playing" FontSize="11.5" />
                         <TextBlock x:Name="SampleTitle" Text="Song title" FontSize="21" FontWeight="SemiBold"
                                    FontFamily="Segoe UI Variable Display, Segoe UI" Margin="0,2,0,0" />
                         <TextBlock x:Name="SampleLine" Text="Artist · Station" FontSize="13" Margin="0,2,0,0" />
                     </StackPanel>
+                </Border>
+                <Border x:Name="BarSample" CornerRadius="10" Background="#FF000000" BorderBrush="#FF2C2C33" BorderThickness="1"
+                        Padding="10,10,10,8" Visibility="Collapsed">
+                    <Image x:Name="BarImage" Height="92" Stretch="Fill" />
                 </Border>
                 <TextBlock Text="Color" Margin="0,16,0,4" />
                 <TextBox x:Name="HexBox" Width="120" HorizontalAlignment="Left" MaxLength="7" TextChanged="HexBox_TextChanged"
@@ -89,7 +96,7 @@
 
         <DockPanel Grid.Row="2" Margin="0,20,0,0" LastChildFill="False">
             <Button DockPanel.Dock="Right" Content="Cancel" IsCancel="True" MinWidth="96" />
-            <Button DockPanel.Dock="Right" Content="Use this color" MinWidth="120" Margin="0,0,8,0" IsDefault="True"
+            <Button x:Name="UseButton" DockPanel.Dock="Right" Content="Use this color" MinWidth="120" Margin="0,0,8,0" IsDefault="True"
                     Style="{StaticResource AccentButton}" Click="Use_Click" />
         </DockPanel>
     </Grid>

@@ -23,8 +23,8 @@ public partial class StationEditorWindow : Window
         var url = Station.StreamUrl.Trim();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https" or "mms" or "mmsh" or "rtsp" or "rtmp"))
         {
-            MessageBox.Show(this, "Please enter a valid stream address starting with http:// or https://.", "Station",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
+            Dialogs.Message(this, "Station", "Please enter a valid stream address starting with http:// or https://.",
+                Dialogs.WarningIcon, ["OK"]);
             UrlBox.Focus();
             return;
         }

@@ -32,6 +32,12 @@ public sealed class PlayerService : ObservableObject, IDisposable
 {
     private const int MaxRetries = 3;
 
+    /// <summary>
+    /// How long a stream can sit connecting or buffering without getting anywhere before it's started again. Each try
+    /// waits <see cref="StallLimitStep"/> longer, for a station that's only slow.
+    /// </summary>
+    private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(10), StallLimitStep = TimeSpan.FromSeconds(5);
+
     private readonly LibVLC _vlc;
     private readonly VlcMediaPlayer _mp;
     private readonly Dispatcher _ui;
@@ -54,8 +60,12 @@ public sealed class PlayerService : ObservableObject, IDisposable
     private int _retries;
     private int _subItemHops;
     private bool _started;
+    // This request's play has been counted (once it started playing; a retry doesn't count again)
+    private bool _playCounted;
     private DateTime _playingSince;
     private DateTime _holdVolumeUntil;
+    private readonly DispatcherTimer _stallWatch;
+    private DateTime _progressAt;             // when the stream last got anywhere: started, buffered more, or played
     private bool _disposed;
     private string? _statusOverride;
     private volatile string? _streamUrl;      // the address VLC is actually playing
@@ -86,6 +96,8 @@ public sealed class PlayerService : ObservableObject, IDisposable
         _library = library;
         _directory = directory;
         _http = http;
+        _stallWatch = new DispatcherTimer(DispatcherPriority.Background, _ui) { Interval = TimeSpan.FromSeconds(1) };
+        _stallWatch.Tick += (_, _) => CheckStall();
 
         // --no-equalizer-vlcfreqs: the equalizer's bands are the ISO octaves (31 Hz to 16 kHz) the equalizer unit shows
         _vlc = new LibVLC(enableDebugLogs: false, "--no-video", "--http-reconnect", "--no-sub-autodetect-file",
@@ -190,7 +202,14 @@ public sealed class PlayerService : ObservableObject, IDisposable
         get => _state;
         private set
         {
+            bool wasBusy = IsBusy;
             if (!Set(ref _state, value)) return;
+            if (IsBusy != wasBusy)
+            {
+                // The stall clock runs while the stream connects or buffers
+                _progressAt = DateTime.UtcNow;
+                _stallWatch.IsEnabled = IsBusy && !_disposed;
+            }
             OnPropertyChanged(nameof(IsActive));
             OnPropertyChanged(nameof(IsPlaying));
             OnPropertyChanged(nameof(IsBusy));
@@ -496,9 +515,9 @@ public sealed class PlayerService : ObservableObject, IDisposable
     /// <summary>Finds a station that isn't in the library, such as a local weather station, by id.</summary>
     public Func<string, Station?>? FindStation { get; set; }
 
-    /// <summary>The station a station id refers to, in the library or elsewhere.</summary>
+    /// <summary>The station a station id refers to: in the library, played before without being added, or elsewhere.</summary>
     public Station? Lookup(string? id) =>
-        string.IsNullOrEmpty(id) ? null : _library.Get(id) ?? FindStation?.Invoke(id);
+        string.IsNullOrEmpty(id) ? null : _library.Get(id) ?? _library.GetPlayed(id) ?? FindStation?.Invoke(id);
 
     public void Play(Station station, IReadOnlyList<Station>? queue = null)
     {
@@ -509,8 +528,10 @@ public sealed class PlayerService : ObservableObject, IDisposable
 
         CurrentStation = station;
         _retries = 0;
+        _progressAt = DateTime.UtcNow;
         _subItemHops = 0;
         _started = false;
+        _playCounted = false;
         _statusOverride = null;
         StopIcyReader();
         NowPlaying = null;
@@ -521,7 +542,6 @@ public sealed class PlayerService : ObservableObject, IDisposable
         Position = 0;
         Duration = station.Track?.Seconds ?? 0;
 
-        _library.RecordPlay(station);
         _settings.Current.LastStationId = station.Id;
         _settings.Save();
         LoadStationEqualizer();
@@ -533,6 +553,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
         {
             // A music file says what it is up front
             NowPlaying = track.SongLine;
+            if (_settings.Current.HistoryKeepsMusic) _library.AddHistory(station, track.SongLine);
             TrackChanged?.Invoke(this, new TrackChangedEventArgs(station, track.SongLine));
             StartFile(track.Path, gen);
             return;
@@ -720,6 +741,13 @@ public sealed class PlayerService : ObservableObject, IDisposable
     {
         if (!_started) _playingSince = DateTime.Now;
         _started = true;
+        // A play counts once the station actually plays, so one that never connects stays out of Recently played
+        if (!_playCounted && _currentStation is { } playing)
+        {
+            _playCounted = true;
+            _library.RecordPlay(playing);
+        }
+        _progressAt = DateTime.UtcNow;
         _statusOverride = null;
         _holdVolumeUntil = DateTime.UtcNow.AddSeconds(5);
         ApplyVolume();
@@ -788,7 +816,9 @@ public sealed class PlayerService : ObservableObject, IDisposable
     private void OnVlcBuffering(float cache)
     {
         if (_state is PlaybackState.Stopped or PlaybackState.Error) return;
-        BufferPercent = (int)Math.Clamp(cache, 0, 100);
+        int percent = (int)Math.Clamp(cache, 0, 100);
+        if (percent > _bufferPercent) _progressAt = DateTime.UtcNow;
+        BufferPercent = percent;
         if (cache >= 100)
         {
             if (_started) State = PlaybackState.Playing;
@@ -895,7 +925,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
         {
             Fail(gen, _started
                 ? "The stream dropped and couldn't be reconnected."
-                : "Couldn't connect to this station. It may be offline right now.");
+                : "Couldn't connect to this station. It may be offline right now; try the next one.");
             return;
         }
         _retries++;
@@ -905,7 +935,28 @@ public sealed class PlayerService : ObservableObject, IDisposable
         await Task.Delay(TimeSpan.FromSeconds(1.5 * _retries));
         if (gen != _requestGen || _currentStation == null || _disposed) return;
         _started = false;
+        _progressAt = DateTime.UtcNow;
         StartStream(_currentStation.StreamUrl, gen);
+    }
+
+    /// <summary>
+    /// Once a second while a stream connects or buffers. VLC doesn't always give up on a station that stops sending:
+    /// it can sit at "Buffering 0%" for a minute or more. One that hasn't got anywhere for a while is started again,
+    /// saying "Reconnecting" on the radio, and after the last try the radio says it couldn't connect.
+    /// </summary>
+    private void CheckStall()
+    {
+        if (_disposed || !IsBusy || IsLocal || _currentStation == null)
+        {
+            _stallWatch.Stop();
+            return;
+        }
+        var waited = DateTime.UtcNow - _progressAt;
+        if (waited < StallLimit + StallLimitStep * _retries) return;
+        _progressAt = DateTime.UtcNow;
+        Log.Info($"No progress for {waited.TotalSeconds:0} s while " +
+                 (_state == PlaybackState.Buffering ? $"buffering at {_bufferPercent}%" : "connecting") + ", so trying again");
+        Retry(_requestGen);
     }
 
     private void Fail(int gen, string message)
@@ -948,7 +999,7 @@ public sealed class PlayerService : ObservableObject, IDisposable
         NowPlaying = title;
         if (title != null && _currentStation != null)
         {
-            if (_library.IsInLibrary(_currentStation)) _library.AddHistory(_currentStation, title);
+            _library.AddHistory(_currentStation, title);
             TrackChanged?.Invoke(this, new TrackChangedEventArgs(_currentStation, title));
         }
     }

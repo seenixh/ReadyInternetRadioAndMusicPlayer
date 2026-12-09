@@ -8,8 +8,8 @@ namespace InternetRadio.Controls;
 /// <summary>
 /// The world map as a unit on the radio's panel, like the VU meters: the map in a dark window, and a column of keys
 /// beside it. ZOOM + and − zoom in and out, WORLD shows the whole world, MINE and ALL pick your stations or every
-/// station with a location. On the map itself, scroll to zoom, drag to move, hover over a dot to see what's on and
-/// click it to play.
+/// station with a location, and KEY opens the key beside the radio (its lamp lit while it's open). On the map itself, scroll to zoom,
+/// drag to move, hover over a dot to see what's on and click it to play.
 /// </summary>
 public sealed class MapDeck : FrameworkElement
 {
@@ -21,18 +21,20 @@ public sealed class MapDeck : FrameworkElement
     private static readonly Rect MapWindow = new(0, 0, 548, DeckHeight);
     private const double Inset = 5;
     private const double KeyColumn = 578; // the keys' center line
-    private static readonly Rect ZoomInKey = new(558, 24, 40, 26);
-    private static readonly Rect ZoomOutKey = new(558, 58, 40, 26);
-    private static readonly Rect WorldKey = new(558, 118, 40, 26);
-    private static readonly Rect MineKey = new(558, 190, 40, 26);
-    private static readonly Rect AllKey = new(558, 224, 40, 26);
+    private static readonly Rect ZoomInKey = new(558, 20, 40, 26);
+    private static readonly Rect ZoomOutKey = new(558, 52, 40, 26);
+    private static readonly Rect WorldKey = new(558, 104, 40, 26);
+    private static readonly Rect MineKey = new(558, 158, 40, 26);
+    private static readonly Rect AllKey = new(558, 190, 40, 26);
+    private static readonly Rect LegendKey = new(558, 244, 40, 26);
     private static readonly Color Lamp = Hex(0x46EE68);
 
-    private enum Key { None, ZoomIn, ZoomOut, World, Mine, All }
+    private enum Key { None, ZoomIn, ZoomOut, World, Mine, All, Legend }
 
     private static readonly (Key Key, Rect Rect)[] Keys =
     {
         (Key.ZoomIn, ZoomInKey), (Key.ZoomOut, ZoomOutKey), (Key.World, WorldKey), (Key.Mine, MineKey), (Key.All, AllKey),
+        (Key.Legend, LegendKey),
     };
 
     // ------------------------------------------------------------------ state
@@ -43,6 +45,7 @@ public sealed class MapDeck : FrameworkElement
     private readonly DrawingVisual _glass = new();
     private string _plateKey = VuTheme.All[0].Key;
     private bool _showsAll = true;
+    private bool _keyOpen;
     private Key _pressed;
     private double _pixelsPerDip = 1;
 
@@ -76,6 +79,25 @@ public sealed class MapDeck : FrameworkElement
 
     /// <summary>MINE or ALL was pressed: true for every station.</summary>
     public event EventHandler<bool>? SourceClicked;
+
+    /// <summary>KEY was pressed.</summary>
+    public event EventHandler? KeyClicked;
+
+    /// <summary>The key is open (the host shows it, beside the radio): KEY's lamp is lit.</summary>
+    public bool KeyOpen
+    {
+        get => _keyOpen;
+        set
+        {
+            if (_keyOpen == value) return;
+            _keyOpen = value;
+            if (IsLoaded) DrawKeys();
+            KeyOpenChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary><see cref="KeyOpen"/> changed.</summary>
+    public event EventHandler? KeyOpenChanged;
 
     /// <summary>The metal (one of <see cref="VuTheme.All"/>), so the keys and labels match the radio.</summary>
     public string PlateKey
@@ -155,6 +177,7 @@ public sealed class MapDeck : FrameworkElement
             case Key.World: Map.FitWorld(); break;
             case Key.Mine: SourceClicked?.Invoke(this, false); break;
             case Key.All: SourceClicked?.Invoke(this, true); break;
+            case Key.Legend: KeyClicked?.Invoke(this, EventArgs.Empty); break;
         }
     }
 
@@ -201,6 +224,7 @@ public sealed class MapDeck : FrameworkElement
             DrawCentered(dc, Text("ZOOM", 7.5, label), new Point(KeyColumn, ZoomInKey.Y - 9));
             DrawCentered(dc, Text("WORLD", 7.5, label), new Point(KeyColumn, WorldKey.Y - 9));
             DrawCentered(dc, Text("SHOW", 7.5, label), new Point(KeyColumn, MineKey.Y - 9));
+            DrawCentered(dc, Text("KEY", 7.5, label), new Point(KeyColumn, LegendKey.Y - 9));
         }
         using (var dc = _glass.RenderOpen())
         {
@@ -244,6 +268,16 @@ public sealed class MapDeck : FrameworkElement
                     DrawLamp(dc, new Point(r.X + 9, c.Y), lit);
                     var text = Text(key == Key.All ? "ALL" : "MINE", 7.5, ink);
                     dc.DrawText(text, new Point(r.X + 16 + (r.Width - 18 - text.Width) / 2, c.Y - text.Baseline * 0.65));
+                    break;
+                case Key.Legend:
+                    // Its lamp is lit while the key is open; beside it a little key: three dots, each with its line
+                    DrawLamp(dc, new Point(r.X + 9, c.Y), _keyOpen);
+                    for (int row = -1; row <= 1; row++)
+                    {
+                        double y = c.Y + row * 5;
+                        dc.DrawEllipse(ink, null, new Point(r.X + 19.5, y), 1.4, 1.4);
+                        dc.DrawRectangle(ink, null, new Rect(r.X + 23, y - 0.6, 10, 1.2));
+                    }
                     break;
             }
         }

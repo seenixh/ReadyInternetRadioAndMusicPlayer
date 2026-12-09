@@ -28,6 +28,9 @@ public partial class RadioWidget : Window, IRadioWidget
     private readonly Random _rng = new();
     private bool _allowClose;
     private Backlight? _backlight;
+
+    /// <summary>The grips that move the pieces up and down the stack.</summary>
+    private PieceMover? _mover;
     private bool _positioned;
     private double _eyeOpen = 1, _eyeGlow = 0.2, _flicker;
     private double _phase;
@@ -39,6 +42,9 @@ public partial class RadioWidget : Window, IRadioWidget
     public RadioWidget(WidgetViewModel vm)
     {
         InitializeComponent();
+        // The grips sit on each piece's left edge: the cabinet's rim, or the plate's border around a unit
+        _mover = new PieceMover(this, Root, 4, ApplyLayoutSettings, null, (WidgetUnits.MapKey, MapHost), (WidgetUnits.MetersKey, MeterHost),
+            (WidgetUnits.SpectrumKey, SpectrumHost), (WidgetUnits.EqualizerKey, EqualizerHost), (WidgetUnits.RadioKey, RadioPart));
         _vm = vm;
         _backlight = new Backlight(this, vm);
         RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
@@ -61,15 +67,22 @@ public partial class RadioWidget : Window, IRadioWidget
 
         vm.PropertyChanged += OnVmChanged;
         vm.Recorder.PropertyChanged += OnRecorderChanged;
+        ApplyPresetRows();
 
         Meters.GainSource = () => _vm.Player.OutputGain;
-        Meters.PowerClicked += (_, _) => _vm.Power();
         Meters.ModeClicked += (_, _) => WidgetMenu.ToggleMeterMode();
+        Meters.ColorChosen += (_, chosen) => WidgetMenu.SetVuColor(chosen.Part, Meters.ThemeKey, chosen.Spec);
+        Meters.CustomColorRequested += (_, part) => ColorWheelWindow.OpenVuColor(this, Meters.ThemeKey, part);
         Meters.IsActive = vm.Player.IsActive;
         Meters.AlbumColor = vm.Art.Accent;
         Spectrum.GainSource = () => _vm.Player.OutputGain;
         Spectrum.LookClicked += (_, _) => WidgetMenu.NextSpectrumLook();
         Spectrum.PatternClicked += (_, _) => WidgetMenu.NextSpectrumPattern();
+        WidgetUnits.AttachSpectrumGrab(this, Spectrum);
+        Spectrum.ColorsChosen += (_, spec) => WidgetMenu.SetSpectrumColors(Spectrum.LookKey, spec);
+        Spectrum.CustomColorsRequested += (_, _) => ColorWheelWindow.OpenBarColors(this, Spectrum.LookKey);
+        Spectrum.BackgroundChosen += (_, spec) => WidgetMenu.SetSpectrumBackground(Spectrum.LookKey, spec);
+        Spectrum.CustomBackgroundRequested += (_, _) => ColorWheelWindow.OpenBackground(this, Spectrum.LookKey);
         Spectrum.IsActive = vm.Player.IsActive;
         Spectrum.AlbumColor = vm.Art.Accent;
         Equalizer.State = vm.Player.Equalizer;
@@ -82,6 +95,11 @@ public partial class RadioWidget : Window, IRadioWidget
         ApplyLayoutSettings();
         ApplyFinish();
         PanelFinish.Changed += OnFinishChanged;
+        TitleBar.SizeChanged += (_, _) => ApplyTitleBar();
+        TitleBar.IsVisibleChanged += (_, _) => ApplyTitleBar();
+        MouseEnter += (_, _) => ShowTitleKeys();
+        MouseLeave += (_, _) => ShowTitleKeys();
+        TitleKeys.IsKeyboardFocusWithinChanged += (_, _) => ShowTitleKeys();
         RadioText.Watch();
         RadioText.Changed += OnTextColorChanged;
         ApplyTextColor();
@@ -137,6 +155,8 @@ public partial class RadioWidget : Window, IRadioWidget
         var lowest = pieces.Where(p => p.Visibility == Visibility.Visible).MaxBy(Grid.GetRow);
         RadioPart.Margin = new Thickness();
         if (lowest != null) lowest.Margin = new Thickness(0, lowest.Margin.Top, 0, FootDrop);
+        ApplyTitleBar();
+        _mover?.Sync();
         _backlight?.Refresh();
     }
 
@@ -144,7 +164,7 @@ public partial class RadioWidget : Window, IRadioWidget
     {
         WidgetPlacement.Place(this, 640, 370);
         WidgetPlacement.ReturnRadioToSpot(this);
-        WidgetPlacement.FitFirstShow(this, Root, ApplyLayoutSettings);
+        WidgetPlacement.FitFirstShow(this, Root);
         _positioned = true;
     }
 
@@ -256,14 +276,108 @@ public partial class RadioWidget : Window, IRadioWidget
         var label = own ? OwnLabel : Frozen(new SolidColorBrush(finish!.Label));
         VolumeLabel.Foreground = label;
         TuningLabel.Foreground = label;
+        ApplyTitleBar();
+    }
+
+    // ------------------------------------------------------------------ title bar
+
+    /// <summary>How round the pieces' corners are, and the cabinet's.</summary>
+    private const double PieceRound = VuMeterDeck.WindowRadius, CabinetRound = 34;
+
+    /// <summary>The height of the title bar's keys, the tallest thing on it, on screen.</summary>
+    private const double TitleContentHeight = 19;
+
+    /// <summary>
+    /// The title bar's keys show only while the pointer is over the radio (or one of them has the keyboard's focus), so
+    /// the vintage radio looks like a radio the rest of the time. They fade in and out.
+    /// </summary>
+    private void ShowTitleKeys()
+    {
+        bool show = IsMouseOver || TitleKeys.IsKeyboardFocusWithin;
+        TitleKeys.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 1 : 0, TimeSpan.FromMilliseconds(show ? 140 : 260)));
+    }
+
+    /// <summary>How far the title bar's lower edge lies over the top of the piece under it.</summary>
+    private const double TitleOverlap = 8;
+
+    /// <summary>The pieces' height on the radio: their plates are 640 by 330, shown 600 wide.</summary>
+    private const double PieceHeight = 330 * 600 / 640.0;
+
+    /// <summary>The cabinet's height, before it grows for a second row of preset buttons or up under the title bar.</summary>
+    private const double CabinetHeight = 330;
+
+    private static readonly Brush TitleGold = Frozen(new SolidColorBrush(Color.FromRgb(0xEB, 0xD4, 0x9C)));
+
+    /// <summary>The room the cabinet grows at the bottom for the second row of preset buttons.</summary>
+    private double _rowRoom;
+
+    /// <summary>
+    /// The title bar is the top of the topmost piece, so the two make one outline. On the radio's cabinet, the cabinet
+    /// itself reaches up under the bar, its wood or finish, rim, round corners and shadow all its own, and the bar's
+    /// name and keys lie on it. On a piece, the bar has a plate of its own: that piece's finish, shaded as the top of
+    /// its plate, with corners as round as its, and a shadow like its. The name takes the ink of what's under it on a
+    /// light finish, and stays gold on a dark one.
+    /// </summary>
+    private void ApplyTitleBar()
+    {
+        var pieces = new FrameworkElement[] { MapHost, MeterHost, SpectrumHost, EqualizerHost, RadioPart };
+        bool shown = TitleBar.Visibility == Visibility.Visible;
+        var top = shown ? pieces.Where(p => p.Visibility == Visibility.Visible).MinBy(Grid.GetRow) : null;
+        bool onCabinet = top == RadioPart;
+        double barHeight = TitleBar.ActualHeight > 1 ? TitleBar.ActualHeight : 32 / Math.Max(0.1, Scale.ScaleY);
+
+        double rise = onCabinet ? Math.Max(0, barHeight - TitleOverlap) : 0;
+        var up = new Thickness(0, -rise, 0, 0);
+        foreach (var part in new FrameworkElement[] { CabinetShadow, CabinetPlate, Cabinet })
+        {
+            part.Height = CabinetHeight + _rowRoom + rise;
+            part.Margin = up;
+        }
+        CabinetFace.Margin = new Thickness(22, 20 + rise, 22, 20);
+
+        var own = shown && !onCabinet ? Visibility.Visible : Visibility.Collapsed;
+        TitlePlate.Visibility = TitleShadow.Visibility = own;
+        double round = Math.Min(PieceRound, barHeight);
+        TitlePlate.ThemeKey = App.Instance.Settings.Current.VuMeterTheme;
+        TitlePlate.CornerRadius = round;
+        TitlePlate.Below = PieceHeight - TitleOverlap;
+        TitleShadow.CornerRadius = new CornerRadius(round, round, 0, 0);
+
+        // The name and the keys keep clear of the corners: on the cabinet's round ones they go in from the sides
+        double corner = onCabinet ? CabinetRound : round, scale = Math.Max(0.1, Scale.ScaleY);
+        double contentTop = Math.Max(0, (barHeight - TitleContentHeight / scale) / 2);
+        double inset = contentTop < corner ? (corner - Math.Sqrt(corner * corner - Math.Pow(corner - contentTop, 2))) * scale : 0;
+        TitleContent.Margin = new Thickness(Math.Max(12, inset + 10), 0, Math.Max(7, inset + 8), 0);
+
+        var finish = PanelFinish.Current;
+        var plate = !onCabinet ? VuMeterDeck.PlateFor(VuTheme.Find(TitlePlate.ThemeKey).Plate)
+            : finish == null || finish.Key == PanelFinish.CabinetKey ? null : finish.Plate;
+        TitleText.Foreground = plate is { Light: true } ? Frozen(new SolidColorBrush(plate.Label)) : TitleGold;
     }
 
     // ------------------------------------------------------------------ view-model sync
+
+    /// <summary>
+    /// The second row of preset buttons goes under the first, in room the cabinet grows at the bottom for it: the first
+    /// row stays under the piano keys, level with the knobs' names.
+    /// </summary>
+    private void ApplyPresetRows()
+    {
+        const double rowRoom = 18; // a button and the gap above it
+        bool two = _vm.SecondPresetRow;
+        _rowRoom = two ? rowRoom : 0;
+        ControlsGrid.Margin = new Thickness(0, 8, 0, two ? rowRoom : 0);
+        PresetRow.Margin = new Thickness(0, 0, 0, two ? 4 - rowRoom : 4);
+        ApplyTitleBar();
+    }
 
     private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
     {
         switch (e.PropertyName)
         {
+            case nameof(WidgetViewModel.SecondPresetRow):
+                ApplyPresetRows();
+                break;
             case nameof(WidgetViewModel.NeedlePosition):
                 var anim = new DoubleAnimation(_vm.NeedlePosition, TimeSpan.FromMilliseconds(_vm.IsTuning ? 180 : 420))
                 {
@@ -546,6 +660,14 @@ public partial class RadioWidget : Window, IRadioWidget
             case Key.E: WidgetMenu.ToggleEqualizer(); break;
             case Key.W: WidgetMenu.ToggleMap(); break;
             case Key.L: Backlight.Toggle(); break;
+            case Key.T when Meters.IsVisible: WidgetMenu.ToggleMeterMode(); break;
+            case Key.A when Spectrum.IsVisible: WidgetMenu.NextSpectrumLook(); break;
+            case Key.P when Spectrum.IsVisible: WidgetMenu.NextSpectrumPattern(); break;
+            case Key.I when Equalizer.IsVisible: Equalizer.ToggleIn(); break;
+            case Key.Q when Equalizer.IsVisible: Equalizer.NextPreset(); break;
+            // The preset buttons
+            case >= Key.D1 and <= Key.D6: _vm.PressPresetKey(e.Key - Key.D1 + 1, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); break;
+            case >= Key.NumPad1 and <= Key.NumPad6: _vm.PressPresetKey(e.Key - Key.NumPad1 + 1, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); break;
             default: return;
         }
         e.Handled = true;
@@ -558,6 +680,11 @@ public partial class RadioWidget : Window, IRadioWidget
     private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
     private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
     private void Like_Click(object sender, RoutedEventArgs e) => _vm.ToggleLike();
+
+    private void Preset_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is PresetKey key) _vm.PressPreset(key.Number);
+    }
     /// <summary>The menu button in the corner: keeping the radio on top, the units on it, the library and hiding it.</summary>
     private void MenuButton_Click(object sender, RoutedEventArgs e)
     {

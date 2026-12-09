@@ -1,6 +1,7 @@
 <UserControl x:Class="InternetRadio.Views.LikedView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:infra="clr-namespace:InternetRadio.Infrastructure"
              xmlns:controls="clr-namespace:InternetRadio.Controls">
     <Grid>
         <Grid.RowDefinitions>
@@ -30,7 +31,7 @@
             <Button Style="{StaticResource ToolButton}" Tag="&#xEA92;" Content="Remove" Command="{Binding RemoveCommand}" DockPanel.Dock="Right" />
         </DockPanel>
 
-        <DataGrid Grid.Row="2" ItemsSource="{Binding View}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True"
+        <DataGrid infra:ColumnMemory.Key="liked-songs" infra:ColumnMemory.TieBreak="Time" Grid.Row="2" ItemsSource="{Binding View}" SelectedItem="{Binding Selected}" AutoGenerateColumns="False" IsReadOnly="True"
                   SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" RowHeight="48"
                   Background="Transparent" BorderThickness="0" VirtualizingPanel.VirtualizationMode="Recycling"
                   MouseDoubleClick="Grid_MouseDoubleClick" PreviewKeyDown="Grid_PreviewKeyDown">

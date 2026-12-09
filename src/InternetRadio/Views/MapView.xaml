@@ -100,23 +100,110 @@
                 <ProgressBar Height="3" VerticalAlignment="Top" IsIndeterminate="True" Margin="1,1,1,0"
                              Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
 
-                <!-- Legend and credits -->
-                <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="10,5" CornerRadius="6"
-                        Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" Opacity="0.92" IsHitTestVisible="False">
-                    <StackPanel Orientation="Horizontal">
-                        <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
-                        <TextBlock Text="Yours" Style="{StaticResource LegendText}" />
-                        <Ellipse Width="8" Height="8" Fill="#2BB3A4" VerticalAlignment="Center"
-                                 Visibility="{Binding ShowsDirectory, Converter={StaticResource BoolToVis}}" />
-                        <TextBlock Text="Directory" Style="{StaticResource LegendText}"
-                                   Visibility="{Binding ShowsDirectory, Converter={StaticResource BoolToVis}}" />
-                        <Ellipse Width="8" Height="8" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="1.5" VerticalAlignment="Center" />
-                        <TextBlock Text="Country only" Style="{StaticResource LegendText}" />
+                <!-- The key: a button that shows while the mouse is over the map, and the key it opens (open until closed) -->
+                <Button HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Command="{Binding ToggleKeyCommand}"
+                        ToolTip="What the dots mean, and marking the stations you click" AutomationProperties.Name="Map key">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource MapButton}">
+                            <Setter Property="Width" Value="Auto" />
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsMouseOver, ElementName=MapFrame}" Value="True" />
+                                        <Condition Binding="{Binding KeyOpen}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <StackPanel Orientation="Horizontal" Margin="12,0,15,0">
+                        <TextBlock Text="&#xE946;" FontFamily="{StaticResource IconFont}" FontSize="14" VerticalAlignment="Center" />
+                        <TextBlock Text="Key" FontFamily="Segoe UI" FontSize="12.5" Margin="7,0,0,1" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="10" Padding="14,10,14,12" CornerRadius="8" Width="372"
+                        Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" Visibility="{Binding KeyOpen, Converter={StaticResource BoolToVis}}"
+                        AutomationProperties.Name="Map key">
+                    <StackPanel>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" FontSize="10" Width="26" Height="26"
+                                    Margin="0,-4,-6,0" Command="{Binding ToggleKeyCommand}" ToolTip="Close the key" AutomationProperties.Name="Close the key" />
+                            <TextBlock Text="Key" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+                        </DockPanel>
+
+                        <!-- What the dots mean -->
+                        <Grid Margin="0,8,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="26" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid.Resources>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource LegendText}">
+                                    <Setter Property="Margin" Value="4,3,0,3" />
+                                    <Setter Property="TextWrapping" Value="Wrap" />
+                                    <Setter Property="Grid.Column" Value="1" />
+                                </Style>
+                            </Grid.Resources>
+
+                            <Ellipse Width="10" Height="10" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                            <TextBlock Text="Your stations, where they are" />
+
+                            <Ellipse Grid.Row="1" Width="10" Height="10" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="2" />
+                            <TextBlock Grid.Row="1" Text="Your stations the directory has no place for, in the middle of their country" />
+
+                            <Ellipse Grid.Row="2" Width="10" Height="10" Fill="#2BB3A4" />
+                            <TextBlock Grid.Row="2" Text="Other stations from the directory (with Every station)" />
+
+                            <Grid Grid.Row="3" Width="20" Height="20">
+                                <Ellipse Width="20" Height="20" Fill="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0.28" />
+                                <Ellipse Width="15" Height="15" Stroke="{DynamicResource AccentFillColorDefaultBrush}" StrokeThickness="1.6" />
+                                <Ellipse Width="8" Height="8" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                            </Grid>
+                            <TextBlock Grid.Row="3" Text="Playing now (click it again to stop)" />
+
+                            <Grid Grid.Row="4" Width="18" Height="18">
+                                <Grid Visibility="{Binding MarkWithLine, Converter={StaticResource BoolToVis}}">
+                                    <Ellipse Width="10" Height="10" Fill="{DynamicResource AccentFillColorDefaultBrush}" />
+                                    <Line X1="3" Y1="15" X2="15" Y2="3" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="2"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                </Grid>
+                                <Ellipse Width="10" Height="10" Fill="#9775F2" Visibility="{Binding MarkWithColor, Converter={StaticResource BoolToVis}}" />
+                            </Grid>
+                            <TextBlock Grid.Row="4" Text="Clicked before" />
+                        </Grid>
+
+                        <!-- Marking the dots clicked -->
+                        <Border Height="1" Margin="0,8,0,8" Background="{DynamicResource CardStrokeColorDefaultBrush}" />
+                        <TextBlock Text="{Binding MarkCounts}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
+                        <CheckBox Content="Mark the dots I click" IsChecked="{Binding MarkClicked}" Margin="0,6,0,2"
+                                  ToolTip="Off, clicking a dot leaves no mark. The marks already made stay until you clear them." />
+                        <RadioButton Content="With a line through the dot" GroupName="MapMarkStyle" IsChecked="{Binding MarkWithLine}" Margin="24,2,0,2"
+                                     IsEnabled="{Binding MarkClicked}" />
+                        <RadioButton Content="By changing the dot's color" GroupName="MapMarkStyle" IsChecked="{Binding MarkWithColor}" Margin="24,2,0,2"
+                                     IsEnabled="{Binding MarkClicked}" />
+                        <CheckBox Content="Hide all marks" IsChecked="{Binding MarksHidden}" Margin="0,4,0,2"
+                                  ToolTip="The marks are kept, but every dot shows as not clicked until you turn this off." />
+                        <Button Style="{StaticResource SoftButton}" Tag="&#xE894;" Content="Clear all marks" HorizontalAlignment="Left" Margin="0,8,0,0"
+                                Command="{Binding ClearMarksCommand}" ToolTip="Show every dot as not clicked yet" />
+
                         <TextBlock Text="Hover over a dot to see what's on · click to play · scroll to zoom · drag to move · right-click for more"
-                                   Style="{StaticResource LegendText}" Margin="4,0,0,0"
+                                   Style="{StaticResource LegendText}" Margin="0,10,0,0" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
                     </StackPanel>
                 </Border>
+
+                <!-- Credits -->
                 <TextBlock HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,6" FontSize="10.5" IsHitTestVisible="False"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="Map: Natural Earth · Stations: Radio Browser" />
             </Grid>

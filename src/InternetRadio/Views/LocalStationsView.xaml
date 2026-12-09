@@ -1,6 +1,7 @@
 <UserControl x:Class="InternetRadio.Views.LocalStationsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:infra="clr-namespace:InternetRadio.Infrastructure"
              xmlns:controls="clr-namespace:InternetRadio.Controls"
              xmlns:local="clr-namespace:InternetRadio.Views">
     <Grid>
@@ -46,10 +47,10 @@
         </DockPanel>
 
         <!-- Stations -->
-        <DataGrid x:Name="Grid" Grid.Row="3" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
+        <DataGrid infra:ColumnMemory.Key="local-stations" x:Name="Grid" Grid.Row="3" ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}"
                   AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionUnit="FullRow"
                   HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" CanUserDeleteRows="False"
-                  CanUserResizeRows="False" CanUserReorderColumns="False" RowHeight="46"
+                  CanUserResizeRows="False" CanUserReorderColumns="True" RowHeight="46"
                   Background="Transparent" BorderThickness="0"
                   VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
                   MouseDoubleClick="Grid_MouseDoubleClick" PreviewKeyDown="Grid_PreviewKeyDown">
@@ -65,7 +66,7 @@
                 </ContextMenu>
             </DataGrid.ContextMenu>
             <DataGrid.Columns>
-                <DataGridTemplateColumn Width="56" CanUserSort="False" CanUserResize="False">
+                <DataGridTemplateColumn Width="56" CanUserSort="False" CanUserResize="False" infra:ColumnMemory.Name="Logo">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <controls:StationLogo Width="36" Height="36" CornerRadius="6" Url="{Binding FaviconUrl}" Text="{Binding Name}"

@@ -4,6 +4,9 @@
                     xmlns:controls="clr-namespace:InternetRadio.Controls">
 
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <!-- The power symbol (a ring open at the top, and a stem), drawn rather than taken from the icon font: at the radio's
+         smaller sizes the font's glyph snaps to the pixels and comes out boxy and jagged. Stretch it into the key's size. -->
+    <Geometry x:Key="PowerSymbol">M 9.214,3.17 A 5,5 0 1 1 2.786,3.17 M 6,1 L 6,6.5</Geometry>
 
     <!-- Star ratings: the empty part of the stars in the theme's soft text color -->
     <Style TargetType="controls:StarRating">

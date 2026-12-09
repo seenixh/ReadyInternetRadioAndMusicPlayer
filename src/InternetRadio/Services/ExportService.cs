@@ -287,11 +287,12 @@ public sealed class ExportService
     /// At startup, before anything loads: an import waiting from last time takes the place of the data, which is put
     /// aside in a "Before import" folder first.
     /// </summary>
-    public static void ApplyPendingImport()
+    /// <returns>An import was put in place.</returns>
+    public static bool ApplyPendingImport()
     {
         var data = AppPaths.DataDir;
         var pending = Path.Combine(data, PendingDirName);
-        if (!Directory.Exists(pending)) return;
+        if (!Directory.Exists(pending)) return false;
         try
         {
             var aside = Path.Combine(data, $"{BeforeImportPrefix}{DateTime.Now:yyyy-MM-dd HHmmss}");
@@ -316,10 +317,12 @@ public sealed class ExportService
             }
             Directory.Delete(pending, true);
             Log.Info($"Imported an export; the data from before is in \"{Path.GetFileName(aside)}\"");
+            return true;
         }
         catch (Exception ex)
         {
             Log.Error("Applying an import failed", ex);
+            return false;
         }
     }
 }

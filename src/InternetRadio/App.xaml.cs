@@ -30,6 +30,7 @@ public partial class App : Application
 
     public SettingsService Settings { get; private set; } = null!;
     public LibraryService Library { get; private set; } = null!;
+    public StationPresetsService Presets { get; private set; } = null!;
     public MusicLibraryService Music { get; private set; } = null!;
     public RadioBrowserClient Directory { get; private set; } = null!;
     public PlayerService Player { get; private set; } = null!;
@@ -47,6 +48,7 @@ public partial class App : Application
     public LikedSongsService Liked { get; private set; } = null!;
     public RecordingScheduler Scheduler { get; private set; } = null!;
     public StationMapService StationMap { get; private set; } = null!;
+    public MapMarksService MapMarks { get; private set; } = null!;
     public StationSongProbe SongProbe { get; private set; } = null!;
     public VisualizerService Visualizer { get; private set; } = null!;
     public TrayService? Tray { get; private set; }
@@ -96,15 +98,22 @@ public partial class App : Application
         base.OnStartup(e);
 
         // An export imported last time takes the place of the data before any of it loads
-        ExportService.ApplyPendingImport();
+        bool imported = ExportService.ApplyPendingImport();
         Settings = new SettingsService();
         Settings.Load();
+        Infrastructure.Clock.Use24Hour = Settings.Current.Use24HourClock;
+        // "Start with Windows" is kept by Windows, not in the app's files: an import sets it the way the export had it
+        if (imported) StartupRegistration.Set(Settings.Current.StartWithWindows);
         bool updatedToModes = SettleWidgetMode();
         ApplyTheme(Settings.Current.Theme);
         Controls.PanelFinish.Use(Settings.Current.PanelFinish);
 
         Library = new LibraryService();
         Library.Load();
+        // A deleted list's column sort goes with it
+        foreach (string key in Settings.Current.ColumnSorts.Keys.Where(k => k.StartsWith(ViewModels.LibraryPageViewModel.ListSortKey(""), StringComparison.Ordinal)).ToList())
+            if (!Library.Lists.Any(l => ViewModels.LibraryPageViewModel.ListSortKey(l.Id) == key)) Settings.Current.ColumnSorts.Remove(key);
+        Presets = new StationPresetsService(Settings, Library);
         Music = new MusicLibraryService();
         Music.Load();
 
@@ -134,6 +143,8 @@ public partial class App : Application
         Local = new LocalStationsService(Directory, Library, Weather, Settings);
         Local.Load();
         Player.FindStation = id => Weather.Find(id) ?? Local.Find(id) ?? Music.FindStation(id);
+        // Recently played keeps stations that aren't in the library, but not the weather band's
+        Library.KeepsPlayOf = s => Weather.Find(s.Id) == null;
         AlbumArt = new AlbumArtService(Player, Settings, Http) { LocalArt = Music.GetCoverAsync };
         Leveler = new VolumeLeveler(Player, Settings);
         Liked = new LikedSongsService(Player, AlbumArt);
@@ -146,6 +157,9 @@ public partial class App : Application
         StationRatings.Changed += (_, _) => ShowStationRatings();
         Scheduler = new RecordingScheduler(Http, Settings, Player);
         StationMap = new StationMapService(Library, Directory);
+        if (_fillMapOnFirstRun) _ = FillMapAsync();
+        MapMarks = new MapMarksService(Settings);
+        MapMarks.Load();
         SongProbe = new StationSongProbe(Http, Player);
         Visualizer = new VisualizerService(Settings);
         Visualizer.OutputGain = () => Player.OutputGain;
@@ -249,8 +263,27 @@ public partial class App : Application
     /// <summary>Widget mode was turned on or off.</summary>
     public event EventHandler? WidgetModeChanged;
 
-    /// <summary>Set on a new install: the radio shrinks to fit the screen, if it has to, and opens in the middle of it.</summary>
+    /// <summary>Set on a new install: the radio is sized to the screen and opens in the middle of it.</summary>
     private bool _fitRadioOnFirstShow;
+
+    /// <summary>Set on a new install: every station in the directory goes on the world maps right away.</summary>
+    private bool _fillMapOnFirstRun;
+
+    /// <summary>
+    /// A new install fetches every station with a location from the directory as it starts, for the world maps (the
+    /// radio's and the library's) and for the power key's first station, so they're there without waiting.
+    /// </summary>
+    private async Task FillMapAsync()
+    {
+        try
+        {
+            await StationMap.LoadAsync(everyStation: true, refresh: false);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Filling the world map on a new install failed", ex);
+        }
+    }
 
     /// <summary>The radio asks this once it's on screen; true only the first time on a new install.</summary>
     public bool TakeFirstShowFit()
@@ -262,8 +295,9 @@ public partial class App : Application
 
     /// <summary>
     /// Settles widget mode the first time this version runs. A new install starts in app mode, with the modern radio
-    /// and all its units showing (world map, VU meters, spectrum analyzer and equalizer); an update keeps the widget it
-    /// had. True when it's an update, so the app can say what's new.
+    /// and all its units showing (world map, VU meters, spectrum analyzer and equalizer), sized to the screen once it's
+    /// on it, and both world maps showing every station in the directory, fetched as the app starts; an update keeps
+    /// the widget it had. True when it's an update, so the app can say what's new.
     /// </summary>
     private bool SettleWidgetMode()
     {
@@ -274,11 +308,15 @@ public partial class App : Application
         if (!update)
         {
             s.WidgetStyle = "Modern";
+            // Medium to start with: once the radio is on screen, it's sized to the screen
+            s.WidgetScale = 0.9;
             s.WidgetMap = s.VuMeters = s.SpectrumAnalyzer = s.EqualizerUnit = true;
             s.WidgetVisible = true;
             // A main window isn't kept over every other window
             s.WidgetTopmost = false;
+            s.MapSource = s.WidgetMapSource = ViewModels.MapPageViewModel.DirectorySource;
             _fitRadioOnFirstShow = true;
+            _fillMapOnFirstRun = true;
         }
         Settings.Save();
         return update;
@@ -370,6 +408,13 @@ public partial class App : Application
         MainViewModel?.Navigate(ViewModels.SectionKind.Local);
     }
 
+    /// <summary>Opens the library on the Favorites page (from a preset button's list of favorites).</summary>
+    public void ShowFavoritesPage()
+    {
+        ShowMainWindow();
+        MainViewModel?.Navigate(ViewModels.SectionKind.Favorites);
+    }
+
     /// <summary>Main window was closed by the user.</summary>
     public void OnMainWindowClosed()
     {
@@ -427,6 +472,15 @@ public partial class App : Application
     {
         if (IsWidgetVisible) HideWidget();
         else ShowWidget();
+    }
+
+    /// <summary>The time format changed in Settings: everything showing a time of day shows it the new way.</summary>
+    public void RefreshTimes()
+    {
+        foreach (var entry in Library.History) entry.RefreshTime();
+        foreach (var song in Liked.Songs) song.RefreshTime();
+        Alerts.RefreshTimes();
+        Alarm.Refresh();
     }
 
     public void RefreshWidgetLayout() => (_widget as IRadioWidget)?.ApplyLayoutSettings();
@@ -496,6 +550,7 @@ public partial class App : Application
         Liked?.SaveNow();
         Ratings?.SaveNow();
         StationRatings?.SaveNow();
+        MapMarks?.SaveNow();
     }
 
     /// <summary>Closes the app and starts it again (after an import, so the imported data loads).</summary>
@@ -551,6 +606,7 @@ public partial class App : Application
                 Liked?.SaveNow();
                 Ratings?.SaveNow();
                 StationRatings?.SaveNow();
+                MapMarks?.SaveNow();
                 Tray?.Dispose();
             }
             catch { }
@@ -592,7 +648,8 @@ public partial class App : Application
         var text = ex is HttpRequestException or TaskCanceledException or NotSupportedException or InvalidOperationException
             ? ex.Message
             : $"{message}.\n\n{ex.Message}";
-        MessageBox.Show(text, AppName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        if (Current?.Dispatcher is not { } ui) return;
+        ui.Invoke(() => Dialogs.Message(Dialogs.Owner, AppName, text, Dialogs.WarningIcon, ["OK"]));
     }
 
     private static HttpClient CreateHttpClient()

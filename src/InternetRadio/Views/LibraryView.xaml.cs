@@ -1,8 +1,10 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using InternetRadio.Infrastructure;
 using InternetRadio.Models;
 using InternetRadio.ViewModels;
 
@@ -15,7 +17,21 @@ public partial class LibraryView : UserControl
     public LibraryView()
     {
         InitializeComponent();
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is LibraryPageViewModel old) old.PropertyChanged -= OnVmChanged;
+            if (e.NewValue is LibraryPageViewModel vm) vm.PropertyChanged += OnVmChanged;
+            ShowLibraryColumn();
+        };
     }
+
+    private void OnVmChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LibraryPageViewModel.ShowsLibrary)) ShowLibraryColumn();
+    }
+
+    /// <summary>The Library column shows on Recently played and Most played, the pages with stations that aren't in the library.</summary>
+    private void ShowLibraryColumn() => ColumnMemory.SetOffered(LibraryColumn, Vm?.ShowsLibrary == true);
 
     private LibraryPageViewModel? Vm => DataContext as LibraryPageViewModel;
 
@@ -45,7 +61,9 @@ public partial class LibraryView : UserControl
                 e.Handled = true;
                 break;
             case Key.Delete:
-                Vm.DeleteCommand.Execute(null);
+                // On Recently played, a station that isn't in the library is taken off the list instead
+                if (Vm.DeleteCommand.CanExecute(null)) Vm.DeleteCommand.Execute(null);
+                else if (Vm.ForgetPlaysCommand.CanExecute(null)) Vm.ForgetPlaysCommand.Execute(null);
                 e.Handled = true;
                 break;
         }

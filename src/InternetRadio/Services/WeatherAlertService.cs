@@ -58,7 +58,7 @@ public sealed class WeatherAlert
         {
             if (Ends is not { } ends) return "until further notice";
             var local = ends.LocalDateTime;
-            string time = local.ToString("t", CultureInfo.CurrentCulture);
+            string time = Clock.Time(local);
             if (local.Date == DateTime.Today) return $"until {time}";
             if (local.Date == DateTime.Today.AddDays(1)) return $"until tomorrow at {time}";
             return $"until {local.ToString("dddd", CultureInfo.CurrentCulture)} at {time}";
@@ -192,7 +192,7 @@ public sealed class WeatherAlertService : ObservableObject
             if (!IsCovered) return "Weather alerts come from the US National Weather Service, so they're only for the United States.";
             if (Point == null) return "Set your area by ZIP code, or with Use my location, on the Local weather page to get alerts.";
             if (_checked == null) return _error != null ? $"Couldn't check for alerts: {_error}." : "Checking for weather alerts…";
-            string when = _checked.Value.ToString("t", CultureInfo.CurrentCulture);
+            string when = Clock.Time(_checked.Value);
             if (_error != null) return $"Couldn't check for alerts: {_error}. Last checked at {when}.";
             return _shown.Count switch
             {
@@ -432,6 +432,14 @@ public sealed class WeatherAlertService : ObservableObject
         foreach (var alert in arrived) Remember(_announced, alert);
         Raise();
         if (arrived.Count > 0) Arrived?.Invoke(this, arrived);
+    }
+
+    /// <summary>The time format changed: the alerts and the status show their times again.</summary>
+    public void RefreshTimes()
+    {
+        _shown = _shown.ToList();
+        OnPropertyChanged(nameof(Alerts));
+        OnPropertyChanged(nameof(Status));
     }
 
     private void Raise()

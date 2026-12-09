@@ -1,30 +1,91 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using InternetRadio.Models;
 
 namespace InternetRadio.Views;
 
 public static class Dialogs
 {
-    private static Window? Owner =>
+    public const string InfoIcon = "\uE946", QuestionIcon = "\uE9CE", WarningIcon = "\uE7BA";
+
+    internal static Window? Owner =>
         Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsVisible && w is not RadioWidget)
         ?? Application.Current.Windows.OfType<MainWindow>().FirstOrDefault(w => w.IsVisible);
 
-    public static bool Confirm(string message, string title)
-    {
-        var owner = Owner;
-        var result = owner != null
-            ? MessageBox.Show(owner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No)
-            : MessageBox.Show(message, title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
-        return result == MessageBoxResult.Yes;
-    }
+    /// <summary>Asks a yes-or-no question; No is the default, so Enter doesn't remove or replace anything by accident.</summary>
+    public static bool Confirm(string message, string title) =>
+        Message(Owner, title, message, QuestionIcon, ["Yes", "No"], defaultButton: 1) == 0;
 
-    public static void Info(string message)
+    public static void Info(string message) => Message(Owner, App.AppName, message, InfoIcon, ["OK"]);
+
+    /// <summary>
+    /// A message in the app's own look, light or dark like its other windows, in place of the plain Windows message
+    /// box. A message in paragraphs leads with its first one. Enter picks <paramref name="defaultButton"/>; Esc, or
+    /// closing the window, picks the last button. Returns the index of the button picked.
+    /// </summary>
+    public static int Message(Window? owner, string title, string message, string icon, string[] buttons, int defaultButton = 0)
     {
-        var owner = Owner;
-        if (owner != null) MessageBox.Show(owner, message, App.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
-        else MessageBox.Show(message, App.AppName, MessageBoxButton.OK, MessageBoxImage.Information);
+        if (owner is { IsVisible: false }) owner = null;
+        var glyph = new TextBlock
+        {
+            Text = icon, FontSize = 30, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 18, 0),
+            FontFamily = (FontFamily)Application.Current.FindResource("IconFont"),
+        };
+        glyph.SetResourceReference(TextBlock.ForegroundProperty, "AccentTextFillColorPrimaryBrush");
+
+        var text = new StackPanel { MaxWidth = 380 };
+        var paragraphs = message.Split("\n\n", 2);
+        text.Children.Add(new TextBlock
+        {
+            Text = paragraphs[0], TextWrapping = TextWrapping.Wrap, FontSize = paragraphs.Length > 1 ? 15 : 14,
+            FontWeight = paragraphs.Length > 1 ? FontWeights.SemiBold : FontWeights.Normal,
+        });
+        if (paragraphs.Length > 1)
+            text.Children.Add(new TextBlock { Text = paragraphs[1], TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+
+        var body = new DockPanel { Margin = new Thickness(0, 0, 0, 22) };
+        DockPanel.SetDock(glyph, Dock.Left);
+        body.Children.Add(glyph);
+        body.Children.Add(text);
+
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var panel = new StackPanel { Margin = new Thickness(24, 22, 24, 20), MinWidth = 300 };
+        panel.Children.Add(body);
+        panel.Children.Add(row);
+
+        var window = new Window
+        {
+            Title = title,
+            Content = panel,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            Owner = owner,
+            WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
+        };
+        int picked = buttons.Length - 1;
+        Button? focus = null;
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            int index = i;
+            var button = new Button
+            {
+                Content = buttons[i], MinWidth = 96, Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0),
+                IsDefault = i == defaultButton, IsCancel = i == buttons.Length - 1,
+            };
+            button.Click += (_, _) =>
+            {
+                picked = index;
+                window.DialogResult = true;
+            };
+            if (i == defaultButton) focus = button;
+            row.Children.Add(button);
+        }
+        window.Loaded += (_, _) => focus?.Focus();
+        window.ShowDialog();
+        return picked;
     }
 
     /// <summary>Asks for a line of text. Returns null when canceled.</summary>

@@ -36,6 +36,12 @@ public sealed class MapStation
     /// <summary>The library's copy, when the station is in the library.</summary>
     public Station? Saved { get; set; }
 
+    private string? _markId, _markUrl;
+    /// <summary>What the map's marks know the station by: its directory ID (see MapMarksService).</summary>
+    internal string? MarkId => string.IsNullOrWhiteSpace(DirectoryId) ? null : _markId ??= "id:" + DirectoryId.Trim().ToLowerInvariant();
+    /// <summary>…and its stream, for stations the directory doesn't know.</summary>
+    internal string? MarkUrl => string.IsNullOrWhiteSpace(StreamUrl) ? null : _markUrl ??= "url:" + StreamUrl.Trim().TrimEnd('/').ToLowerInvariant();
+
     public bool InLibrary => Saved != null;
     public string Place => string.Join(", ", new[] { State, Country }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()).Distinct());
     public string Details

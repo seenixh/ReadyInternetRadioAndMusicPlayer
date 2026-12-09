@@ -7,11 +7,15 @@ using InternetRadio.Models;
 namespace InternetRadio.Services;
 
 /// <summary>
-/// The user's collection: stations, lists and song history. All members must be used on the UI thread.
+/// The user's collection: stations, lists and song history, and the stations played that aren't in the library. All
+/// members must be used on the UI thread.
 /// </summary>
 public sealed class LibraryService
 {
     public const int MaxHistory = 2000;
+
+    /// <summary>How many stations that aren't in the library Recently played keeps; the ones played longest ago go first.</summary>
+    public const int MaxPlayed = 200;
 
     private readonly Dictionary<string, Station> _byId = new();
     private readonly Dictionary<string, Station> _byUrl = new(StringComparer.OrdinalIgnoreCase);
@@ -33,6 +37,21 @@ public sealed class LibraryService
     public BulkObservableCollection<Station> Stations { get; } = new();
     public ObservableCollection<StationList> Lists { get; } = new();
     public BulkObservableCollection<TrackHistoryEntry> History { get; } = new();
+
+    /// <summary>
+    /// Stations played that aren't in the library, with when they were last played and how often, for Recently played
+    /// and Most played. A station that joins the library takes its plays with it; one removed from it comes back here.
+    /// </summary>
+    public BulkObservableCollection<Station> Played { get; } = new();
+
+    /// <summary>A play was counted, or plays were forgotten: Recently played and Most played change.</summary>
+    public event EventHandler? PlaysChanged;
+
+    /// <summary>
+    /// Whether to keep the play of a station that isn't in the library, and the songs heard on a station (the app leaves
+    /// out the weather band's).
+    /// </summary>
+    public Func<Station, bool>? KeepsPlayOf { get; set; }
 
     /// <summary>Stations were added, removed or edited.</summary>
     public event EventHandler? StationsChanged;
@@ -59,10 +78,23 @@ public sealed class LibraryService
                 if (string.IsNullOrWhiteSpace(s.Id) || _byId.ContainsKey(s.Id)) s.Id = Guid.NewGuid().ToString("N");
                 if (_byUrl.ContainsKey(NormalizeUrl(s.StreamUrl))) continue;
                 Index(s);
+                s.InLibrary = true;
                 s.PropertyChanged += OnStationPropertyChanged;
                 stations.Add(s);
             }
             Stations.ReplaceAll(stations);
+
+            var played = new List<Station>();
+            foreach (var s in data.Played)
+            {
+                if (string.IsNullOrWhiteSpace(s.StreamUrl) || (s.LastPlayed == null && s.PlayCount == 0)) continue;
+                if (FindExisting(s.RadioBrowserId, s.StreamUrl) != null || played.Any(p => SameStation(p, s))) continue;
+                if (string.IsNullOrWhiteSpace(s.Id) || _byId.ContainsKey(s.Id) || played.Any(p => p.Id == s.Id)) s.Id = Guid.NewGuid().ToString("N");
+                s.IsFavorite = false;
+                s.PropertyChanged += OnStationPropertyChanged;
+                played.Add(s);
+            }
+            Played.ReplaceAll(played.OrderByDescending(s => s.LastPlayed).Take(MaxPlayed));
 
             foreach (var list in data.Lists)
             {
@@ -72,6 +104,7 @@ public sealed class LibraryService
             }
 
             History.ReplaceAll(data.History.OrderByDescending(h => h.Time).Take(MaxHistory));
+            MarkHistory();
         }
         finally
         {
@@ -91,6 +124,7 @@ public sealed class LibraryService
         Stations = Stations.ToList(),
         Lists = Lists.Select(l => new StationList { Id = l.Id, Name = l.Name, StationIds = l.StationIds.ToList() }).ToList(),
         History = History.ToList(),
+        Played = Played.ToList(),
     };
 
     private void SaveInBackground()
@@ -151,6 +185,7 @@ public sealed class LibraryService
         switch (e.PropertyName)
         {
             case nameof(Station.IsCurrent):
+            case nameof(Station.InLibrary):
             case nameof(Station.Initials):
             case nameof(Station.TagsDisplay):
             case nameof(Station.PrimaryGenre):
@@ -171,6 +206,7 @@ public sealed class LibraryService
     {
         var added = new List<Station>();
         var forList = new List<Station>();
+        bool tookPlays = false;
         foreach (var s in stations)
         {
             if (string.IsNullOrWhiteSpace(s.StreamUrl)) continue;
@@ -182,7 +218,9 @@ public sealed class LibraryService
             }
             if (string.IsNullOrWhiteSpace(s.Id) || _byId.ContainsKey(s.Id)) s.Id = Guid.NewGuid().ToString("N");
             if (string.IsNullOrWhiteSpace(s.Name)) s.Name = s.StreamUrl;
+            tookPlays |= TakePlays(s);
             Index(s);
+            s.InLibrary = true;
             s.PropertyChanged += OnStationPropertyChanged;
             added.Add(s);
             forList.Add(s);
@@ -195,10 +233,23 @@ public sealed class LibraryService
 
         if (added.Count > 0)
         {
+            MarkHistory();
             StationsChanged?.Invoke(this, EventArgs.Empty);
+            if (tookPlays) PlaysChanged?.Invoke(this, EventArgs.Empty);
             ScheduleSave();
         }
         return added.Count;
+    }
+
+    /// <summary>
+    /// The library's copies of these stations, adding the ones that aren't in it first (they keep their plays): for
+    /// what only a station in the library can have, such as a place in a list, a preset button or a favorite's star.
+    /// </summary>
+    public List<Station> Adopt(IEnumerable<Station> stations)
+    {
+        var list = stations.Where(s => !s.IsLocal).ToList();
+        AddStations(list.Where(s => !IsInLibrary(s)).ToList());
+        return list.Select(s => IsInLibrary(s) ? s : FindExisting(s.RadioBrowserId, s.StreamUrl)).OfType<Station>().Distinct().ToList();
     }
 
     /// <summary>Returns the library's copy of the station, adding it first if needed.</summary>
@@ -215,37 +266,156 @@ public sealed class LibraryService
         Unindex(target);
         target.CopyEditableFrom(edited);
         Index(target);
+        // Given the address of a station played while it wasn't in the library, it takes over that one's plays
+        if (TakePlays(target)) PlaysChanged?.Invoke(this, EventArgs.Empty);
+        MarkHistory();
         StationsChanged?.Invoke(this, EventArgs.Empty);
         ScheduleSave();
     }
 
     public void RemoveStations(IEnumerable<Station> stations)
     {
-        var set = stations.ToHashSet();
+        var set = stations.Where(IsInLibrary).ToHashSet();
         if (set.Count == 0) return;
         foreach (var s in set)
         {
             Unindex(s);
             s.PropertyChanged -= OnStationPropertyChanged;
+            s.InLibrary = false;
         }
         if (set.Count == 1) Stations.Remove(set.First());
         else Stations.RemoveRange(set);
+
+        // The ones played stay in Recently played and Most played, as not in the library
+        var played = set.Where(s => !s.IsLocal && (s.LastPlayed != null || s.PlayCount > 0))
+                        .OrderByDescending(s => s.LastPlayed ?? DateTime.MinValue).Take(MaxPlayed).ToList();
+        foreach (var s in played)
+        {
+            s.IsFavorite = false;
+            AddPlayed(s);
+        }
+        TrimPlayed();
 
         foreach (var list in Lists)
         {
             if (list.StationIds.RemoveAll(id => !_byId.ContainsKey(id)) > 0)
                 list.Count = list.StationIds.Count;
         }
+        MarkHistory();
         StationsChanged?.Invoke(this, EventArgs.Empty);
         ListsChanged?.Invoke(this, EventArgs.Empty);
+        if (played.Count > 0) PlaysChanged?.Invoke(this, EventArgs.Empty);
         ScheduleSave();
     }
 
+    // ------------------------------------------------------------------ plays
+
+    /// <summary>
+    /// Counts a play of a station that has started playing. A station in the library keeps it; one that isn't is kept
+    /// in <see cref="Played"/>, unless it's a song from My music or <see cref="KeepsPlayOf"/> leaves it out.
+    /// </summary>
     public void RecordPlay(Station station)
     {
-        if (!IsInLibrary(station)) return;
-        station.LastPlayed = DateTime.Now;
-        station.PlayCount++;
+        if (station.IsLocal || string.IsNullOrWhiteSpace(station.StreamUrl)) return;
+        var counted = IsInLibrary(station) ? station : FindExisting(station.RadioBrowserId, station.StreamUrl);
+        if (counted == null)
+        {
+            if (KeepsPlayOf?.Invoke(station) == false) return;
+            var record = FindPlayed(station);
+            if (record != null && !ReferenceEquals(record, station))
+            {
+                // The same station as a new copy (from Discover, say): the copy playing takes over the record's plays,
+                // so the row in Recently played is the station playing
+                station.PlayCount += record.PlayCount;
+                RemovePlayed(record);
+                record = null;
+            }
+            if (record == null) AddPlayed(station);
+            counted = station;
+        }
+        counted.LastPlayed = DateTime.Now;
+        counted.PlayCount++;
+        TrimPlayed();
+        PlaysChanged?.Invoke(this, EventArgs.Empty);
+        ScheduleSave();
+    }
+
+    /// <summary>A station that isn't in the library, played before, by its id.</summary>
+    public Station? GetPlayed(string? id) => id == null ? null : Played.FirstOrDefault(s => s.Id == id);
+
+    /// <summary>
+    /// Forgets that these stations were played, so they leave Recently played and Most played. Ones in the library
+    /// stay in it.
+    /// </summary>
+    public void ForgetPlays(IEnumerable<Station> stations)
+    {
+        bool changed = false;
+        foreach (var s in stations.ToList())
+        {
+            if (IsInLibrary(s))
+            {
+                if (s.LastPlayed == null && s.PlayCount == 0) continue;
+                s.LastPlayed = null;
+                s.PlayCount = 0;
+                changed = true;
+            }
+            else if (Played.Contains(s))
+            {
+                RemovePlayed(s);
+                changed = true;
+            }
+        }
+        if (!changed) return;
+        PlaysChanged?.Invoke(this, EventArgs.Empty);
+        ScheduleSave();
+    }
+
+    /// <summary>Forgets every play: Recently played and Most played start again empty.</summary>
+    public void ClearPlays() => ForgetPlays(Stations.Concat(Played));
+
+    private static bool SameStation(Station a, Station b) =>
+        (!string.IsNullOrEmpty(a.RadioBrowserId) && string.Equals(a.RadioBrowserId, b.RadioBrowserId, StringComparison.OrdinalIgnoreCase))
+        || NormalizeUrl(a.StreamUrl) == NormalizeUrl(b.StreamUrl);
+
+    private Station? FindPlayed(Station station) =>
+        Played.FirstOrDefault(s => ReferenceEquals(s, station)) ?? Played.FirstOrDefault(s => SameStation(s, station));
+
+    /// <summary>A station joining the library takes over the plays kept while it wasn't in it. Returns whether there were any.</summary>
+    private bool TakePlays(Station station)
+    {
+        var record = FindPlayed(station);
+        if (record == null) return false;
+        RemovePlayed(record);
+        if (!ReferenceEquals(record, station))
+        {
+            station.PlayCount += record.PlayCount;
+            if (Nullable.Compare(record.LastPlayed, station.LastPlayed) > 0) station.LastPlayed = record.LastPlayed;
+        }
+        return true;
+    }
+
+    private void AddPlayed(Station station)
+    {
+        station.InLibrary = false;
+        station.PropertyChanged -= OnStationPropertyChanged;
+        station.PropertyChanged += OnStationPropertyChanged;
+        Played.Add(station);
+    }
+
+    private void RemovePlayed(Station station)
+    {
+        station.PropertyChanged -= OnStationPropertyChanged;
+        Played.Remove(station);
+    }
+
+    /// <summary>Keeps <see cref="MaxPlayed"/> stations that aren't in the library, dropping the ones played longest ago.</summary>
+    private void TrimPlayed()
+    {
+        if (Played.Count <= MaxPlayed) return;
+        var oldest = Played.Where(s => !s.IsCurrent).OrderBy(s => s.LastPlayed ?? DateTime.MinValue)
+                           .Take(Played.Count - MaxPlayed).ToList();
+        foreach (var s in oldest) s.PropertyChanged -= OnStationPropertyChanged;
+        Played.RemoveRange(oldest);
     }
 
     // ------------------------------------------------------------------ lists
@@ -323,19 +493,38 @@ public sealed class LibraryService
 
     // ------------------------------------------------------------------ history
 
+    /// <summary>
+    /// Keeps a song heard: a title a station announced, or a song played from My music. Every station counts, in the
+    /// library or not, except the weather band's.
+    /// </summary>
     public void AddHistory(Station station, string title)
     {
+        if (KeepsPlayOf?.Invoke(station) == false) return;
         var last = History.FirstOrDefault();
         if (last != null && last.StationId == station.Id && last.Title == title) return;
-        History.Insert(0, new TrackHistoryEntry
+        var entry = new TrackHistoryEntry
         {
             Time = DateTime.Now,
             StationId = station.Id,
-            StationName = station.Name,
+            StationName = station.IsLocal ? "My music" : station.Name,
             Title = title,
-        });
+            StationUrl = station.IsLocal ? null : station.StreamUrl,
+            SongKey = station.Track is { } track ? Services.SongKey.For(track) : null,
+        };
+        entry.InLibrary = HasStationOf(entry);
+        History.Insert(0, entry);
         while (History.Count > MaxHistory) History.RemoveAt(History.Count - 1);
         ScheduleSave();
+    }
+
+    /// <summary>The song's station is in the library (found by its stream once added under another id), or it's from My music.</summary>
+    private bool HasStationOf(TrackHistoryEntry entry) =>
+        entry.IsMusic || Get(entry.StationId) != null || FindExisting(null, entry.StationUrl) != null;
+
+    /// <summary>Brings the Library column of the song history up to date after stations were added or removed.</summary>
+    private void MarkHistory()
+    {
+        foreach (var entry in History) entry.InLibrary = HasStationOf(entry);
     }
 
     public void ClearHistory()
@@ -347,7 +536,11 @@ public sealed class LibraryService
     // ------------------------------------------------------------------ backup
 
     /// <summary>Merges a backup into the library. Returns (new stations, lists touched).</summary>
-    public (int Stations, int Lists) MergeBackup(LibraryData data)
+    /// <summary>
+    /// Brings a library backup in without removing anything: its stations, favorites and lists, the stations it had
+    /// played that aren't in the library, and its song history. Ones already here are left as they are.
+    /// </summary>
+    public BackupMerge MergeBackup(LibraryData data)
     {
         var originalIds = data.Stations.Select(s => (Station: s, Id: s.Id)).ToList();
         var favorites = data.Stations.Where(s => s.IsFavorite).ToList();
@@ -372,6 +565,60 @@ public sealed class LibraryService
             AddToList(target, list.StationIds.Select(id => idMap.TryGetValue(id, out var s) ? s : null).OfType<Station>());
             lists++;
         }
-        return (added, lists);
+
+        // What the backup's ids are now, for its song history
+        var ids = idMap.ToDictionary(kv => kv.Key, kv => kv.Value.Id);
+
+        // Stations played that weren't in the library (ones in it, or here already, keep their own plays)
+        int played = 0;
+        foreach (var s in data.Played ?? new List<Station>())
+        {
+            if (string.IsNullOrWhiteSpace(s.StreamUrl) || (s.LastPlayed == null && s.PlayCount == 0)) continue;
+            if (FindExisting(s.RadioBrowserId, s.StreamUrl) != null || FindPlayed(s) != null) continue;
+            string backupId = s.Id;
+            if (string.IsNullOrWhiteSpace(s.Id) || _byId.ContainsKey(s.Id) || Played.Any(p => p.Id == s.Id)) s.Id = Guid.NewGuid().ToString("N");
+            if (!string.IsNullOrEmpty(backupId)) ids[backupId] = s.Id;
+            s.IsFavorite = false;
+            AddPlayed(s);
+            played++;
+        }
+        if (played > 0)
+        {
+            TrimPlayed();
+            PlaysChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        // The song history: the songs not here yet, in time order, the newest MaxHistory kept
+        var known = new HashSet<(DateTime, string)>(History.Select(h => (h.Time, h.Title)));
+        var songs = new List<TrackHistoryEntry>();
+        foreach (var h in data.History ?? new List<TrackHistoryEntry>())
+        {
+            if (string.IsNullOrWhiteSpace(h.Title) || !known.Add((h.Time, h.Title))) continue;
+            if (h.StationId != null && ids.TryGetValue(h.StationId, out var now)) h.StationId = now;
+            songs.Add(h);
+        }
+        if (songs.Count > 0)
+        {
+            History.ReplaceAll(History.Concat(songs).OrderByDescending(h => h.Time).Take(MaxHistory).ToList());
+            MarkHistory();
+        }
+        if (played > 0 || songs.Count > 0) ScheduleSave();
+        return new BackupMerge(added, lists, played, songs.Count);
+    }
+}
+
+/// <summary>What a library backup brought in: new stations, lists, stations played that aren't in the library, and songs of the song history.</summary>
+public sealed record BackupMerge(int Stations, int Lists, int Played, int Songs)
+{
+    public string Summary
+    {
+        get
+        {
+            static string Count(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
+            var parts = new List<string> { Count(Stations, "new station", "new stations"), Count(Lists, "list", "lists") };
+            if (Played > 0) parts.Add(Count(Played, "played station that isn't in your library", "played stations that aren't in your library"));
+            if (Songs > 0) parts.Add(Count(Songs, "song of the song history", "songs of the song history"));
+            return "Restored " + string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1] + ".";
+        }
     }
 }

@@ -13,6 +13,12 @@
                         <TextBlock Text="Theme" VerticalAlignment="Center" Width="160" />
                         <ComboBox Width="160" HorizontalAlignment="Left" ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" />
                     </DockPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <TextBlock Text="Time format" VerticalAlignment="Center" Width="160" />
+                        <ComboBox Width="160" HorizontalAlignment="Left" ItemsSource="{Binding TimeFormats}" SelectedItem="{Binding SelectedTimeFormat}"
+                                  DisplayMemberPath="Display" AutomationProperties.Name="Time format"
+                                  ToolTip="How times of day are shown: in Song history, Liked songs, recordings, the alarm and weather alerts" />
+                    </DockPanel>
                     <CheckBox Content="Start the app when I sign in to Windows" IsChecked="{Binding StartWithWindows}" Margin="0,4" />
                     <CheckBox Content="…and start quietly in the notification area" IsChecked="{Binding StartMinimized}" Margin="24,4,0,4"
                               IsEnabled="{Binding StartWithWindows}" />
@@ -103,6 +109,8 @@
                     </DockPanel>
                     <CheckBox Content="Keep the radio on top of other windows" IsChecked="{Binding WidgetTopmost}" Margin="0,4" />
                     <CheckBox Content="Stamp a groove in the metal between the modern radio's units" IsChecked="{Binding WidgetGrooves}" Margin="0,4" />
+                    <CheckBox Content="Show a second row of preset buttons, 7 to 12, under the first" IsChecked="{Binding SecondPresetRow}" Margin="0,4"
+                              ToolTip="Shift+1 to Shift+6 on the keyboard press them. Hidden, they keep their stations." />
                     <CheckBox Content="Play a burst of static when turning the tuning knob" IsChecked="{Binding TuningStatic}" Margin="0,4" />
                     <CheckBox Content="Show the WX key on the radio, for your local weather (on the modern radio it's also the weather alert light)" IsChecked="{Binding WidgetWxKey}" Margin="0,4" />
                     <CheckBox Content="Show VU meters with the radio" IsChecked="{Binding VuMeters}" Margin="0,4" />
@@ -111,6 +119,30 @@
                             <TextBlock Text="Look" VerticalAlignment="Center" Width="136" />
                             <ComboBox Width="160" HorizontalAlignment="Left" ItemsSource="{Binding VuMeterThemes}"
                                       SelectedItem="{Binding SelectedVuMeterTheme}" DisplayMemberPath="Display" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,8" LastChildFill="False" IsEnabled="{Binding VuLamp.CanChoose}">
+                            <TextBlock Text="Lamp color" VerticalAlignment="Center" Width="136" />
+                            <ComboBox Width="220" ItemsSource="{Binding VuLamp.Items}" SelectedItem="{Binding VuLamp.Selected}"
+                                      DisplayMemberPath="Display" MaxDropDownHeight="420" AutomationProperties.Name="Meter lamp color"
+                                      ToolTip="The color of the lamps behind the meters in the look above. Each look keeps its own." />
+                            <Button Style="{StaticResource SoftButton}" Tag="&#xE790;" Content="Pick a color…" Margin="8,0,0,0"
+                                    Command="{Binding VuLamp.PickCommand}" ToolTip="Pick the lamps' color on a color wheel" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                            <TextBlock Text="Face color" VerticalAlignment="Center" Width="136" />
+                            <ComboBox Width="220" ItemsSource="{Binding VuFace.Items}" SelectedItem="{Binding VuFace.Selected}"
+                                      DisplayMemberPath="Display" MaxDropDownHeight="420" AutomationProperties.Name="Meter face color"
+                                      ToolTip="The color of the meter faces in the look above. Each look keeps its own." />
+                            <Button Style="{StaticResource SoftButton}" Tag="&#xE790;" Content="Pick a color…" Margin="8,0,0,0"
+                                    Command="{Binding VuFace.PickCommand}" ToolTip="Pick the faces' color on a color wheel" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                            <TextBlock Text="Dome color" VerticalAlignment="Center" Width="136" />
+                            <ComboBox Width="220" ItemsSource="{Binding VuDome.Items}" SelectedItem="{Binding VuDome.Selected}"
+                                      DisplayMemberPath="Display" MaxDropDownHeight="420" AutomationProperties.Name="Meter dome color"
+                                      ToolTip="The color of the glowing domes at the bottom of the meters in the look above. Unless you choose one, they're lit like the lamps. Each look keeps its own." />
+                            <Button Style="{StaticResource SoftButton}" Tag="&#xE790;" Content="Pick a color…" Margin="8,0,0,0"
+                                    Command="{Binding VuDome.PickCommand}" ToolTip="Pick the domes' color on a color wheel" />
                         </DockPanel>
                         <DockPanel Margin="0,0,0,8">
                             <TextBlock Text="Meters show" VerticalAlignment="Center" Width="136" />
@@ -129,6 +161,22 @@
                             <TextBlock Text="Look" VerticalAlignment="Center" Width="136" />
                             <ComboBox Width="180" HorizontalAlignment="Left" ItemsSource="{Binding SpectrumLooks}"
                                       SelectedItem="{Binding SelectedSpectrumLook}" DisplayMemberPath="Display" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,8" LastChildFill="False" IsEnabled="{Binding CanChooseSpectrumColors}">
+                            <TextBlock Text="Bar colors" VerticalAlignment="Center" Width="136" />
+                            <ComboBox Width="180" ItemsSource="{Binding SpectrumColors}" SelectedItem="{Binding SelectedSpectrumColors}"
+                                      DisplayMemberPath="Display" MaxDropDownHeight="420" AutomationProperties.Name="Bar colors"
+                                      ToolTip="The colors of the bars in the look above. Each look keeps its own." />
+                            <Button Style="{StaticResource SoftButton}" Tag="&#xE790;" Content="Pick colors…" Margin="8,0,0,0"
+                                    Command="{Binding PickSpectrumColorsCommand}" ToolTip="Pick the bars' colors on a color wheel" />
+                        </DockPanel>
+                        <DockPanel Margin="0,0,0,8" LastChildFill="False">
+                            <TextBlock Text="Background" VerticalAlignment="Center" Width="136" />
+                            <ComboBox Width="180" ItemsSource="{Binding SpectrumBackgrounds}" SelectedItem="{Binding SelectedSpectrumBackground}"
+                                      DisplayMemberPath="Display" MaxDropDownHeight="420" AutomationProperties.Name="Analyzer background"
+                                      ToolTip="The display's background color in the look above. Each look keeps its own." />
+                            <Button Style="{StaticResource SoftButton}" Tag="&#xE790;" Content="Pick a color…" Margin="8,0,0,0"
+                                    Command="{Binding PickSpectrumBackgroundCommand}" ToolTip="Pick the background on a color wheel" />
                         </DockPanel>
                         <DockPanel Margin="0,0,0,8">
                             <TextBlock Text="Pattern" VerticalAlignment="Center" Width="136" />
@@ -323,6 +371,8 @@
                 <StackPanel>
                     <TextBlock Text="Your library" Style="{StaticResource SectionTitle}" />
                     <TextBlock Text="{Binding LibraryStats}" Margin="0,0,0,10" />
+                    <CheckBox Content="Song history keeps the songs you play from My music" IsChecked="{Binding HistoryKeepsMusic}" Margin="0,0,0,10"
+                              ToolTip="Off, Song history has only the songs the stations announce. The My music songs already there are hidden, and come back if you turn this on again." />
                     <WrapPanel>
                         <Button Style="{StaticResource SoftButton}" Tag="&#xE74E;" Content="Back up…" Command="{Binding BackupCommand}" Margin="0,0,8,8" />
                         <Button Style="{StaticResource SoftButton}" Tag="&#xE777;" Content="Restore from backup…" Command="{Binding RestoreCommand}" Margin="0,0,8,8" />
@@ -383,7 +433,8 @@
                         Ctrl+D favorite · Ctrl+L like the song · Ctrl+R record · Ctrl+W show / hide the radio · F11 visualizer · Enter play · Del remove<LineBreak />
                         Page tabs (Stations, History): drag a tab to move it, or Ctrl+Shift+← / → on the selected tab<LineBreak />
                         Radio: Space play / stop · ← / → station · ↑ / ↓ volume · B band · X local weather · F favorite · H like the song · M VU meters · S spectrum analyzer · E equalizer · L backlight · Ctrl+scroll size<LineBreak />
-                        Modern radio: W world map · V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover<LineBreak />
+                        Radio: 1 – 6 preset buttons · T VU meters' mode · A / P analyzer's look / pattern · I / Q equalizer in or out / next preset · W world map<LineBreak />
+                        Modern radio: V album art / visualizer · Z visualizer on the whole radio (Esc to bring the controls back) · C find a different cover<LineBreak />
                         Visualizer: ← / → change preset · L keep this preset · Space play / stop · Esc close<LineBreak />
                         Your keyboard's media keys (play/pause, next, previous) work even when the app is in the background.
                     </TextBlock>

@@ -19,13 +19,22 @@ public sealed class HistoryPageViewModel : ObservableObject
 {
     private readonly App _app;
     private string _search = "";
+    private string _selectedLibrary = LibraryPageViewModel.AnyLibrary;
     private TrackHistoryEntry? _selected;
+    private bool _refreshPending;
 
     public HistoryPageViewModel(App app)
     {
         _app = app;
         View = new ListCollectionView(app.Library.History) { Filter = Filter };
-        app.Library.History.CollectionChanged += (_, _) => OnPropertyChanged(nameof(CountText));
+        app.Library.History.CollectionChanged += (_, _) => RaiseCounts();
+        // A station added or removed changes its songs' Library column: sorted by it, they move
+        app.Library.StationsChanged += (_, _) =>
+        {
+            if (_refreshPending) return;
+            _refreshPending = true;
+            app.Dispatcher.InvokeAsync(() => { _refreshPending = false; Reshow(); }, System.Windows.Threading.DispatcherPriority.Background);
+        };
 
         CopyCommand = new RelayCommand(p =>
         {
@@ -34,9 +43,12 @@ public sealed class HistoryPageViewModel : ObservableObject
         SearchWebCommand = new RelayCommand(p => SearchWeb(p?.ToString() ?? "youtube"));
         PlayStationCommand = new RelayCommand(p =>
         {
-            var entry = p as TrackHistoryEntry ?? Selected;
-            if (entry != null && app.Library.Get(entry.StationId) is { } s) app.Player.Play(s);
+            if ((p as TrackHistoryEntry ?? Selected) is { } entry && StationOf(entry) is { } s) app.Player.Play(s);
         });
+        // The song's station, when it isn't in the library: it keeps its plays, and its songs show as added
+        AddToLibraryCommand = new RelayCommand(
+            p => { if ((p as TrackHistoryEntry ?? Selected) is { } entry && StationOf(entry) is { } s) app.Library.Adopt(new[] { s }); },
+            p => (p as TrackHistoryEntry ?? Selected) is { InLibrary: false, IsMusic: false } entry && StationOf(entry) != null);
         ClearCommand = RelayCommand.From(() =>
         {
             if (Dialogs.Confirm("Clear the whole song history?", "Song history")) app.Library.ClearHistory();
@@ -49,7 +61,60 @@ public sealed class HistoryPageViewModel : ObservableObject
     }
 
     public ListCollectionView View { get; }
-    public string CountText => $"{_app.Library.History.Count:N0} songs heard. Titles come from the stations' own stream info.";
+
+    public string CountText => KeepsMusic
+        ? $"{_app.Library.History.Count:N0} songs heard: the titles stations announce, and the songs you play from My music."
+        : $"{_app.Library.History.Count(e => !e.IsMusic):N0} songs heard: the titles stations announce.";
+
+    /// <summary>Songs from My music are kept (Settings, Your library).</summary>
+    private bool KeepsMusic => _app.Settings.Current.HistoryKeepsMusic;
+
+    public IReadOnlyList<string> LibraryOptions { get; } =
+        new[] { LibraryPageViewModel.AnyLibrary, LibraryPageViewModel.AddedOption, LibraryPageViewModel.NotAddedOption };
+
+    /// <summary>The songs from stations in the library (and My music), the ones from stations that aren't, or both.</summary>
+    public string SelectedLibrary
+    {
+        get => _selectedLibrary;
+        set
+        {
+            if (Set(ref _selectedLibrary, value ?? LibraryPageViewModel.AnyLibrary)) Reshow();
+        }
+    }
+
+    public string EmptyTitle => View.Count == 0 && _app.Library.History.Any(e => KeepsMusic || !e.IsMusic) ? "No songs match" : "No songs yet";
+
+    public string EmptyText => EmptyTitle == "No songs match"
+        ? "Try a different search, or show both the songs from stations that are added and the ones that aren't."
+        : KeepsMusic
+            ? "When a station announces what it's playing, or you play a song from My music, the song is saved here so you can find it again later."
+            : "When a station announces what it's playing, the song is saved here so you can find it again later.";
+
+    /// <summary>Filters the songs again (a setting, the Library box or a station's place in the library changed).</summary>
+    public void Reshow()
+    {
+        View.Refresh();
+        RaiseCounts();
+    }
+
+    private void RaiseCounts()
+    {
+        OnPropertyChanged(nameof(CountText));
+        OnPropertyChanged(nameof(EmptyTitle));
+        OnPropertyChanged(nameof(EmptyText));
+    }
+
+    /// <summary>
+    /// The station a song played on: in the library, Recently played, the local stations or My music. One that's been
+    /// forgotten since is played again from its stream.
+    /// </summary>
+    private Station? StationOf(TrackHistoryEntry entry)
+    {
+        if (_app.Player.Lookup(entry.StationId) is { } known) return known;
+        if (_app.Library.FindExisting(null, entry.StationUrl) is { } added) return added;
+        if (string.IsNullOrWhiteSpace(entry.StationUrl)) return null;
+        return new Station { Id = entry.StationId ?? Guid.NewGuid().ToString("N"), Name = entry.StationName, StreamUrl = entry.StationUrl };
+    }
 
     /// <summary>Keeps the song in Liked songs, where it doesn't drop off like the history does.</summary>
     public ICommand LikeCommand { get; }
@@ -59,7 +124,7 @@ public sealed class HistoryPageViewModel : ObservableObject
         get => _search;
         set
         {
-            if (Set(ref _search, value ?? "")) View.Refresh();
+            if (Set(ref _search, value ?? "")) Reshow();
         }
     }
 
@@ -68,12 +133,20 @@ public sealed class HistoryPageViewModel : ObservableObject
     public ICommand CopyCommand { get; }
     public ICommand SearchWebCommand { get; }
     public ICommand PlayStationCommand { get; }
+    public ICommand AddToLibraryCommand { get; }
     public ICommand ClearCommand { get; }
     public ICommand ExportCommand { get; }
 
     private bool Filter(object o) =>
-        _search.Length == 0 || o is TrackHistoryEntry e &&
-        (e.Title.Contains(_search, StringComparison.OrdinalIgnoreCase) || e.StationName.Contains(_search, StringComparison.OrdinalIgnoreCase));
+        o is TrackHistoryEntry e
+        && (KeepsMusic || !e.IsMusic)
+        && _selectedLibrary switch
+        {
+            LibraryPageViewModel.AddedOption => e.InLibrary,
+            LibraryPageViewModel.NotAddedOption => !e.InLibrary,
+            _ => true,
+        }
+        && (_search.Length == 0 || e.Title.Contains(_search, StringComparison.OrdinalIgnoreCase) || e.StationName.Contains(_search, StringComparison.OrdinalIgnoreCase));
 
     private void SearchWeb(string where)
     {
@@ -93,12 +166,13 @@ public sealed class HistoryPageViewModel : ObservableObject
         if (dialog.ShowDialog() != true) return;
         var csv = dialog.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase);
         var sb = new StringBuilder();
-        if (csv) sb.AppendLine("Time,Station,Title");
-        foreach (var e in _app.Library.History)
+        if (csv) sb.AppendLine("Time,Station,Title,Library");
+        // Every song kept (not just the ones the search and the Library box show); My music's only when they're kept
+        foreach (var e in _app.Library.History.Where(e => KeepsMusic || !e.IsMusic))
         {
             sb.AppendLine(csv
-                ? $"{e.Time:yyyy-MM-dd HH:mm},\"{e.StationName.Replace("\"", "\"\"")}\",\"{e.Title.Replace("\"", "\"\"")}\""
-                : $"{e.Time:yyyy-MM-dd HH:mm}  {e.StationName}  —  {e.Title}");
+                ? $"{e.Time:yyyy-MM-dd HH:mm},\"{e.StationName.Replace("\"", "\"\"")}\",\"{e.Title.Replace("\"", "\"\"")}\",{(e.InLibrary ? "Added" : "Not added")}"
+                : $"{e.Time:yyyy-MM-dd} {Clock.Time(e.Time)}  {e.StationName}  —  {e.Title}");
         }
         File.WriteAllText(dialog.FileName, sb.ToString(), Encoding.UTF8);
     }
@@ -195,7 +269,7 @@ public sealed class LikedPageViewModel : ObservableObject
             double stars = s.Rating;
             sb.AppendLine(csv
                 ? $"{s.Time:yyyy-MM-dd HH:mm},{Q(s.Artist)},{Q(s.Title)},{Q(s.Album)},{Q(s.Year)},{Q(s.StationName)},{Q(s.Line)},{(stars > 0 ? stars.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")}"
-                : $"{s.Time:yyyy-MM-dd HH:mm}  {SongText(s)}{(string.IsNullOrEmpty(s.AlbumText) ? "" : $"  ({s.AlbumText})")}  —  {s.StationName}" +
+                : $"{s.Time:yyyy-MM-dd} {Clock.Time(s.Time)}  {SongText(s)}{(string.IsNullOrEmpty(s.AlbumText) ? "" : $"  ({s.AlbumText})")}  —  {s.StationName}" +
                   (stars > 0 ? $"  ·  {Controls.StarRating.Describe(stars)}" : ""));
         }
         File.WriteAllText(dialog.FileName, sb.ToString(), Encoding.UTF8);
@@ -220,7 +294,7 @@ public sealed class RecordingFile
     public string Format { get; }
     public long Size { get; }
     public DateTime Created { get; }
-    public string CreatedText => Created.ToString("g");
+    public string CreatedText => $"{Created:d} {Clock.Time(Created)}";
 }
 
 /// <summary>One scheduled recording, as the Recordings page lists it.</summary>
@@ -255,12 +329,12 @@ public sealed class ScheduleItem : ObservableObject
     {
         get
         {
-            if (_scheduler.EndsAt(Schedule) is { } end) return $"Recording now, until {end:HH:mm}";
+            if (_scheduler.EndsAt(Schedule) is { } end) return $"Recording now, until {Clock.Time(end)}";
             var now = DateTime.Now;
             if (RecordingScheduler.NextStart(Schedule, now) is { } next)
             {
                 string day = next.Date == now.Date ? "today" : next.Date == now.Date.AddDays(1) ? "tomorrow" : next.ToString("ddd d MMM");
-                return $"Next: {day} at {next:HH:mm}";
+                return $"Next: {day} at {Clock.Time(next)}";
             }
             if (Schedule.Date != null)
                 return Schedule.LastStarted != null ? $"Recorded {Schedule.LastStarted:d MMM}" : Schedule.Enabled ? "" : "Missed or switched off";
@@ -283,7 +357,9 @@ public sealed class RecordingsPageViewModel : ObservableObject
     private Station? _newStation;
     private bool _newOnce = true;
     private DateTime _newDate = DateTime.Today;
-    private string _newHour = "20", _newMinute = "00";
+    private int _newHour = 20;
+    private string _newMinute = "00";
+    private bool _clock24, _retiming;
     private FilterOption? _newDuration;
 
     public RecordingsPageViewModel(App app)
@@ -294,7 +370,7 @@ public sealed class RecordingsPageViewModel : ObservableObject
         Scheduler = app.Scheduler;
         var order = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday };
         NewDays = order.Select(d => new DayToggle(d, false, () => { })).ToList();
-        Hours = Enumerable.Range(0, 24).Select(h => h.ToString("00")).ToList();
+        _clock24 = Clock.Use24Hour;
         Minutes = Enumerable.Range(0, 12).Select(m => (m * 5).ToString("00")).ToList();
         Durations = new[] { 15, 30, 45, 60, 90, 120, 180, 240, 360 }
             .Select(m => new FilterOption(RecordingScheduler.DurationText(m), m.ToString())).ToList();
@@ -305,7 +381,7 @@ public sealed class RecordingsPageViewModel : ObservableObject
         AddScheduleCommand = RelayCommand.From(BeginAdd);
         SaveScheduleCommand = RelayCommand.From(SaveSchedule, () => NewStation != null && (NewOnce || NewDays.Any(d => d.IsChecked)));
         CancelScheduleCommand = RelayCommand.From(() => IsAdding = false);
-        // The status of the schedules ("Next: today at 20:00") moves on with the clock
+        // The status of the schedules ("Next: today at 8:00 PM") moves on with the clock
         var clock = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         clock.Tick += (_, _) => { foreach (var s in Schedules) s.Refresh(); };
         clock.Start();
@@ -348,8 +424,11 @@ public sealed class RecordingsPageViewModel : ObservableObject
     public bool HasSchedules => Schedules.Count > 0;
     public ObservableCollection<Station> ScheduleStations { get; } = new();
     public IReadOnlyList<DayToggle> NewDays { get; }
-    public IReadOnlyList<string> Hours { get; }
+    public IReadOnlyList<string> Hours => Clock.Hours;
     public IReadOnlyList<string> Minutes { get; }
+    public IReadOnlyList<string> Periods => Clock.Periods;
+    /// <summary>Times are 12-hour, so the time has an AM/PM picker.</summary>
+    public bool TwelveHour => !Clock.Use24Hour;
     public IReadOnlyList<FilterOption> Durations { get; }
 
     public ICommand AddScheduleCommand { get; }
@@ -370,8 +449,35 @@ public sealed class RecordingsPageViewModel : ObservableObject
 
     public bool NewWeekly { get => !_newOnce; set => NewOnce = !value; }
     public DateTime NewDate { get => _newDate; set => Set(ref _newDate, value < DateTime.Today ? DateTime.Today : value); }
-    public string NewHour { get => _newHour; set => Set(ref _newHour, value); }
+    public string NewHour
+    {
+        get => Clock.HourText(_newHour);
+        set { if (!_retiming && Clock.ParseHour(value, _newHour) is { } h) _newHour = h; OnPropertyChanged(); }
+    }
+
+    public string NewPeriod
+    {
+        get => Clock.Period(_newHour);
+        set { if (!_retiming && value != null) _newHour = Clock.WithPeriod(_newHour, value); OnPropertyChanged(); }
+    }
+
     public string NewMinute { get => _newMinute; set => Set(ref _newMinute, value); }
+
+    /// <summary>The time format changed in Settings: the hour picker changes over without moving the hour.</summary>
+    private void Retime()
+    {
+        if (_clock24 == Clock.Use24Hour) return;
+        _clock24 = Clock.Use24Hour;
+        _retiming = true;   // the picker lets go of an hour the new list doesn't have; that isn't a choice
+        try
+        {
+            OnPropertyChanged(nameof(Hours));
+            OnPropertyChanged(nameof(TwelveHour));
+        }
+        finally { _retiming = false; }
+        OnPropertyChanged(nameof(NewHour));
+        OnPropertyChanged(nameof(NewPeriod));
+    }
     public FilterOption? NewDuration { get => _newDuration; set => Set(ref _newDuration, value); }
 
     private void BeginAdd()
@@ -387,7 +493,9 @@ public sealed class RecordingsPageViewModel : ObservableObject
         NewStation = current ?? ScheduleStations.FirstOrDefault();
         // Start in the next whole hour
         var next = DateTime.Now.AddHours(1);
-        NewHour = next.Hour.ToString("00");
+        _newHour = next.Hour;
+        OnPropertyChanged(nameof(NewHour));
+        OnPropertyChanged(nameof(NewPeriod));
         NewMinute = "00";
         NewDate = next.Date;
         IsAdding = true;
@@ -397,7 +505,7 @@ public sealed class RecordingsPageViewModel : ObservableObject
     private void SaveSchedule()
     {
         if (NewStation is not { } station) return;
-        int.TryParse(NewHour, out int hour);
+        int hour = _newHour;
         int.TryParse(NewMinute, out int minute);
         int.TryParse(NewDuration?.Value, out int minutes);
         var schedule = new ScheduledRecording
@@ -445,6 +553,8 @@ public sealed class RecordingsPageViewModel : ObservableObject
 
     public void Refresh()
     {
+        Retime();
+        foreach (var s in Schedules) s.Refresh();
         Files.Clear();
         try
         {
@@ -524,6 +634,7 @@ public sealed class TimersPageViewModel : ObservableObject
 {
     private readonly App _app;
     private readonly AlarmSettings _alarm;
+    private bool _clock24, _retiming;
 
     public TimersPageViewModel(App app)
     {
@@ -534,7 +645,7 @@ public sealed class TimersPageViewModel : ObservableObject
 
         var order = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday };
         Days = order.Select(d => new DayToggle(d, _alarm.Days.Contains(d), SaveDays)).ToList();
-        Hours = Enumerable.Range(0, 24).Select(h => h.ToString("00")).ToList();
+        _clock24 = Clock.Use24Hour;
         Minutes = Enumerable.Range(0, 60).Select(m => m.ToString("00")).ToList();
 
         StartSleepCommand = new RelayCommand(p => { if (int.TryParse(p?.ToString(), out var m)) Sleep.Start(m); });
@@ -556,8 +667,11 @@ public sealed class TimersPageViewModel : ObservableObject
     public SleepTimerService Sleep { get; }
     public AlarmService Alarm { get; }
     public IReadOnlyList<DayToggle> Days { get; }
-    public IReadOnlyList<string> Hours { get; }
+    public IReadOnlyList<string> Hours => Clock.Hours;
     public IReadOnlyList<string> Minutes { get; }
+    public IReadOnlyList<string> Periods => Clock.Periods;
+    /// <summary>Times are 12-hour, so the alarm time has an AM/PM picker.</summary>
+    public bool TwelveHour => !Clock.Use24Hour;
     public ObservableCollection<Station> AlarmStations { get; } = new();
     public int[] SleepPresets { get; } = { 15, 30, 45, 60, 90, 120 };
     public int[] FadeOptions { get; } = { 0, 1, 2, 5, 10 };
@@ -584,8 +698,39 @@ public sealed class TimersPageViewModel : ObservableObject
 
     public string AlarmHour
     {
-        get => _alarm.Hour.ToString("00");
-        set { if (int.TryParse(value, out var h)) { _alarm.Hour = Math.Clamp(h, 0, 23); SaveAlarm(); } OnPropertyChanged(); }
+        get => Clock.HourText(_alarm.Hour);
+        set
+        {
+            if (!_retiming && Clock.ParseHour(value, _alarm.Hour) is { } h && h != _alarm.Hour) { _alarm.Hour = h; SaveAlarm(); }
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(AlarmPeriod));
+        }
+    }
+
+    public string AlarmPeriod
+    {
+        get => Clock.Period(_alarm.Hour);
+        set
+        {
+            if (!_retiming && value != null && Clock.WithPeriod(_alarm.Hour, value) is var h && h != _alarm.Hour) { _alarm.Hour = h; SaveAlarm(); }
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The time format changed in Settings: the hour picker changes over without moving the alarm.</summary>
+    private void Retime()
+    {
+        if (_clock24 == Clock.Use24Hour) return;
+        _clock24 = Clock.Use24Hour;
+        _retiming = true;   // the picker lets go of an hour the new list doesn't have; that isn't a choice
+        try
+        {
+            OnPropertyChanged(nameof(Hours));
+            OnPropertyChanged(nameof(TwelveHour));
+        }
+        finally { _retiming = false; }
+        OnPropertyChanged(nameof(AlarmHour));
+        OnPropertyChanged(nameof(AlarmPeriod));
     }
 
     public string AlarmMinute
@@ -615,6 +760,7 @@ public sealed class TimersPageViewModel : ObservableObject
     /// <summary>Called when the page is shown: offers favorites and recently played stations for the alarm.</summary>
     public void Refresh()
     {
+        Retime();
         AlarmStations.Clear();
         var lib = _app.Library;
         var candidates = lib.Stations.Where(s => s.IsFavorite)
@@ -645,6 +791,65 @@ public sealed class TimersPageViewModel : ObservableObject
 }
 
 // ====================================================================== Settings
+
+/// <summary>
+/// One of the VU meters' colors on the Settings page, for the look chosen there: its own (for the domes, the lamps'
+/// color), the album cover's, a ready-made one, or one from the wheel, which joins the list while it's in use.
+/// </summary>
+public sealed class VuColorSetting : ObservableObject
+{
+    private readonly Controls.VuPart _part;
+    private readonly Func<string> _look;
+    private readonly int _fixedCount;
+
+    public VuColorSetting(Controls.VuPart part, Func<string> look, Func<Window?> owner)
+    {
+        _part = part;
+        _look = look;
+        var choices = Controls.VuColors.For(part);
+        var items = new[]
+            {
+                new FilterOption(choices.OwnName, Controls.VuColors.OwnKey),
+                new FilterOption(part == Controls.VuPart.Faces ? "Album (the cover's color, deepened)" : "Album (the cover's color)",
+                    Controls.VuColors.AlbumKey),
+            }
+            .Concat(choices.Presets.Select(p => new FilterOption(p.Name, p.Key)));
+        Items = new ObservableCollection<FilterOption>(items);
+        _fixedCount = Items.Count;
+        PickCommand = RelayCommand.From(() => Views.ColorWheelWindow.OpenVuColor(owner(), _look(), _part));
+        Sync();
+    }
+
+    public ObservableCollection<FilterOption> Items { get; }
+
+    public ICommand PickCommand { get; }
+
+    /// <summary>The album colors look lights its lamps in the cover's color: there's nothing to choose for them.</summary>
+    public bool CanChoose => !(_part == Controls.VuPart.Lamps && _look() == Controls.VuTheme.AlbumKey);
+
+    private string Current => Views.WidgetMenu.VuColorOf(_part, _look());
+
+    public FilterOption? Selected
+    {
+        get => Items.FirstOrDefault(o => o.Value == Current) ?? Items[0];
+        set
+        {
+            if (value?.Value == null || value.Value == Current) return;
+            Views.WidgetMenu.SetVuColor(_part, _look(), value.Value);
+        }
+    }
+
+    /// <summary>Follows the color in use, after it changes or the look does.</summary>
+    public void Sync()
+    {
+        var key = Current;
+        if (!Items.Any(o => o.Value == key)) Items.Add(new FilterOption($"Your color ({key})", key));
+        OnPropertyChanged(nameof(Selected));
+        OnPropertyChanged(nameof(CanChoose));
+        for (int i = Items.Count - 1; i >= _fixedCount; i--)
+            if (Items[i].Value != key) Items.RemoveAt(i);
+    }
+}
 
 public sealed class SettingsPageViewModel : ObservableObject
 {
@@ -691,7 +896,16 @@ public sealed class SettingsPageViewModel : ObservableObject
             System.IO.Directory.CreateDirectory(AppPaths.PresetsDir);
             Shell.Open(AppPaths.PresetsDir);
         });
-        PickTextColorCommand = RelayCommand.From(() => Views.TextColorWindow.Open(app.MainWindow));
+        PickTextColorCommand = RelayCommand.From(() => Views.ColorWheelWindow.OpenTextColor(app.MainWindow));
+        PickSpectrumColorsCommand = RelayCommand.From(() => Views.ColorWheelWindow.OpenBarColors(app.MainWindow, SpectrumLookKey));
+        PickSpectrumBackgroundCommand = RelayCommand.From(() => Views.ColorWheelWindow.OpenBackground(app.MainWindow, SpectrumLookKey));
+        // The analyzer's Colors key and the radio's menu change the same settings
+        Views.WidgetMenu.SpectrumColorsChanged += (_, _) => SyncSpectrumColors();
+        VuLamp = new VuColorSetting(Controls.VuPart.Lamps, () => VuLookKey, () => app.MainWindow);
+        VuFace = new VuColorSetting(Controls.VuPart.Faces, () => VuLookKey, () => app.MainWindow);
+        VuDome = new VuColorSetting(Controls.VuPart.Domes, () => VuLookKey, () => app.MainWindow);
+        // So do the meters' Colors key and the radio's menu
+        Views.WidgetMenu.VuColorsChanged += (_, _) => SyncVuColors();
         // The radio's Weather menu changes the same settings, and the status follows the checks
         app.Alerts.Changed += (_, _) =>
         {
@@ -808,7 +1022,26 @@ public sealed class SettingsPageViewModel : ObservableObject
     public FilterOption? SelectedVuMeterTheme
     {
         get => VuMeterThemes.FirstOrDefault(o => o.Value == S.VuMeterTheme) ?? VuMeterThemes[0];
-        set => SetMeterOption(value, v => S.VuMeterTheme = v);
+        set
+        {
+            SetMeterOption(value, v => S.VuMeterTheme = v);
+            // Each look keeps its own lamp and face colors
+            SyncVuColors();
+        }
+    }
+
+    private string VuLookKey => Controls.VuTheme.Find(S.VuMeterTheme).Key;
+
+    /// <summary>The meters' lamp, face and dome colors for the look above.</summary>
+    public VuColorSetting VuLamp { get; }
+    public VuColorSetting VuFace { get; }
+    public VuColorSetting VuDome { get; }
+
+    private void SyncVuColors()
+    {
+        VuLamp.Sync();
+        VuFace.Sync();
+        VuDome.Sync();
     }
 
     public IReadOnlyList<FilterOption> VuMeterModes { get; } = new[]
@@ -853,8 +1086,87 @@ public sealed class SettingsPageViewModel : ObservableObject
     public FilterOption? SelectedSpectrumLook
     {
         get => SpectrumLooks.FirstOrDefault(o => o.Value == Controls.SpectrumDeck.FindLook(S.SpectrumLook).Key);
-        set => SetMeterOption(value, v => S.SpectrumLook = v);
+        set
+        {
+            SetMeterOption(value, v => S.SpectrumLook = v);
+            // Each look keeps its own bar colors
+            SyncSpectrumColors();
+        }
     }
+
+    private string SpectrumLookKey => Controls.SpectrumDeck.FindLook(S.SpectrumLook).Key;
+
+    /// <summary>The bars' colors for the look above: its own, the album cover's, a ready-made set, or ones from the wheel.</summary>
+    private static readonly FilterOption[] SpectrumColorChoices =
+        new[]
+        {
+            new FilterOption("The look's own", Controls.SpectrumPalette.OwnKey),
+            new FilterOption("Album (the cover's color)", Controls.SpectrumPalette.AlbumKey),
+        }
+        .Concat(Controls.SpectrumPalette.Presets.Select(p => new FilterOption(p.Name, p.Key)))
+        .ToArray();
+
+    private readonly ObservableCollection<FilterOption> _spectrumColors = new(SpectrumColorChoices);
+
+    public IReadOnlyList<FilterOption> SpectrumColors => _spectrumColors;
+
+    /// <summary>The album colors look takes its colors from the cover: there's nothing to choose.</summary>
+    public bool CanChooseSpectrumColors => SpectrumLookKey != Controls.SpectrumDeck.AlbumKey;
+
+    /// <summary>Like the text colors: colors from the wheel join the lists while they're in use. For bars and background.</summary>
+    private void SyncSpectrumColors()
+    {
+        var key = Views.WidgetMenu.SpectrumColorsOf(SpectrumLookKey);
+        if (!_spectrumColors.Any(o => o.Value == key)) _spectrumColors.Add(new FilterOption("Your colors", key));
+        OnPropertyChanged(nameof(SelectedSpectrumColors));
+        OnPropertyChanged(nameof(CanChooseSpectrumColors));
+        for (int i = _spectrumColors.Count - 1; i >= SpectrumColorChoices.Length; i--)
+            if (_spectrumColors[i].Value != key) _spectrumColors.RemoveAt(i);
+
+        var back = Views.WidgetMenu.SpectrumBackgroundOf(SpectrumLookKey);
+        if (!_spectrumBackgrounds.Any(o => o.Value == back)) _spectrumBackgrounds.Add(new FilterOption($"Your color ({back})", back));
+        OnPropertyChanged(nameof(SelectedSpectrumBackground));
+        for (int i = _spectrumBackgrounds.Count - 1; i >= SpectrumBackgroundChoices.Length; i--)
+            if (_spectrumBackgrounds[i].Value != back) _spectrumBackgrounds.RemoveAt(i);
+    }
+
+    public FilterOption? SelectedSpectrumColors
+    {
+        get => _spectrumColors.FirstOrDefault(o => o.Value == Views.WidgetMenu.SpectrumColorsOf(SpectrumLookKey)) ?? _spectrumColors[0];
+        set
+        {
+            if (value?.Value == null || value.Value == Views.WidgetMenu.SpectrumColorsOf(SpectrumLookKey)) return;
+            Views.WidgetMenu.SetSpectrumColors(SpectrumLookKey, value.Value);
+        }
+    }
+
+    public ICommand PickSpectrumColorsCommand { get; }
+
+    /// <summary>The display's background for the look above: its own, the album cover's, a ready-made color, or one from the wheel.</summary>
+    private static readonly FilterOption[] SpectrumBackgroundChoices =
+        new[]
+        {
+            new FilterOption("The look's own", Controls.SpectrumBackground.OwnKey),
+            new FilterOption("Album (the cover's color, deepened)", Controls.SpectrumBackground.AlbumKey),
+        }
+        .Concat(Controls.SpectrumBackground.Presets.Select(p => new FilterOption(p.Name, p.Key)))
+        .ToArray();
+
+    private readonly ObservableCollection<FilterOption> _spectrumBackgrounds = new(SpectrumBackgroundChoices);
+
+    public IReadOnlyList<FilterOption> SpectrumBackgrounds => _spectrumBackgrounds;
+
+    public FilterOption? SelectedSpectrumBackground
+    {
+        get => _spectrumBackgrounds.FirstOrDefault(o => o.Value == Views.WidgetMenu.SpectrumBackgroundOf(SpectrumLookKey)) ?? _spectrumBackgrounds[0];
+        set
+        {
+            if (value?.Value == null || value.Value == Views.WidgetMenu.SpectrumBackgroundOf(SpectrumLookKey)) return;
+            Views.WidgetMenu.SetSpectrumBackground(SpectrumLookKey, value.Value);
+        }
+    }
+
+    public ICommand PickSpectrumBackgroundCommand { get; }
 
     public IReadOnlyList<FilterOption> SpectrumPatterns { get; } =
         Controls.SpectrumDeck.Patterns.Select(o => new FilterOption(o.Name, o.Key)).ToList();
@@ -1035,6 +1347,25 @@ public sealed class SettingsPageViewModel : ObservableObject
         set { S.Theme = value; Save(); _app.ApplyTheme(value); }
     }
 
+    public IReadOnlyList<FilterOption> TimeFormats { get; } = new[]
+    {
+        new FilterOption("12-hour (4:30 PM)", "12"), new FilterOption("24-hour (16:30)", "24"),
+    };
+
+    public FilterOption? SelectedTimeFormat
+    {
+        get => TimeFormats[S.Use24HourClock ? 1 : 0];
+        set
+        {
+            if (value?.Value is not { } format || (format == "24") == S.Use24HourClock) return;
+            S.Use24HourClock = Clock.Use24Hour = format == "24";
+            Save();
+            _app.RefreshTimes();
+            OnPropertyChanged(nameof(AutoExportStatus));
+            OnPropertyChanged(nameof(AlertStatus));
+        }
+    }
+
     public bool StartWithWindows
     {
         get => S.StartWithWindows;
@@ -1045,6 +1376,17 @@ public sealed class SettingsPageViewModel : ObservableObject
     public bool CloseToTray { get => S.CloseToTray; set { S.CloseToTray = value; Save(); } }
     public bool ShowNotifications { get => S.ShowNotifications; set { S.ShowNotifications = value; Save(); } }
     public bool ResumeOnStartup { get => S.ResumeOnStartup; set { S.ResumeOnStartup = value; Save(); } }
+
+    public bool HistoryKeepsMusic
+    {
+        get => S.HistoryKeepsMusic;
+        set
+        {
+            S.HistoryKeepsMusic = value;
+            Save();
+            _app.MainViewModel?.HistoryPage.Reshow();
+        }
+    }
 
     public bool PartialStars
     {
@@ -1111,6 +1453,13 @@ public sealed class SettingsPageViewModel : ObservableObject
     {
         get => S.WidgetTopmost;
         set { S.WidgetTopmost = value; Save(); _app.RefreshWidgetLayout(); }
+    }
+
+    /// <summary>The radio shows a second row of preset buttons (7 to 12).</summary>
+    public bool SecondPresetRow
+    {
+        get => _app.Presets.SecondRow;
+        set { _app.Presets.SecondRow = value; OnPropertyChanged(); }
     }
 
     public bool WidgetGrooves
@@ -1342,6 +1691,8 @@ public sealed class SettingsPageViewModel : ObservableObject
     {
         S.StartWithWindows = StartupRegistration.IsEnabled();
         SyncTextColors();
+        SyncSpectrumColors();
+        SyncVuColors();
         OnPropertyChanged(string.Empty);
         foreach (var swatch in BacklightSwatches) swatch.Refresh();
         LoadOutputDevices();
@@ -1412,7 +1763,10 @@ public sealed class SettingsPageViewModel : ObservableObject
         {
             var snapshot = _app.Library.Snapshot();
             PlaylistIO.Export(dialog.FileName, snapshot.Stations, snapshot);
-            Dialogs.Info($"Backed up {snapshot.Stations.Count:N0} stations and {snapshot.Lists.Count:N0} lists.");
+            static string Count(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
+            Dialogs.Info($"Backed up {Count(snapshot.Stations.Count, "station", "stations")}, {Count(snapshot.Lists.Count, "list", "lists")}, "
+                + $"{Count(snapshot.Played.Count, "played station that isn't in your library", "played stations that aren't in your library")} "
+                + $"and {Count(snapshot.History.Count, "song of the song history", "songs of the song history")}.");
         }
         catch (Exception ex)
         {
@@ -1429,8 +1783,7 @@ public sealed class SettingsPageViewModel : ObservableObject
             var result = PlaylistIO.Import(dialog.FileName);
             if (result.Backup != null)
             {
-                var (stations, lists) = _app.Library.MergeBackup(result.Backup);
-                Dialogs.Info($"Restored {stations:N0} new stations and {lists:N0} lists. Nothing in your current library was removed.");
+                Dialogs.Info(_app.Library.MergeBackup(result.Backup).Summary + " Nothing in your current library was removed.");
             }
             else
             {
@@ -1497,12 +1850,12 @@ public sealed class SettingsPageViewModel : ObservableObject
             var exports = _app.Exports;
             if (exports.IsRunning) return "Exporting…";
             string last = S.LastAutoExport is { } at
-                ? $"Last export: {at:d MMM yyyy, HH:mm} ({S.LastAutoExportFile})."
+                ? $"Last export: {at:d MMM yyyy}, {Clock.Time(at)} ({S.LastAutoExportFile})."
                 : "No scheduled export yet.";
             if (!S.AutoExport) return S.LastAutoExport == null ? "" : last;
             if (S.LastAutoExportError is { } error) return $"The last try didn't work: {error} It tries again in a while. {last}";
             if (exports.NextDue is { } next && S.LastAutoExport != null)
-                return $"{last} Next: {next:dddd d MMM}, around {next:HH:mm} (or soon after the app starts, if it's closed then).";
+                return $"{last} Next: {next:dddd d MMM}, around {Clock.Time(next)} (or soon after the app starts, if it's closed then).";
             return last;
         }
     }
@@ -1545,7 +1898,7 @@ public sealed class SettingsPageViewModel : ObservableObject
             App.ReportError("Couldn't read that export", ex);
             return;
         }
-        if (!Dialogs.Confirm($"Replace everything in {App.AppName} with the export from {manifest.Exported:d MMMM yyyy, HH:mm}?\n\n"
+        if (!Dialogs.Confirm($"Replace everything in {App.AppName} with the export from {manifest.Exported:d MMMM yyyy}, {Clock.Time(manifest.Exported)}?\n\n"
                 + "Your settings, stations and lists, songs, likes and ratings are replaced by the ones in the export. What you have now "
                 + "is kept in the data folder, in a \"Before import\" folder.\n\n"
                 + $"{App.AppName} restarts to finish.", "Import an export"))

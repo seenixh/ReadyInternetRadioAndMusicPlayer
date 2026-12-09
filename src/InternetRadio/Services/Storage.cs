@@ -142,6 +142,15 @@ public sealed class SettingsService
         Current.Alarm.Days ??= new List<DayOfWeek>();
         Current.StationEqualizers ??= new();
         Current.StationLoudness ??= new();
+        Current.SpectrumColors ??= new();
+        Current.SpectrumBackgrounds ??= new();
+        Current.VuMeterLamps ??= new();
+        Current.VuMeterFaces ??= new();
+        Current.VuMeterDomes ??= new();
+        Current.StationPresets ??= new();
+        Current.ColumnSorts ??= new();
+        Current.ColumnOrders ??= new();
+        Current.HiddenColumns ??= new();
         Current.ScheduledRecordings ??= new();
         foreach (var r in Current.ScheduledRecordings) r.Days ??= new List<DayOfWeek>();
     }

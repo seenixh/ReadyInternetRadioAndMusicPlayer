@@ -18,7 +18,7 @@ namespace InternetRadio.Controls;
 public sealed class RadioResize
 {
     /// <summary>The smallest and the largest the radio can be, as a scale of its full size.</summary>
-    public const double Smallest = 0.6, Largest = 1.6;
+    public const double Smallest = 0.5, Largest = 1.6;
 
     /// <summary>How much one notch of Ctrl + mouse wheel changes the size; the presets are all on these steps.</summary>
     private const double WheelStep = 0.05;
@@ -54,7 +54,9 @@ public sealed class RadioResize
     /// <param name="root">The window's content, which <paramref name="scale"/> scales as its layout transform.</param>
     /// <param name="started">Resizing has started: anything slow to follow a new size can wait.</param>
     /// <param name="finished">Resizing is done, at this scale: save it and lay the radio out again.</param>
-    public RadioResize(Window window, FrameworkElement root, ScaleTransform scale, Action started, Action<double> finished)
+    /// <param name="what">What the grip resizes, for its tooltip ("the radio").</param>
+    public RadioResize(Window window, FrameworkElement root, ScaleTransform scale, Action started, Action<double> finished,
+        string what = "the radio")
     {
         _window = window;
         _root = root;
@@ -81,9 +83,9 @@ public sealed class RadioResize
             // Nearly clear, but not quite: a see-through window lets clicks through where nothing at all is drawn
             Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
             Cursor = Cursors.SizeNWSE, Child = _marks,
-            ToolTip = "Drag to resize the radio (or hold Ctrl and scroll over it)",
+            ToolTip = $"Drag to resize {what} (or hold Ctrl and scroll over it)",
         };
-        AutomationProperties.SetName(_grip, "Resize the radio");
+        AutomationProperties.SetName(_grip, $"Resize {what}");
         _grip.MouseLeftButtonDown += Grip_Down;
         _grip.MouseMove += Grip_Move;
         _grip.MouseLeftButtonUp += (_, _) =>

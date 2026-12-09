@@ -23,6 +23,7 @@ public sealed class Station : ObservableObject
     private bool? _isOnline;
     private DateTime? _lastChecked;
     private bool _isCurrent;
+    private bool _inLibrary;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
 
@@ -99,6 +100,10 @@ public sealed class Station : ObservableObject
 
     [JsonIgnore]
     public bool IsCurrent { get => _isCurrent; set => Set(ref _isCurrent, value); }
+
+    /// <summary>The station is in the library; Recently played and Most played also show ones that aren't.</summary>
+    [JsonIgnore]
+    public bool InLibrary { get => _inLibrary; set => Set(ref _inLibrary, value); }
 
     /// <summary>For a song from My music: the file. Null for a radio station.</summary>
     [JsonIgnore] public MusicTrack? Track { get; init; }

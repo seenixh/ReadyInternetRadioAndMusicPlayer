@@ -45,9 +45,17 @@ public partial class ModernRadio : Window, IRadioWidget
     private bool _syncingMode;
     private Backlight? _backlight;
 
+    /// <summary>The grips that move the pieces up and down the stack.</summary>
+    private PieceMover? _mover;
+
     public ModernRadio(WidgetViewModel vm)
     {
         InitializeComponent();
+        // The grips sit in the metal's margin, left of each piece. The units sit on the radio's one plate, so a lifted
+        // one rides on a card of the same metal.
+        _mover = new PieceMover(this, Body, 4, ApplyLayoutSettings,
+            () => new BrushedPlate { ThemeKey = App.Instance.Settings.Current.VuMeterTheme }, (WidgetUnits.MapKey, WorldMapDeck), (WidgetUnits.MetersKey, Meters),
+            (WidgetUnits.SpectrumKey, Spectrum), (WidgetUnits.EqualizerKey, Equalizer), (WidgetUnits.RadioKey, RadioPart));
         _vm = vm;
         _backlight = new Backlight(this, vm);
         RadioResize.Attach(this, Root, Scale, _backlight, ApplyLayoutSettings);
@@ -81,13 +89,19 @@ public partial class ModernRadio : Window, IRadioWidget
         vm.Player.PropertyChanged += OnPlayerChanged;
 
         Meters.GainSource = () => _vm.Player.OutputGain;
-        Meters.PowerClicked += (_, _) => _vm.Power();
         Meters.ModeClicked += (_, _) => WidgetMenu.ToggleMeterMode();
+        Meters.ColorChosen += (_, chosen) => WidgetMenu.SetVuColor(chosen.Part, Meters.ThemeKey, chosen.Spec);
+        Meters.CustomColorRequested += (_, part) => ColorWheelWindow.OpenVuColor(this, Meters.ThemeKey, part);
         Meters.IsActive = vm.Player.IsActive;
         Meters.AlbumColor = _art.Accent;
         Spectrum.GainSource = () => _vm.Player.OutputGain;
         Spectrum.LookClicked += (_, _) => WidgetMenu.NextSpectrumLook();
         Spectrum.PatternClicked += (_, _) => WidgetMenu.NextSpectrumPattern();
+        WidgetUnits.AttachSpectrumGrab(this, Spectrum);
+        Spectrum.ColorsChosen += (_, spec) => WidgetMenu.SetSpectrumColors(Spectrum.LookKey, spec);
+        Spectrum.CustomColorsRequested += (_, _) => ColorWheelWindow.OpenBarColors(this, Spectrum.LookKey);
+        Spectrum.BackgroundChosen += (_, spec) => WidgetMenu.SetSpectrumBackground(Spectrum.LookKey, spec);
+        Spectrum.CustomBackgroundRequested += (_, _) => ColorWheelWindow.OpenBackground(this, Spectrum.LookKey);
         Spectrum.IsActive = vm.Player.IsActive;
         Spectrum.AlbumColor = _art.Accent;
         Equalizer.State = vm.Player.Equalizer;
@@ -112,7 +126,7 @@ public partial class ModernRadio : Window, IRadioWidget
         {
             WidgetPlacement.Place(this, 676, 330);
             WidgetPlacement.ReturnRadioToSpot(this);
-            WidgetPlacement.FitFirstShow(this, Root, ApplyLayoutSettings);
+            WidgetPlacement.FitFirstShow(this, Root);
             _positioned = true;
         };
         LocationChanged += (_, _) =>
@@ -149,6 +163,7 @@ public partial class ModernRadio : Window, IRadioWidget
             above: new Thickness(20, 20, 20, 0), below: new Thickness(20, 0, 20, 20));
         UpdateScreenMode();
         WxButton.Visibility = s.WidgetWxKey ? Visibility.Visible : Visibility.Collapsed;
+        _mover?.Sync();
         _backlight?.Refresh();
     }
 
@@ -163,14 +178,19 @@ public partial class ModernRadio : Window, IRadioWidget
         Tuner.Ink = Colors.White;
     }
 
-    /// <summary>Tells the plate where each unit sits, so it can stamp the grooves between them.</summary>
+    /// <summary>
+    /// Tells the plate where each unit sits, so it can stamp the grooves between them: where it's laid out, so a unit
+    /// lifted off the plate to be moved leaves its grooves where it was.
+    /// </summary>
     private void UpdateSeams()
     {
         var units = new List<Rect>();
+        var plate = VisualTreeHelper.GetOffset(Plate);
         foreach (var unit in new FrameworkElement[] { TitleBar, WorldMapDeck, Meters, Spectrum, Equalizer, RadioPart })
         {
             if (unit.Visibility != Visibility.Visible || unit.ActualHeight < 1) continue;
-            units.Add(new Rect(unit.TranslatePoint(new Point(), Plate), new Size(unit.ActualWidth, unit.ActualHeight)));
+            var at = VisualTreeHelper.GetOffset(unit) - plate;
+            units.Add(new Rect(new Point(at.X, at.Y), new Size(unit.ActualWidth, unit.ActualHeight)));
         }
         Plate.Units = units;
     }
@@ -291,6 +311,7 @@ public partial class ModernRadio : Window, IRadioWidget
         PresetKeys.Visibility = vis && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
         UpdateKeepKeys();
         FillButton.Visibility = show && _vis.IsAvailable ? Visibility.Visible : Visibility.Collapsed;
+        BesideButton.Visibility = FillButton.Visibility;
         UpdateCoverButton();
         UpdatePresetText();
         UpdateFace(animate: IsVisible);
@@ -667,6 +688,9 @@ public partial class ModernRadio : Window, IRadioWidget
     private void FullScreen_Click(object sender, RoutedEventArgs e) => App.Instance.ShowVisualizer();
     private void Fill_Click(object sender, RoutedEventArgs e) => ToggleFill();
     private void PanelBack_Click(object sender, RoutedEventArgs e) => WidgetMenu.SetScreen("Art");
+    private void Beside_Click(object sender, RoutedEventArgs e) => WidgetMenu.SetScreen(BesideArt);
+    private void PanelToPicture_Click(object sender, RoutedEventArgs e) => WidgetMenu.SetScreen("Visualizer");
+    private void PanelFill_Click(object sender, RoutedEventArgs e) => WidgetMenu.SetScreen(WholeRadio);
     private void PanelPane_MouseEnter(object sender, MouseEventArgs e) => Fade(PanelOverlay, 1);
     private void PanelPane_MouseLeave(object sender, MouseEventArgs e) => Fade(PanelOverlay, 0);
     private void NextPreset_Click(object sender, RoutedEventArgs e) => _vis.NextPreset();
@@ -726,9 +750,17 @@ public partial class ModernRadio : Window, IRadioWidget
             case Key.Z: ToggleFill(); break;
             case Key.C: _art.FindAnother(); break;
             case Key.L: Backlight.Toggle(); break;
+            case Key.T when Meters.IsVisible: WidgetMenu.ToggleMeterMode(); break;
+            case Key.A when Spectrum.IsVisible: WidgetMenu.NextSpectrumLook(); break;
+            case Key.P when Spectrum.IsVisible: WidgetMenu.NextSpectrumPattern(); break;
+            case Key.I when Equalizer.IsVisible: Equalizer.ToggleIn(); break;
+            case Key.Q when Equalizer.IsVisible: Equalizer.NextPreset(); break;
             case Key.Escape when ScreenSetting == WholeRadio: WidgetMenu.SetScreen("Visualizer"); break;
             case Key.Escape when ScreenSetting == BesideArt: WidgetMenu.SetScreen("Art"); break;
             case Key.F11: App.Instance.ShowVisualizer(); break;
+            // The preset buttons
+            case >= Key.D1 and <= Key.D6: _vm.PressPresetKey(e.Key - Key.D1 + 1, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); break;
+            case >= Key.NumPad1 and <= Key.NumPad6: _vm.PressPresetKey(e.Key - Key.NumPad1 + 1, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); break;
             default: return;
         }
         e.Handled = true;
@@ -886,18 +918,13 @@ public partial class ModernRadio : Window, IRadioWidget
 
     private void Prev_Click(object sender, RoutedEventArgs e) => _vm.Step(-1);
     private void Next_Click(object sender, RoutedEventArgs e) => _vm.Step(1);
+    /// <summary>The power key (and the visualizer's play key): turns the radio on, or off.</summary>
     private void Power_Click(object sender, RoutedEventArgs e) => _vm.Power();
 
-    /// <summary>PLAY: starts the radio; it's already down while it plays.</summary>
-    private void Play_Click(object sender, RoutedEventArgs e)
+    /// <summary>A preset button: plays the station on it, or, with none, says how to put one on it.</summary>
+    private void Preset_Click(object sender, RoutedEventArgs e)
     {
-        if (!_vm.Player.IsActive) _vm.Power();
-    }
-
-    /// <summary>STOP: stops the radio.</summary>
-    private void Stop_Click(object sender, RoutedEventArgs e)
-    {
-        if (_vm.Player.IsActive) _vm.Power();
+        if ((sender as FrameworkElement)?.DataContext is PresetKey key) _vm.PressPreset(key.Number);
     }
     private void Wx_Click(object sender, RoutedEventArgs e) => _vm.ToggleWeather();
     private void Fav_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();

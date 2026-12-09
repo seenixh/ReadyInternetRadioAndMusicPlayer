@@ -184,7 +184,7 @@ public sealed class EqualizerState
     public float VlcPreamp => Math.Clamp(UnityPreamp + _level, 0, 20);
 
     /// <summary>"125 Hz", "1 kHz".</summary>
-    public static string FrequencyName(int band) => Frequencies[band] >= 1000 ? $"{Frequencies[band] / 1000:0.#} kHz" : $"{Math.Round(Frequencies[band])} Hz";
+    public static string FrequencyName(int band) => Frequencies[band] >= 1000 ? $"{Frequencies[band] / 1000:0.#} kHz" : $"{Math.Round(Frequencies[band], MidpointRounding.AwayFromZero)} Hz"; // 63 Hz, as on the fader
 
     private void Raise(EqualizerChange change) => Changed?.Invoke(this, change);
 }

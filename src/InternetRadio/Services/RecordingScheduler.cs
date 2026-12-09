@@ -134,11 +134,11 @@ public sealed class RecordingScheduler : ObservableObject, IDisposable
         return null;
     }
 
-    /// <summary>"Sat 12 Dec, 20:00" or "Mon, Wed at 20:00", and how long.</summary>
+    /// <summary>"Sat 12 Dec, 8:00 PM" or "Mon, Wed at 8:00 PM" (or 20:00, as Settings says), and how long.</summary>
     public static string WhenText(ScheduledRecording r)
     {
         var culture = CultureInfo.CurrentCulture;
-        string time = $"{r.Hour:00}:{r.Minute:00}";
+        string time = Clock.Time(r.Hour, r.Minute);
         string when;
         if (r.Date is { } date)
         {

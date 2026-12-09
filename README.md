@@ -5,7 +5,7 @@ Called Ready Internet Radio and Music Player before version 1.1.0. Installing 1.
 A Windows desktop app for finding, collecting and playing internet radio stations, and the music on your PC. The app is a radio, in two styles: a modern one that shows the song's album art or a projectM music visualizer, and a vintage table radio. Behind it is a library for finding and organizing stations. In **Widget mode** the radio sits on the desktop as a widget instead.
 
 <p align="center">
-  <img src="docs/screenshots/radio.png" width="440" alt="The modern radio with every unit on: the world map, VU meters, spectrum analyzer, the radio showing a song's album art, and the equalizer, with the backlight glowing green behind it">
+  <img src="docs/screenshots/radio.png" width="440" alt="The modern radio with every unit on: the world map, VU meters, spectrum analyzer, the radio showing a song's album art, and the equalizer, with the backlight behind it glowing in the album cover's colors">
 </p>
 
 ## Screenshots
@@ -16,7 +16,7 @@ A Windows desktop app for finding, collecting and playing internet radio station
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/album-art.png" alt="The modern radio showing a song's album cover, title, artist and album, with the play key and tuning bar in the cover's green"></td>
+    <td width="50%"><img src="docs/screenshots/album-art.png" alt="The modern radio showing a song's album cover, title, artist and album, with the tuning bar and power key in the cover's red"></td>
     <td width="50%"><img src="docs/screenshots/visualizer.png" alt="The projectM visualizer spread across the whole modern radio"></td>
   </tr>
   <tr>
@@ -31,9 +31,9 @@ A Windows desktop app for finding, collecting and playing internet radio station
 
 **Weather alerts** (in the US, once you turn them on). When the National Weather Service issues an alert for your area, the WX key blinks in the alert's color. Hover over it for the alert, or open **Local weather** for the details and your local weather stations.
 
-<p align="center"><img src="docs/screenshots/weather-alert-radio.png" width="560" alt="The radio's WX key lit red, with a tooltip: Flash Flood Warning until tomorrow at 2:00 AM"></p>
+<p align="center"><img src="docs/screenshots/weather-alert-radio.png" width="560" alt="The radio's WX key lit red, with a tooltip: Flood Warning until Thursday at 1:00 AM"></p>
 
-![The Local weather page with a flash flood warning expanded to show the weather service's full text, the area, and two weather radio stations](docs/screenshots/weather-alert-details.png)
+![The Local weather page with a flood warning expanded to show the weather service's full text, the area, and four nearby weather stations](docs/screenshots/weather-alert-details.png)
 
 **Your library.** Favorites, star ratings, play counts and your own lists, sorted however you like.
 
@@ -55,7 +55,7 @@ It includes .NET, so nothing else needs installing. Windows 10 (version 1809 or 
 
 The first launch can take 10–20 seconds while Windows scans the audio engine's files. After that it starts in about a second.
 
-On a new install the radio opens on its own: the modern radio with the world map, VU meters, spectrum analyzer and equalizer on, sized to fit the screen and centered on it. Click the library key on its title bar for the library.
+On a new install the radio opens on its own: the modern radio with the world map, VU meters, spectrum analyzer and equalizer on, sized to your screen and centered on it. All of it takes up about 55% of the screen's height, so it looks the same size on a small laptop as on a big monitor, at any display scaling (up to the extra large size). On a screen too short for all of it even at the smallest size, the world map starts off. Make it bigger or smaller by holding **Ctrl** and scrolling over it, or with **Size** in its right-click menu. Click the library key on its title bar for the library. Both world maps, the radio's and the library's, show every station in the directory from the start: the app fetches them as it first starts. Press the power key and the radio just comes on, with the most popular station from your country (as set in Windows) among the map's stations; **NEXT** and **BACK** step through the next most popular.
 
 ## Build it
 
@@ -93,16 +93,29 @@ Without them the app still builds, but they're left out.
 **Organize (library).**
 - **Stations** in the sidebar has two tabs: **All stations** (your library) and **Local stations**. **History** has three: **Song history**, **Recently played** and **Most played**. **Favorites** has a page of its own.
 - Drag a tab left or right to put the tabs in the order you like; the first tab is the one the sidebar item opens, so put the one you use most first. You can also right-click a tab and choose **Move left** or **Move right**, or press **Ctrl+Shift+Left/Right** on the selected tab. The order is kept.
+- Click a column's heading to sort by it: once for A to Z or lowest first, again for the other way round, and a third time to go back to the page's own order. **Shift**+click another heading to sort by it within the first. Drag a heading left or right to move its column.
+  - **Hide columns**: right-click any column heading for **Columns to show**, with a tick for each column. Untick the ones you don't want and tick them to bring them back; the menu stays open, so you can change several at once. **Show all columns** brings them all back. The last column showing can't be hidden. The library's station pages (All stations, Favorites, your lists, Recently played, Most played) share one choice, the way they share their column order; every other page has its own.
+  - Every page keeps its sort, its column order and its hidden columns until you change them, also after a restart. That's every page with a list: the library's, **Discover**, **Local stations**, **Local weather**, **My music**, **Song history**, **Liked songs** and **Recordings**. The library's pages (**All stations**, **Favorites**, your lists, **Recently played** and **Most played**) share one column order, and each has its own sort.
+  - While one of your lists is sorted by a column, the ↑ ↓ buttons that reorder it are off. Click the heading until its arrow goes away to see the list in your own order again.
+- **Recently played** and **Most played** show every station you've played, whether it's in your library or not. A play counts once the station actually starts playing, so one that never connects stays off the list. Songs from **My music** and the weather band's stations are left out. Up to 200 stations that aren't in your library are kept; the ones played longest ago go first.
+  - The **Library** column says whether each station is **Added** or **Not added**; click its heading to sort by it (each group stays in order of when it was played, or how often). The box beside the search shows only the stations **Added**, only the ones **Not added**, or both.
+  - Right-click a station that isn't in your library and choose **Add to library**: it keeps its plays. Making it a favorite, putting it in a list or on a preset button, or editing it adds it too.
+  - A station you remove from your library stays in **Recently played** and **Most played**, as not added.
+  - Right-click a station and choose **Remove from Recently played** (or press **Del** on one that isn't in your library) to forget that you played it; one in your library stays in it. **Clear Recently played** under **More** forgets every play. The two pages share the same plays, so a station removed from one leaves the other too.
+- **Song history** keeps every song heard in the app, the newest 2,000: the titles stations announce, on any station, in your library or not (not the weather band's), and the songs you play from **My music**. To keep only the stations' songs, turn off **Song history keeps the songs you play from My music** in **Settings** (under **Your library**); the My music songs already there are hidden, and come back if you turn it on again.
+  - The **Library** column says whether the song's station is **Added** to your library or **Not added**; songs from My music count as added. Click its heading to sort by it. It changes when you add or remove the station. The box beside the search shows only the songs from stations **Added**, only the ones **Not added**, or both.
+  - Right-click a song and choose **Play this station** to hear its station again, also one that isn't in your library, or **Add station to library** (for one that isn't).
+  - **Export** saves the list as a text file or a CSV; the CSV has a **Library** column too.
 - Your own lists: drag stations onto a list in the sidebar.
 - Search, filter, edit, and add a stream by URL.
 - **Check status** finds dead stations; remove them in one click.
-- Import and export M3U, PLS and backups of your stations. To save everything else too, use **Export** (below).
+- Import and export M3U, PLS and backups of your stations. A backup also holds your song history and the stations you've played that aren't in your library; restoring one adds what isn't here yet and removes nothing. To save everything else too, use **Export** (below).
 
 **Listen.**
 - Plays MP3, AAC, Ogg/Opus, FLAC, HLS and playlist URLs, using LibVLC.
 - Shows what's playing and keeps a song history, with buttons to look a song up on YouTube, Spotify or the web. Song titles are read from the stream itself when the audio engine doesn't report them.
 - Shows the album cover for the song that's playing (see **Album art** below).
-- 10-band graphic equalizer (see **Equalizer** below), network buffer setting, and automatic reconnects.
+- 10-band graphic equalizer (see **Equalizer** below), network buffer setting, and automatic reconnects. A station that drops, or sits connecting or buffering for about 10 seconds without getting anywhere, is started again, with **Reconnecting** on the radio; each try waits a little longer, for a station that's only slow. After three tries the radio says it couldn't connect, so you can move on to the next station.
 - **Level out loudness** (in **Settings**, on by default) evens out how loud stations are, so switching stations doesn't mean reaching for the volume. It turns loud stations down and quiet ones up, by at most 10 dB, towards the middle loudness of the stations you play. The volume slider stays where you put it. Each station's loudness is remembered, so next time it starts at the right level straight away. Songs in My music play as they are. It listens only to this app's sound, so it needs Windows 10 version 2004 or later.
 - **Play through** (in **Settings**, or **Sound** in the radio's right-click menu) picks the speakers, headphones or Bluetooth speaker the app plays through, instead of always using the Windows default. The choice is kept. If that device isn't connected, the sound goes to the Windows default.
 - The heart in the player bar and on the radio keeps the song that's playing in your **Liked songs** (see below).
@@ -164,28 +177,37 @@ Without them the app still builds, but they're left out.
 
 **World map.** Shows stations as dots on a map of the world. Open **World map** in the sidebar.
 - **Your stations** shows your library. **Every station** shows the roughly 25,000 stations in the directory that have a location; your own stations are in the accent color.
-- Every station is its own dot. Scroll to zoom in on an area, drag to move, double-click to zoom in, and use **+**, **−** and the globe button to zoom or see the whole world.
-- Stations that share a spot (often a city center) spread out around it as you zoom in, so each one gets a dot you can reach.
+- Every station is its own dot. Scroll to zoom in on an area (the map grows around the mouse pointer, so whatever's under it stays there), drag to move, double-click to zoom in, and use **+**, **−** and the globe button to zoom or see the whole world. The dots grow as you zoom in.
+- Stations that share a spot (often a city or a country's center) sit on a spiral around it that grows with the map: from afar a big crowd is one blot, and the closer you zoom, the further apart its dots move, until each one stands clear with its mark.
 - Hover over a dot to see the station: its name, where it is, its genres and stream quality, and the song it's playing when the station shares it.
 - Click a dot to play the station; click it again to stop. Next and previous then step through the stations nearest to it. The playing station has a ring around its dot.
 - Right-click a dot to add the station to your library, make it a favorite or open its website.
 - Type in **Find on the map** to show only stations whose name, genre, country or language matches; the map moves to them.
 - When the directory doesn't know where a station is, it sits on its country as a hollow ring ("Somewhere in …").
+- **Key**: move the mouse over the map and a **Key** button shows in the bottom left corner. It opens the key, which says what each kind of dot means and stays open (even after the app restarts) until you close it with its **×**.
+- Every dot you click is marked, so you can see which stations you've tried: a line through the dot, or, if you pick **By changing the dot's color** in the key, a violet dot. The hover card says **Clicked before**. The marks show on the radio's map too, and in both **Your stations** and **Every station**.
+- The key counts the stations you've clicked and the ones you haven't yet, with the percentage of each, out of all the stations on the map. Turn off **Mark the dots I click** to stop marking (the marks made so far stay, and the choice of a line or a color is grayed until you turn it back on), **Hide all marks** to keep them but show every dot as not clicked, **Clear all marks** to start over (a warning says all of them are about to be cleared, and you can cancel), or right-click a dot and choose **Remove the clicked mark** for just that one. A dot's right-click menu has the same choices, on this page and on the radio's map.
 - The map outlines come with the app, so moving around the map sends nothing over the internet. The directory's list is downloaded once and kept on this PC for a week (**Update list** fetches it again). To place your own stations, the app sends their directory IDs only.
 - To show the song, the app asks that station's own server for its current title after you've hovered over the dot for about half a second, the same way the player reads titles. It remembers the answer for a minute.
 
 **The radio.** The app's main window, or a widget on the desktop. Pick its style in **Settings** or from its right-click menu.
-- **App mode** (the default on a new install): the radio is the app. It has a title bar along the top of whatever is on top of it (the map, meters, analyzer or equalizer, or the radio itself), with the app's name and three keys: open the library, minimize, and close. Drag the title bar to move the radio. It has a taskbar button, and the app's shortcut, starting it again and clicking the tray icon all bring the radio up. The title bar keeps its size when you make the radio bigger or smaller. On the modern radio it's a dark strip on the metal, with a groove below it like the other units; on the vintage radio it's a bakelite rail on feet, with ivory keys.
+- **App mode** (the default on a new install): the radio is the app. It has a title bar along the top of whatever is on top of it (the map, meters, analyzer or equalizer, or the radio itself), with the app's name and three keys: open the library, minimize, and close. Drag the title bar to move the radio. It has a taskbar button, and the app's shortcut, starting it again and clicking the tray icon all bring the radio up. The title bar keeps its size when you make the radio bigger or smaller. On the modern radio it's a dark strip on the metal, with a groove below it like the other units; on the vintage radio it's the top of whatever it's on, with ivory keys: on the radio, the cabinet reaches up under it, so it's the cabinet's own wood or panel finish with its round corners; on a unit, it's that unit's finish, with corners as round as its. Its three keys show only while the pointer is over the radio, and fade away when it leaves.
 - **Close** follows **Keep playing in the notification area when I close the window** in **Settings**: on, the radio goes away and keeps playing in the notification area (click the tray icon to bring it back); off, the app exits. The library works the same way: closing whichever of the two is left open does it.
 - **Widget mode**: the radio sits on the desktop with no title bar and stays off the taskbar, the way it always did before 1.1.0. The app's shortcut and the tray icon open the library instead. Turn it on or off with the **Widget mode** button at the bottom of the library (it says **On** or **Off**), the **Widget mode** box in the **Radio** section of **Settings**, or **Widget mode** in the radio's right-click menu. The radio stays where it is when you switch. In widget mode the menus say **Hide radio** where app mode says **Minimize**. In either mode, **Ctrl+W** in the library shows or hides the radio.
 - If you update from a version before 1.1.0, the radio stays a widget, and a notification says how to switch.
-- **Resize it** by dragging the small grip just past its bottom-right corner (it shows when the mouse is over the radio), or hold **Ctrl** and scroll over it. It keeps its shape and its top-left corner stays put. It goes from 60% to 160% of its full size, and never past the edge of the screen. The presets (small, medium, large and extra large) are still in **Size** in the right-click menu and in **Settings**, which show an in-between size as a percentage.
-- **Modern** (the default): one LCD screen behind glass, set into a brushed-metal panel. It shows the album art, the song, artist and album, a tuning bar, and controls like the equalizer's: keys for previous, play, stop, next, favorite, like and mute, and a volume fader. The metal matches the VU meters' look until you choose a **Panel finish**; the keys stay dark on every finish, and the play key's symbol and the tuning bar take the album cover's color. A groove stamped right across the metal sets each unit on the panel (map, meters, analyzer, radio, equalizer) apart from the next, so they look stacked. For a smooth panel, turn off **Stamp a groove in the metal** in **Settings**.
+- **Resize it** by dragging the small grip just past its bottom-right corner (it shows when the mouse is over the radio), or hold **Ctrl** and scroll over it. It keeps its shape and its top-left corner stays put. It goes from 50% to 160% of its full size, and never past the edge of the screen. The presets (small, medium, large and extra large) are still in **Size** in the right-click menu and in **Settings**, which show an in-between size as a percentage.
+- **Put the pieces in any order**: point at the radio or one of its units (map, meters, analyzer or equalizer) and a grip of six dots shows on its left edge, halfway down, grayed out until you point at the grip itself. Press it and drag up or down: the piece lifts off and floats over the others, a little bigger and with a deeper shadow, and the others make room as it passes them. Let go and it settles into its new place. The radio stays where it is on the screen meanwhile. The order is kept, and a unit dragged past the radio counts as below it (or above it) in its submenu. Choosing above or below there puts the unit right next to the radio on that side.
+- **Modern** (the default): one LCD screen behind glass, set into a brushed-metal panel. It shows the album art, the song, artist and album, a tuning bar, and controls like the equalizer's: gloss black keys like a car head unit's, formed together in one bar under a chrome trim (previous, power, next, favorite, like and mute, split by thin seams, with a preset button joined under each), and a volume fader. The metal matches the VU meters' look until you choose a **Panel finish**; the keys stay dark on every finish, and the power key's symbol and the tuning bar take the album cover's color. A groove stamped right across the metal sets each unit on the panel (map, meters, analyzer, radio, equalizer) apart from the next, so they look stacked. For a smooth panel, turn off **Stamp a groove in the metal** in **Settings**.
   - **Options** at the top of the screen opens a menu where you tick what the radio shows: VU meters, spectrum analyzer, equalizer, world map and the visualizer beside the album art, the **LED backlight**, and **Always on top**. It stays open while you tick, so you can change several at once. It also opens the library. To minimize the radio (or hide it, in widget mode), right-click it and choose **Minimize** (**Hide radio**).
-  - The play key starts the radio and stays down, its symbol lit, while it plays; the stop key stops it. Click along the fader's slot to set the volume there, or drag its cap; scrolling over the volume works too.
-  - The picture shows the album art, or the station's logo when there's no cover. Hover over it and choose **Visualizer** to show projectM there instead (or press **V**). Hover over the visualizer for the previous and next preset (**‹** and **›**) and the lock key, which keeps the preset that's showing until you press it again.
+  - The power key turns the radio on and off; its symbol lights up while it plays. Click along the fader's slot to set the volume there, or drag its cap; scrolling over the volume works too.
+  - **Preset buttons**: the short keys numbered 1 to 6, joined under the keys, play the station put on them, like a car radio's. To put a station on one, right-click it on the **Favorites**, **Recently played** or **Most played** page, choose **Add to preset button**, and pick a button: it takes the place of the station that was there. The menu shows the station on each button and ticks the ones that hold this station; pick a ticked one to take the station off.
+    - **Hold** a button for a moment to put the station that's playing on it. A note over the button says which station went on it. A station put on a button goes in your **Favorites** too, if it isn't there already.
+    - **Right-click** a button for a window with your favorites: pick one to put it on the button. The window also shows what's on the button now, and has **Empty it** to take it off, **Open Favorites in the library**, and the check box for the second row of buttons.
+    - Hover over a button for what's on it and how to use it. An empty button's number is dim; press it for a note on how to put a station on it. The number of the one playing lights up. The **1** to **6** keys on your keyboard press them too.
+    - **Second row**: tick **Show a second row of buttons, 7 to 12** in a button's right-click window, or **Show a second row of preset buttons, 7 to 12, under the first** in **Settings**, for six more buttons under the first row. **Shift+1** to **Shift+6** press them. The volume fader stays centered beside both rows.
+  - The picture shows the album art, or the station's logo when there's no cover. Hover over it and choose **Visualizer** to show projectM there instead (or press **V**). Hover over the visualizer for the preset's name, on a line of its own along the top, and under it the previous and next preset (**‹** and **›**) and the lock key, which keeps the preset that's showing until you press it again.
   - While the visualizer plays, hover over it and press the widen button (or **Z**) to spread it across the whole radio. Hover there for the song, the preset keys, and previous, stop and next. Press the button again, or **Esc**, to bring the controls back. When the radio stops, the controls come back by themselves.
-  - To keep the album art and put the visualizer where the controls are, press **Options** at the top of the screen and tick **Visualizer beside the album art**. It works while the radio plays. Hover over the visualizer for the song, the preset keys, and previous, stop and next. Press its **✕** button, or **Esc**, to bring the controls back. When the radio stops, the controls come back by themselves, and the visualizer returns when it plays again.
+  - To keep the album art and put the visualizer where the controls are, hover over the visualizer and press the move-right button, or press **Options** at the top of the screen and tick **Visualizer beside the album art**. It works while the radio plays. To put the visualizer back on the picture, hover over it and press the move-left button; to spread it across the whole radio, press the widen button (or **Z**). Hover over the visualizer for the song, the preset keys, and previous, stop and next. Press its **✕** button, or **Esc**, to bring the controls back. When the radio stops, the controls come back by themselves, and the visualizer returns when it plays again.
   - Click the tuning bar to jump, or scroll over it to step through stations. The band key at the top switches between all stations, favorites, local stations, local weather, My music and your lists.
   - **WX**, to the left of the band key, plays your local weather station: its light comes on and the band key's light goes dark, while the band stays as it was. Press it again, or the band key, to go back to what was playing (if the radio was off before, it turns off again). The **X** key does the same. With **Weather alerts** on, its light takes the alert's color (see **Weather alerts** below).
   - **Panel finish** in **Settings** (or **Panel finish** in the right-click menu) changes what the units sit in: brushed silver, graphite, black, champagne gold, copper, bronze, blue, red or racing-green anodized metal, the light woods maple, birch, light oak and pine, or the dark woods: the vintage radio's cabinet, walnut, mahogany, rosewood and ebony. **Match the VU meters** goes back to the metal that suits the meters' look. On the vintage radio the finish covers the cabinet too, and its VOLUME and TUNING labels change color to stay readable; with **Match the VU meters** or **Vintage radio cabinet**, the cabinet keeps its own walnut. The woods are polished like the vintage radio's cabinet, with its grain running almost level, and **Vintage radio cabinet** is the cabinet's own wood, grain, polish and rim. The keys on the units stay dark whatever the finish.
@@ -193,6 +215,7 @@ Without them the app still builds, but they're left out.
   - Double-click the screen, or press **F11**, for the full-screen visualizer.
 - **Vintage**: a wooden table radio on two feet. The units you add (map, meters, analyzer, equalizer) each stand on feet like the radio's, so the pieces look stacked one on another.
   - **POWER** plays or stops. **BACK** and **NEXT** step through stations.
+  - **Preset buttons**: six small ivory keys in brass frames under the piano keys, numbered 1 to 6, work like the modern radio's (see **Preset buttons** above): each plays the station put on it, hold one to put the station that's playing on it, right-click one to choose from your favorites, and the **1** to **6** keys press them too. With the second row on, keys 7 to 12 go under the first six, and the cabinet grows a little taller to make room for them. The one whose station is playing stays pushed in, with its number in red; an empty one's number is faint.
   - The dial fills the space above the knobs. Its glass has the printed FM and AM scales with the needle, and under them the station and what's playing (the song, or the stream's details), printed in the same style; a song too long to fit scrolls back and forth. The dial lights up while the radio plays, and its printing turns dark brown on the lit glass. Double-click the station or song for the library.
   - Turn or scroll the tuning knob to move the needle; the station starts when the knob stops. Click the scale to jump, or scroll anywhere on the dial. Scroll the volume knob to change volume.
   - **BAND** switches between all stations, favorites, **LOCAL** (the stations near you), **WX** (the local weather stations), **MUSIC** (your own songs) and each of your lists.
@@ -213,20 +236,34 @@ Without them the app still builds, but they're left out.
 
 **VU meters.** A pair of analog VU meters that sit with the radio. Turn them on with **Options** on the modern radio (**MENU** on the vintage one), the **M** key, the right-click menu or **Settings**.
 - On the modern radio they share its panel, above or below the radio. On the vintage radio they sit on their own plate.
-- The needles show left and right, or bass and treble. Click **MODE** on the meters to switch. **POWER** plays or stops the radio.
+- The needles show left and right, or bass and treble. Click **MODE** on the meters, or press **T**, to switch.
 - Looks: Emerald, Vintage amber, Ruby, Synthwave, Silver emerald, Silver ruby, Classic, and Album colors (the lamps take the cover's color).
+- Point at the meters and a **Colors** button appears in the right meter's top corner. It opens a strip of colors like the analyzer's, but along the top of the meters, over the scales, so the faces and domes stay in view. It has three tabs:
+  - **Lamps**: the look's own, **Album** (the cover's color, changing with each song), nine ready-made colors (Green, Lime, Amber, Red, Pink, Violet, Blue, Ice blue and Warm white) and a color wheel.
+  - **Faces**: the look's own, **Album** (a deep shade of the cover's color), nine ready-made colors (Black, Graphite, Navy, Teal, Forest, Plum, Wine, Cream and White) and a color wheel. Light faces get dark markings, dark faces light ones.
+  - **Domes**: the glowing half circles at the bottom of the meters, over the needles. They're lit like the lamps unless you choose **Album**, one of the lamps' nine colors or one from a color wheel.
+  - Each swatch is a little lit meter. Point at one and the meters show it; click it to keep it. The wheel shows its color on the meters as you pick. Each look keeps its own lamp, face and dome colors.
+  - They're also under **Lamp color**, **Face color** and **Dome color** in the VU meters' right-click submenu, and in **Settings**. Album colors takes its lamps from the cover, so it only has the **Faces** and **Domes** tabs.
 - The meters allow for the volume setting, so turning the radio down doesn't drop the needles. The red PEAK light flashes on loud peaks.
 
 **Spectrum analyzer.** Shows what's playing split into frequency bands, from deep bass to 16 kHz. Turn it on with **Options** on the modern radio (**MENU** on the vintage one), the **S** key, the right-click menu or **Settings**.
-- It sits on the radio's panel like the VU meters, above or below the radio, and fills the panel's width. If both are on, the analyzer goes nearer the radio.
-- Click the right half of the display for the next look, and the left half for the next pattern. The new name shows for a moment.
-- Ten looks:
+- It sits on the radio's panel like the VU meters, above or below the radio, and fills the panel's width. If both are on, the analyzer goes nearer the radio, until you drag the pieces into another order.
+- **Make it taller**: point at the analyzer and a grab bar shows in the middle of its top edge. Drag it up to make the analyzer taller, up to twice its usual height, or down to make it shorter again. Double-click it for the usual height. The analyzer's bottom edge stays where it is and the radio moves up as it grows (as far as the top of the screen). The segmented looks get more segments, not bigger ones. The height is kept.
+- Point at the display and a **Pattern** and a **Look** button appear in its top corners; each moves on to the next one. Clicking the display's left or right half does the same, and so do the **P** (pattern) and **A** (look) keys. The new name shows for a moment.
+- **Colors**, beside **Look**, opens a strip of colors along the bottom of the display, with two tabs:
+  - **Bars**: the look's own, **Album** (the cover's color, changing with each song), nine ready-made sets (Fire, Ice, Sunset, Ocean, Rainbow, Neon, Green, Gold and White) and a color wheel. The wheel sets the bottom of the bars, their top and the peaks, one at a time. Crystal stacks keeps chosen colors instead of changing them every 20 seconds.
+  - **Background**: the look's own, **Album** (a deep shade of the cover's color), nine ready-made colors (Black, Graphite, Slate, Navy, Teal, Forest, Plum, Wine and Espresso) and a color wheel. Each swatch shows the bars on it. On the waterfall, it's the color of the quiet parts; on the neon skyline, the sky.
+  - Point at a swatch and the display shows it; click it to keep it. The wheel shows its colors on the analyzer as you pick. Each look keeps its own bar colors and background.
+  - They're also under **Bar colors** and **Background** in the analyzer's right-click submenu, and in **Settings**. Album colors takes its bars' colors from the cover, so it only has the **Background** tab.
+- Twelve looks:
   - Hi-fi LED: green, yellow and red segments.
   - Rainbow: glossy segments with a reflection.
   - Arcade: blocks colored by height.
   - Fine lines: a dense comb of glowing lines.
   - Mountain: a smooth filled outline.
   - Acrylic: stacked glowing slabs.
+  - Crystal stacks: towers of clear plates lit from the middle, with a floating peak plate. The colors change every 20 seconds while music plays.
+  - LED matrix: a black board of tiny LEDs, blue, then green, then red at the top.
   - Fluorescent display: an 80s hi-fi display with frequency labels.
   - Waterfall: a scrolling history in color.
   - Neon skyline: a synthwave horizon.
@@ -239,13 +276,13 @@ Without them the app still builds, but they're left out.
 - Peaks are held for a moment and then drop. Like the meters, it allows for the volume setting.
 
 **Equalizer.** A 10-band graphic equalizer in the style of a rack EQ, with one fader per octave from 31 Hz to 16 kHz. Turn it on with **Options** on the modern radio (**MENU** on the vintage one), the **E** key, the right-click menu or **Settings**.
-- It sits on the radio's panel like the VU meters, below the radio by default. If several units are on, the equalizer goes nearest the radio.
+- It sits on the radio's panel like the VU meters, below the radio by default. If several units are on, the equalizer goes nearest the radio, until you drag the pieces into another order.
 - Drag a fader up or down, scroll over it, or double-click it to put it back to 0 dB. Moving a fader switches the equalizer in.
 - **LEVEL** sets the output level from −12 to +6 dB: drag up or down, scroll, or double-click for 0 dB.
-- **IN / OUT** switches the equalizer in or takes it out completely; the green light shows when it's in.
+- **IN / OUT** (or the **I** key) switches the equalizer in or takes it out completely; the green light shows when it's in.
 - **LOW CUT** takes away rumble and boom below 75 Hz.
 - **FBQ** lights the faders by how loud each band is, so the busiest bands stand out. **RANGE** switches the faders between ±12 dB and ±6 dB for finer changes.
-- **PRESET** steps through LibVLC's presets (Classical, Club, Dance, Rock and others). **FLAT** puts every fader and the level back to 0 dB.
+- **PRESET** (or the **Q** key) steps through LibVLC's presets (Classical, Club, Dance, Rock and others). **FLAT** puts every fader and the level back to 0 dB.
 - The LED meter shows the level coming out of the equalizer, with the volume setting allowed for. **CLIP** lights when a boost pushes the sound past full scale; turn **LEVEL** down if it lights often.
 - The **Equalizer** setting in **Settings** switches the same equalizer off, to your own faders, or to a preset.
 - **Each station keeps its own equalizer** (in **Settings**, or in the equalizer's submenu on the radio's right-click menu): change the equalizer while a station plays and that station keeps it, for example less bass on a talk station and more on a dance one. Stations you haven't changed use the standard equalizer, and the songs in My music share one. The same submenu puts a station back on the standard equalizer, or makes the one you hear the standard.
@@ -254,6 +291,9 @@ Without them the app still builds, but they're left out.
 - It sits on the radio's panel like the VU meters, above the radio by default. On the vintage radio it has its own plate.
 - It works like the **World map** page: scroll to zoom in and see more stations, drag to move, hover over a dot to see what's on and click it to play.
 - **ZOOM +** and **−** zoom in and out, **WORLD** shows the whole world, and **SHOW MINE / ALL** switches between your stations and every station with a location. The lamp shows which.
+- **KEY** opens the key just below the map: what each kind of dot means, and how many stations you've clicked and haven't yet, with the percentages. When the screen has no room there, it opens beside the radio instead. It moves with the radio, and its lamp is lit while it's open. It stays open (even after the app restarts) until you press **KEY** again or the key's **×**. **Show the key** in the **World map** submenu of the right-click menu does the same.
+- To make the key bigger or smaller, drag the grip at its bottom right corner, or hold **Ctrl** and scroll over it. It keeps that size.
+- Dots you click here are marked just as on the **World map** page, and share the same marks. The **World map** submenu's **Clicked dots** section turns marking on or off, picks a line through the dot or a violet dot, and clears all the marks.
 - Drag the plate around the map to move the radio, as with the other units.
 
 **Album art.** When a station announces "Artist - Title", the app looks up the cover and shows it on the modern radio, in the main window's player bar and in the full-screen visualizer.
@@ -275,7 +315,7 @@ Without them the app still builds, but they're left out.
 - The visualizer runs only while it's on screen and something is playing, and it shuts down when not in use.
 
 **Export.** Saves everything in one zip file, and brings it back. It's in the **Export** section of **Settings**.
-- **Export everything…** saves your settings, stations and lists, favorites and history, My music and liked songs (with their covers), song and station ratings, local stations and weather, the covers you chose, recording schedules and your own visualizer presets. Your song files and recordings aren't in it; they stay where they are. The file includes the area you set for local stations and weather.
+- **Export everything…** saves everything the app keeps: your settings (with each page's sort, column order and hidden columns, and **Start with Windows**), stations and lists, favorites, song history and the stations you've played that aren't in your library, My music and liked songs (with their covers), song and station ratings, local stations and weather, the covers you chose, recording schedules and your own visualizer presets, and the stations you've clicked on the world map (with how the map marks them, and whether the map's key is open and its size). Your song files and recordings aren't in it; they stay where they are. Station logos and album art aren't either: they come back by themselves. The file includes the area you set for local stations and weather.
 - **Import an export…** shows when the export was made and asks before it replaces anything. Ready Radio then restarts with the exported settings and lists. What you had before is kept in the data folder, in a **Before import** folder named with the date and time, so nothing is lost. An export can go to another PC this way too.
 - **Export automatically** saves an export on a schedule: every day, week or month, to a folder you choose (`Documents\Ready Radio exports` at first; a backup drive or a synced folder such as OneDrive works well). The first one is made as soon as you turn it on. **Keep** chooses how many to keep, the newest 5, 10 or 30, or all of them; older ones are removed, and only files the app named (`Ready Radio export <date> <time>.zip`) are touched. **Export now** makes one straight away, and **Open the folder** opens it.
 - The app needs to be running for a scheduled export, but it can sit in the notification area. If one was due while it was closed, it's made a couple of minutes after the app starts. Below the settings it says when the last export was made and when the next is due. If an export fails, for example because the folder's drive isn't connected, it says why there, and a notification tells you once.
@@ -286,13 +326,14 @@ Without them the app still builds, but they're left out.
 - Wake-up alarm with fade-in.
 - Tray icon with song notifications. Click it to open the radio (the library in widget mode); its menu shows or hides the radio.
 - Start with Windows.
-- Light, dark or system theme.
+- Light, dark or system theme. The app's messages and questions follow it too.
+- 12-hour (4:30 PM, the default) or 24-hour (16:30) times, under **Settings → General → Time format**. Song history, Liked songs, recordings, the alarm, scheduled recordings and weather alerts all follow it; in 12-hour times the alarm and recording times get an AM/PM box. CSV exports keep 24-hour times so spreadsheets read them.
 - A hidden extra on the modern radio. Click the bare metal on each side of the radio (not the units above or below it) ten times, in any order, without stopping for more than a few seconds. The radio turns around to show its back: a back cover for each unit on the panel, and on the radio itself vents, speaker terminals, a rating label, an AC socket and a battery compartment. An LED strip runs around the edge of the back; with the backlight on, its LEDs show the same colors and effect as the glow on the wall, and they go dark with everything else when a battery comes out.
   - Click the battery cover twice: the first click releases the latches, the second opens it. Inside are six worn D cells. Click each one to put in a new one.
   - The music stops when the first old cell comes out. When all six are new, the cover closes, the radio turns back around, and it plays again if it was playing before.
   - Press **Esc** or right-click the back and choose **Turn the radio back around** to stop at any time.
 
-Keyboard shortcuts are listed in **Settings**.
+Keyboard shortcuts are listed in **Settings**. The keys the radio draws itself (**MODE** on the VU meters, **Look** and **Pattern** on the analyzer, and the equalizer's keys) are also there for screen readers and other accessibility tools, which can read and press them; the equalizer's faders and **LEVEL** knob show up as sliders, in dB, that they can read and set. Each unit shows up as a group named for it.
 
 ## Where things are kept
 
@@ -306,6 +347,7 @@ Keyboard shortcuts are listed in **Settings**.
 | Song ratings | `%APPDATA%\InternetRadio\ratings.json` |
 | Station ratings | `%APPDATA%\InternetRadio\station-ratings.json` |
 | Local stations | `%APPDATA%\InternetRadio\local.json` |
+| Stations clicked on the world map | `%APPDATA%\InternetRadio\map-marks.json` |
 | Station logo and album art cache | `%LOCALAPPDATA%\InternetRadio\Cache` (album art in `Cache\art`, up to 400 covers) |
 | World map station list | `%LOCALAPPDATA%\InternetRadio\Cache\map-stations.json.gz` (about 2.5 MB, refreshed weekly) |
 | Your own visualizer presets | `%APPDATA%\InternetRadio\Presets` |

@@ -217,6 +217,7 @@ public sealed class MainViewModel : ObservableObject
         Library.Stations.CollectionChanged += (_, _) => ScheduleCounts();
         Library.FavoriteChanged += (_, _) => ScheduleCounts();
         Library.History.CollectionChanged += (_, _) => ScheduleCounts();
+        Library.PlaysChanged += (_, _) => ScheduleCounts();
         Player.StationChanged += (_, _) => ScheduleCounts();
         Player.PropertyChanged += OnPlayerChanged;
         app.Weather.Changed += (_, _) => ScheduleCounts();
@@ -515,7 +516,7 @@ public sealed class MainViewModel : ObservableObject
             old.PropertyChanged -= OnCurrentStationChanged;
             return;
         }
-        if (e.PropertyName == nameof(Station.IsFavorite)) RaiseFavorite();
+        if (e.PropertyName is nameof(Station.IsFavorite) or nameof(Station.InLibrary)) RaiseFavorite();
     }
 
     private void RaiseFavorite()
@@ -597,6 +598,12 @@ public sealed class MainViewModel : ObservableObject
         foreach (var s in Library.Stations)
         {
             if (s.IsFavorite) fav++;
+            if (s.LastPlayed != null) recent++;
+            if (s.PlayCount > 0) most++;
+        }
+        // Stations played that aren't in the library show there too
+        foreach (var s in Library.Played)
+        {
             if (s.LastPlayed != null) recent++;
             if (s.PlayCount > 0) most++;
         }

@@ -1,6 +1,7 @@
 <UserControl x:Class="InternetRadio.Views.MusicView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:infra="clr-namespace:InternetRadio.Infrastructure"
              xmlns:controls="clr-namespace:InternetRadio.Controls"
              AllowDrop="True" DragOver="Page_DragOver" Drop="Page_Drop">
     <Grid Background="Transparent">
@@ -86,10 +87,10 @@
         </Border>
 
         <!-- Songs -->
-        <DataGrid x:Name="Grid" Grid.Row="4" ItemsSource="{Binding View}" SelectedItem="{Binding SelectedTrack}"
+        <DataGrid infra:ColumnMemory.Key="my-music" x:Name="Grid" Grid.Row="4" ItemsSource="{Binding View}" SelectedItem="{Binding SelectedTrack}"
                   AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow"
                   HeadersVisibility="Column" GridLinesVisibility="None" CanUserAddRows="False" CanUserDeleteRows="False"
-                  CanUserResizeRows="False" CanUserReorderColumns="False" RowHeight="40"
+                  CanUserResizeRows="False" CanUserReorderColumns="True" RowHeight="40"
                   Background="Transparent" BorderThickness="0"
                   EnableRowVirtualization="True" EnableColumnVirtualization="True"
                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"

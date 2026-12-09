@@ -1,8 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using InternetRadio.Services.Visualizer;
 
 namespace InternetRadio.Controls;
@@ -35,10 +39,12 @@ public sealed record VuTheme(string Key, string Name, VuPlate Plate, VuFace Face
 }
 
 /// <summary>
-/// A pair of analog VU meters with the power and mode buttons between them. It draws only the meter windows and the
+/// A pair of analog VU meters with the mode button between them. It draws only the meter windows and the
 /// buttons; the brushed metal around them is a <see cref="BrushedPlate"/> the radio puts behind it. The needles
 /// follow what the radio is playing (left and right, or bass and treble) with the slow, slightly springy swing of a
 /// real VU meter. Everything that doesn't move is drawn once; each frame only turns the needles and dims the lamps.
+/// While the pointer is over the meters a Colors key shows, like the analyzer's: it opens a strip of lamp and face
+/// colors, which each look keeps.
 /// </summary>
 public sealed class VuMeterDeck : FrameworkElement
 {
@@ -53,8 +59,10 @@ public sealed class VuMeterDeck : FrameworkElement
     private const double BezelWidth = 6;
     private const double ScaleRadius = 116;
     private const double SweepDegrees = 94;
-    private static readonly Rect PowerButton = new(283, 30, 34, 24);
-    private static readonly Rect ModeButton = new(283, 88, 34, 24);
+    // How far above the face's bottom edge the needle stops, hidden under the dome at any reading
+    private const double NeedleUnderDome = 4;
+    // Centered in the column, with its name engraved underneath
+    private static readonly Rect ModeButton = new(283, 57, 34, 24);
 
     // Ballistics: a damped spring that settles in about 300 ms with a little overshoot, like a real VU meter.
     private const double Omega = 17;
@@ -79,7 +87,6 @@ public sealed class VuMeterDeck : FrameworkElement
     private readonly DrawingVisual[] _domeLit = { new(), new() };
     private readonly DrawingVisual _front = new();
     private readonly DrawingVisual[] _peak = { new(), new() };
-    private readonly DrawingVisual _powerLight = new();
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly double[] _pos = { RestPosition, RestPosition };
@@ -98,6 +105,30 @@ public sealed class VuMeterDeck : FrameworkElement
     private bool _isActive;
     private Color _albumColor = Color.FromRgb(0xFF, 0x7A, 0x45);
 
+    // The Colors key, shown while the pointer is over the meters, and the strip of colors for the lamps, the faces or
+    // the domes, with a tab for each
+    private readonly Grid _keys = new() { Opacity = 0, IsHitTestVisible = false };
+    private readonly Button _modeKey;
+    private readonly Button _colorsButton;
+    private readonly Border _colorsPanel;
+    private readonly StackPanel _swatches = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _colorsName = new()
+    {
+        FontFamily = new FontFamily("Segoe UI"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+    };
+    private readonly Button[] _tabs = new Button[3];
+    private bool _colorsOpen;
+    private VuPart _showing;
+
+    // The colors of each part (by VuPart): what's saved for each look, the saved one for this look, a swatch under the
+    // pointer, and what has been painted
+    private readonly Dictionary<string, string>[] _kept = { new(), new(), new() };
+    private readonly string?[] _spec = new string?[3], _preview = new string?[3], _painted = new string?[3];
+    // Colors being picked on the color wheel, for one look, shown on every pair of meters showing that look
+    private static readonly (string Look, string Spec)?[] s_wheel = new (string Look, string Spec)?[3];
+    private static event Action? WheelChanged;
+
     public VuMeterDeck()
     {
         _children = new VisualCollection(this);
@@ -111,7 +142,10 @@ public sealed class VuMeterDeck : FrameworkElement
             {
                 Children = { _needleAngle[i], new TranslateTransform(pivot.X, pivot.Y) },
             };
-            _needleClip[i].Clip = Frozen(new RectangleGeometry(Face(i), 4, 4));
+            // The needle stops a little short of the face's bottom edge, under the dome: cut off along the same edge as
+            // the dome, the edge's soft pixels would let a sliver of the bright needle show below the dark dome.
+            var face = Face(i);
+            _needleClip[i].Clip = Frozen(new RectangleGeometry(new Rect(face.X, face.Y, face.Width, face.Height - NeedleUnderDome), 4, 4));
             _needleClip[i].Children.Add(_needle[i]);
             _children.Add(_needleClip[i]);
         }
@@ -119,11 +153,25 @@ public sealed class VuMeterDeck : FrameworkElement
         for (int i = 0; i < 2; i++) _children.Add(_domeLit[i]);
         _children.Add(_front);
         for (int i = 0; i < 2; i++) _children.Add(_peak[i]);
-        _children.Add(_powerLight);
 
         // The parts that never move are kept as bitmaps, so a moving needle only redraws itself.
         foreach (var still in new ContainerVisual[] { _background, _domes, _front, _glow[0], _glow[1], _shade[0], _shade[1], _domeLit[0], _domeLit[1] })
             still.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
+
+        // The Colors key sits in the top corner of the right meter, as the analyzer's does in its display
+        _colorsButton = SpectrumDeck.MakeKey("Colors", SpectrumDeck.PaletteGlyph, 10, "Meter colors", () => ShowColors(!_colorsOpen));
+        _colorsButton.HorizontalAlignment = HorizontalAlignment.Right;
+        _colorsButton.VerticalAlignment = VerticalAlignment.Top;
+        _colorsButton.Margin = new Thickness(0, BezelWidth + 6, BezelWidth + 7, 0);
+        _colorsPanel = MakeColorsPanel();
+        // The mode key is drawn; this stands in for it for accessibility tools
+        _modeKey = DeckAccess.StandIn(ModeButton, "Mode", "T", () => ModeClicked?.Invoke(this, EventArgs.Empty));
+        _keys.Children.Add(_modeKey);
+        _keys.Children.Add(_colorsButton);
+        _keys.Children.Add(_colorsPanel);
+        _children.Add(_keys);
+        UpdateKeyTips();
+        UpdateModeKey();
 
         Loaded += (_, _) =>
         {
@@ -132,6 +180,8 @@ public sealed class VuMeterDeck : FrameworkElement
             // The keys take the radio's text color when it's chosen for them
             RadioText.KeyInkChanged -= OnFinishChanged;
             RadioText.KeyInkChanged += OnFinishChanged;
+            WheelChanged -= RepaintIfChanged;
+            WheelChanged += RepaintIfChanged;
             RenderAll();
             UpdateRunning();
         };
@@ -139,6 +189,7 @@ public sealed class VuMeterDeck : FrameworkElement
         {
             PanelFinish.Changed -= OnFinishChanged;
             RadioText.KeyInkChanged -= OnFinishChanged;
+            WheelChanged -= RepaintIfChanged;
             UpdateRunning();
         };
         IsVisibleChanged += (_, _) => UpdateRunning();
@@ -147,14 +198,20 @@ public sealed class VuMeterDeck : FrameworkElement
 
     private void OnFinishChanged(object? sender, EventArgs e) => RenderAll();
 
-    /// <summary>Someone clicked the power button.</summary>
-    public event EventHandler? PowerClicked;
-
     /// <summary>Someone clicked the mode switch (left/right or bass/treble).</summary>
     public event EventHandler? ModeClicked;
 
     /// <summary>How much the volume setting has scaled the sound being measured; the meters divide it back out.</summary>
     public Func<double>? GainSource { get; set; }
+
+    /// <summary>
+    /// Someone picked a color for a part of the meters, for the look showing now: a preset's key, "Album", "Own" for
+    /// the look's own, or "#RRGGBB" (see <see cref="VuColors"/>). The meters already show it; the radio keeps it.
+    /// </summary>
+    public event EventHandler<(VuPart Part, string Spec)>? ColorChosen;
+
+    /// <summary>Someone wants to pick their own color for a part of the meters, for the look showing now, on the color wheel.</summary>
+    public event EventHandler<VuPart>? CustomColorRequested;
 
     public string ThemeKey
     {
@@ -164,7 +221,85 @@ public sealed class VuMeterDeck : FrameworkElement
             value = VuTheme.Find(value).Key;
             if (value == _themeKey) return;
             _themeKey = value;
+            for (int k = 0; k < 3; k++)
+            {
+                _spec[k] = Saved(_kept[k], value);
+                _preview[k] = null;
+            }
             RenderAll();
+            UpdateKeyTips();
+            if (_colorsOpen) FillSwatches();
+        }
+    }
+
+    /// <summary>
+    /// The lamp color chosen for each look, by look: a preset's key, "Album" or "#RRGGBB". A look that isn't in it
+    /// keeps its own lamps.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> LampsByLook
+    {
+        get => _kept[(int)VuPart.Lamps];
+        set => SetKept(VuPart.Lamps, value);
+    }
+
+    /// <summary>The face color chosen for each look, as for <see cref="LampsByLook"/>.</summary>
+    public IReadOnlyDictionary<string, string> FacesByLook
+    {
+        get => _kept[(int)VuPart.Faces];
+        set => SetKept(VuPart.Faces, value);
+    }
+
+    /// <summary>The dome color chosen for each look, as for <see cref="LampsByLook"/>. A look that isn't in it lights its domes like its lamps.</summary>
+    public IReadOnlyDictionary<string, string> DomesByLook
+    {
+        get => _kept[(int)VuPart.Domes];
+        set => SetKept(VuPart.Domes, value);
+    }
+
+    private void SetKept(VuPart part, IReadOnlyDictionary<string, string>? value)
+    {
+        int k = (int)part;
+        _kept[k] = new Dictionary<string, string>(value ?? new Dictionary<string, string>());
+        var spec = Saved(_kept[k], _themeKey);
+        if (spec == _spec[k]) return;
+        _spec[k] = spec;
+        RepaintIfChanged();
+        UpdateKeyTips();
+        if (_colorsOpen) FillSwatches();
+    }
+
+    /// <summary>
+    /// Shows a color being picked on the color wheel for a part of the meters, on every pair of meters showing
+    /// <paramref name="look"/>, before it's chosen. Null puts back the color each one had.
+    /// </summary>
+    public static void PreviewColor(VuPart part, string? look, string? spec)
+    {
+        s_wheel[(int)part] = look != null && spec != null ? (look, spec) : null;
+        WheelChanged?.Invoke();
+    }
+
+    private static string? Saved(Dictionary<string, string> kept, string look) =>
+        kept.TryGetValue(look, out var spec) && !string.IsNullOrWhiteSpace(spec) && spec != VuColors.OwnKey ? spec : null;
+
+    /// <summary>
+    /// The color a part of the meters shows: a swatch under the pointer, one being picked on the wheel, or the saved
+    /// one. The album colors look lights its lamps in the cover's color, so it has none for them.
+    /// </summary>
+    private string? Shown(VuPart part)
+    {
+        int k = (int)part;
+        if (part == VuPart.Lamps && _themeKey == VuTheme.AlbumKey) return null;
+        return _preview[k] ?? (s_wheel[k] is { } w && w.Look == _themeKey ? w.Spec : null) ?? _spec[k];
+    }
+
+    /// <summary>Draws the meters again if the colors they should show aren't the ones they show.</summary>
+    private void RepaintIfChanged()
+    {
+        foreach (var part in VuColors.Parts)
+        {
+            if (Shown(part) == _painted[(int)part]) continue;
+            RenderAll();
+            return;
         }
     }
 
@@ -176,6 +311,7 @@ public sealed class VuMeterDeck : FrameworkElement
         {
             if (value == _toneMode) return;
             _toneMode = value;
+            UpdateModeKey();
             RenderAll();
         }
     }
@@ -200,27 +336,51 @@ public sealed class VuMeterDeck : FrameworkElement
         {
             if (value == _albumColor) return;
             _albumColor = value;
-            if (_themeKey == VuTheme.AlbumKey) RenderAll();
+            if (_themeKey == VuTheme.AlbumKey || VuColors.Parts.Any(p => Shown(p) == VuColors.AlbumKey)) RenderAll();
+            if (_colorsOpen) FillSwatches();
         }
     }
 
-    private VuTheme Theme
+    /// <summary>
+    /// A look with the colors chosen for it, by part (see <see cref="VuPart"/>): the theme, its lamp and display colors
+    /// changed to the lamps'; the colors of its faces; and its domes' color, the lamps' unless one is chosen. The album
+    /// colors look lights its lamps in the cover's color.
+    /// </summary>
+    private static (VuTheme Theme, FaceColors Face, Color Dome) Look(string themeKey, IReadOnlyList<string?> specs, Color album)
     {
-        get
-        {
-            var theme = VuTheme.Find(_themeKey);
-            if (theme.Key != VuTheme.AlbumKey) return theme;
-            var vivid = Vivid(_albumColor);
-            return theme with { Glow = vivid, Lcd = Mix(vivid, Colors.White, 0.25) };
-        }
+        var theme = VuTheme.Find(themeKey);
+        Color? lamp = theme.Key == VuTheme.AlbumKey ? Vivid(album) : VuColors.Lamps.Resolve(specs[(int)VuPart.Lamps], album);
+        if (lamp is { } c) theme = theme with { Glow = c, Lcd = Mix(c, Colors.White, 0.25) };
+        var face = VuColors.Faces.Resolve(specs[(int)VuPart.Faces], album) is { } f ? FaceFrom(f) : FaceFor(theme);
+        var dome = VuColors.Domes.Resolve(specs[(int)VuPart.Domes], album) ?? theme.Glow;
+        return (theme, face, dome);
     }
 
     // ------------------------------------------------------------------ element plumbing
 
     protected override int VisualChildrenCount => _children.Count;
     protected override Visual GetVisualChild(int index) => _children[index];
-    protected override Size MeasureOverride(Size availableSize) => new(DeckWidth, DeckHeight);
-    protected override Size ArrangeOverride(Size finalSize) => new(DeckWidth, DeckHeight);
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new DeckAccess.GroupPeer(this, "VU meters");
+
+    /// <summary>What accessibility tools read for the mode key: what the meters show, and what pressing it shows.</summary>
+    private void UpdateModeKey()
+    {
+        AutomationProperties.SetItemStatus(_modeKey, _toneMode ? "Showing bass and treble" : "Showing the left and right channels");
+        AutomationProperties.SetHelpText(_modeKey, _toneMode ? "Show the left and right channels" : "Show bass and treble");
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _keys.Measure(new Size(DeckWidth, DeckHeight));
+        return new(DeckWidth, DeckHeight);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        _keys.Arrange(new Rect(0, 0, DeckWidth, DeckHeight));
+        return new(DeckWidth, DeckHeight);
+    }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
@@ -231,12 +391,7 @@ public sealed class VuMeterDeck : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         var p = e.GetPosition(this);
-        if (Inflated(PowerButton, 6).Contains(p))
-        {
-            PowerClicked?.Invoke(this, EventArgs.Empty);
-            e.Handled = true;
-        }
-        else if (Inflated(ModeButton, 6).Contains(p))
+        if (Inflated(ModeButton, 6).Contains(p))
         {
             ModeClicked?.Invoke(this, EventArgs.Empty);
             e.Handled = true;
@@ -248,17 +403,313 @@ public sealed class VuMeterDeck : FrameworkElement
     {
         base.OnMouseMove(e);
         var p = e.GetPosition(this);
-        string? tip = Inflated(PowerButton, 6).Contains(p) ? (_isActive ? "Stop the radio" : "Play the radio")
+        // The Colors key and the strip over the buttons have tips of their own
+        bool onKeys = _colorsButton.IsMouseOver || (_colorsOpen && _colorsPanel.IsMouseOver);
+        string? tip = onKeys ? null
             : Inflated(ModeButton, 6).Contains(p) ? (_toneMode ? "Show the left and right channels" : "Show bass and treble")
             : null;
         Cursor = tip != null ? Cursors.Hand : null;
         if (!Equals(ToolTip, tip)) ToolTip = tip;
     }
 
+    protected override void OnMouseEnter(MouseEventArgs e)
+    {
+        base.OnMouseEnter(e);
+        ShowKeys(true);
+    }
+
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
         Cursor = null;
+        ShowKeys(false);
+    }
+
+    // ------------------------------------------------------------------ lamp and face colors
+
+    /// <summary>The Colors key fades in while the pointer is over the meters, and out when it leaves.</summary>
+    private void ShowKeys(bool show)
+    {
+        _keys.IsHitTestVisible = show;
+        _keys.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 1 : 0, SpectrumDeck.KeyFade));
+        if (!show) ShowColors(false);
+    }
+
+    private static string Plural(VuPart part) => part switch { VuPart.Lamps => "lamps", VuPart.Faces => "faces", _ => "domes" };
+    private static string Singular(VuPart part) => part switch { VuPart.Lamps => "lamp", VuPart.Faces => "face", _ => "dome" };
+
+    /// <summary>The parts the look showing can change: the album colors look lights its lamps in the cover's color.</summary>
+    private IEnumerable<VuPart> Choosable => VuColors.Parts.Where(p => !(p == VuPart.Lamps && _themeKey == VuTheme.AlbumKey));
+
+    private void UpdateKeyTips()
+    {
+        var now = string.Join(", ", Choosable.Select(p => $"{Plural(p)}: {VuColors.For(p).NameOf(_spec[(int)p]).ToLowerInvariant()}"));
+        _colorsButton.ToolTip = _themeKey == VuTheme.AlbumKey
+            ? $"Colors for the meter faces and domes ({now})"
+            : $"Colors for the lamps, the meter faces and the domes ({now})";
+    }
+
+    /// <summary>
+    /// The strip of colors along the top of the meters, over the scales, so the faces and the domes stay in view while
+    /// it shows them in a color. It has a tab each for the lamps, the faces and the domes: the look's own, the album
+    /// cover's, the presets, and one to pick on a color wheel. Pointing at a swatch shows it on the meters; clicking one
+    /// chooses it. It works like the analyzer's.
+    /// </summary>
+    private Border MakeColorsPanel()
+    {
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 1) };
+        foreach (var part in VuColors.Parts)
+        {
+            var tab = MakeTab(part);
+            _tabs[(int)part] = tab;
+            tabs.Children.Add(tab);
+        }
+        _tabs[^1].Margin = new Thickness(0);
+        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Width = 104, Margin = new Thickness(0, 0, 8, 0) };
+        label.Children.Add(tabs);
+        label.Children.Add(_colorsName);
+
+        var close = new Button
+        {
+            Template = SpectrumDeck.KeyTemplate, Focusable = false, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0), ToolTip = "Close",
+            Content = new TextBlock
+            {
+                Text = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 9,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(-2, 2, 0, 1),
+            },
+        };
+        AutomationProperties.SetName(close, "Close meter colors");
+        close.Click += (_, _) => ShowColors(false);
+
+        var row = new DockPanel();
+        DockPanel.SetDock(label, Dock.Left);
+        DockPanel.SetDock(close, Dock.Right);
+        row.Children.Add(label);
+        row.Children.Add(close);
+        row.Children.Add(_swatches);
+
+        var panel = new Border
+        {
+            Child = row, Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.FromArgb(0xE8, 0x0E, 0x0E, 0x11)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x4C, 0xFF, 0xFF, 0xFF)),
+            Padding = new Thickness(10, 5, 6, 5), VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(BezelWidth + 4, BezelWidth + 4, BezelWidth + 4, 0),
+        };
+        AutomationProperties.SetName(panel, "Meter color strip");
+        // A click between the swatches stays here, rather than dragging the radio
+        panel.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        // Off the swatches, the meters go back to the colors in use
+        panel.MouseLeave += (_, _) => ClearPreview();
+        return panel;
+    }
+
+    private Button MakeTab(VuPart part)
+    {
+        var tab = new Button
+        {
+            Template = SpectrumDeck.TabTemplate, Focusable = false, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 8, 0),
+            Content = new TextBlock { Text = Plural(part).ToUpperInvariant(), FontFamily = new FontFamily("Segoe UI"), FontSize = 8, FontWeight = FontWeights.Bold },
+        };
+        AutomationProperties.SetName(tab, $"{Singular(part)} colors".Substring(0, 1).ToUpperInvariant() + $"{Singular(part)} colors".Substring(1));
+        tab.Click += (_, _) =>
+        {
+            ClearPreview();
+            _showing = part;
+            FillSwatches();
+        };
+        tab.MouseEnter += (_, _) => SpectrumDeck.TabInk(tab);
+        tab.MouseLeave += (_, _) => SpectrumDeck.TabInk(tab);
+        return tab;
+    }
+
+    /// <summary>Opens or closes the strip of colors. Closing it puts back the colors in use.</summary>
+    private void ShowColors(bool open)
+    {
+        if (open == _colorsOpen) return;
+        _colorsOpen = open;
+        if (open) FillSwatches();
+        _colorsPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        // The key makes room, so all of the right meter's scale shows above the strip
+        _colorsButton.Visibility = open ? Visibility.Hidden : Visibility.Visible;
+        if (!open) ClearPreview();
+    }
+
+    private void FillSwatches()
+    {
+        // The album colors look lights its lamps in the cover's color: it has only faces and domes to choose
+        if (!Choosable.Contains(_showing)) _showing = VuPart.Faces;
+        foreach (var part in VuColors.Parts)
+        {
+            var tab = _tabs[(int)part];
+            tab.Visibility = Choosable.Contains(part) ? Visibility.Visible : Visibility.Collapsed;
+            tab.Tag = part == _showing ? "On" : null;
+            SpectrumDeck.TabInk(tab);
+        }
+        _swatches.Children.Clear();
+        // Each swatch is a little lit meter, with the other parts as they are now
+        var showing = _showing;
+        var choices = VuColors.For(showing);
+        string own = showing switch
+        {
+            VuPart.Lamps => "This look's own lamps",
+            VuPart.Faces => "This look's own meter faces",
+            _ => "The domes lit like the lamps",
+        };
+        string album = showing == VuPart.Faces
+            ? "A deep shade of the album cover's color, changing with each song"
+            : "The album cover's color, changing with each song";
+        AddSwatch(showing, VuColors.OwnKey, choices.OwnName, own, MeterSwatch(showing, VuColors.OwnKey));
+        AddSwatch(showing, VuColors.AlbumKey, "Album", album, MeterSwatch(showing, VuColors.AlbumKey));
+        foreach (var (key, name, _) in choices.Presets) AddSwatch(showing, key, name, $"{name} {Plural(showing)}", MeterSwatch(showing, key));
+        AddSwatch(showing, null, "Custom…", $"Pick your own {Singular(showing)} color on a color wheel", SpectrumDeck.WheelSwatch());
+        _colorsName.Text = ChosenName;
+    }
+
+    /// <summary>The name of the color in use, on the tab showing.</summary>
+    private string ChosenName => VuColors.For(_showing).NameOf(_spec[(int)_showing]);
+
+    /// <summary>
+    /// A swatch for the strip, for a part of the meters; a null <paramref name="spec"/> is the one that opens the color
+    /// wheel.
+    /// </summary>
+    private void AddSwatch(VuPart part, string? spec, string name, string tip, ImageSource picture)
+    {
+        int k = (int)part;
+        string? current = _spec[k];
+        bool chosen = spec == null ? VuColors.IsCustom(current) : spec == VuColors.OwnKey ? current == null : spec == current;
+        var swatch = new Button
+        {
+            Template = SpectrumDeck.SwatchTemplate, Focusable = false, Cursor = Cursors.Hand, Width = 30, Height = 25, ToolTip = tip,
+            Margin = new Thickness(0, 0, 4, 0), Tag = chosen ? "On" : null,
+            Content = new Image { Source = picture, Stretch = Stretch.Fill },
+        };
+        AutomationProperties.SetName(swatch, spec == null ? $"Custom {Singular(part)} color"
+            : spec == VuColors.OwnKey ? (part == VuPart.Domes ? "Domes like the lamps" : $"The look's own {Plural(part)}")
+            : $"{name} {Plural(part)}");
+        swatch.MouseEnter += (_, _) =>
+        {
+            _colorsName.Text = name;
+            if (spec != null) Preview(part, spec);
+        };
+        swatch.Click += (_, _) =>
+        {
+            if (spec == null)
+            {
+                ShowColors(false);
+                CustomColorRequested?.Invoke(this, part);
+                return;
+            }
+            // Shown at once; the radio saves it, and passes it to its other meters
+            var saved = spec == VuColors.OwnKey ? null : spec;
+            _spec[k] = saved;
+            if (saved == null) _kept[k].Remove(_themeKey);
+            else _kept[k][_themeKey] = saved;
+            ShowColors(false);
+            RepaintIfChanged();
+            UpdateKeyTips();
+            ColorChosen?.Invoke(this, (part, spec));
+        };
+        _swatches.Children.Add(swatch);
+    }
+
+    /// <summary>Shows a swatch's color on the meters while the pointer is on it.</summary>
+    private void Preview(VuPart part, string spec)
+    {
+        _preview[(int)part] = spec == VuColors.OwnKey ? "" : spec;
+        RepaintIfChanged();
+    }
+
+    /// <summary>Puts back the colors in use, once the pointer is off the swatches.</summary>
+    private void ClearPreview()
+    {
+        Array.Clear(_preview);
+        _colorsName.Text = ChosenName;
+        RepaintIfChanged();
+    }
+
+    /// <summary>A little lit meter for a swatch: one part in the given color, the others as they are now.</summary>
+    private ImageSource MeterSwatch(VuPart part, string spec)
+    {
+        var specs = (string?[])_spec.Clone();
+        specs[(int)part] = spec;
+        var (theme, face, dome) = Look(_themeKey, specs, _albumColor);
+        var picture = new DrawingGroup();
+        using (var dc = picture.Open()) DrawMiniMeter(dc, new Rect(0, 0, 26, 20), face, theme.Glow, dome, 12, bigDome: part == VuPart.Domes);
+        picture.Freeze();
+        return Frozen(new DrawingImage(picture));
+    }
+
+    /// <summary>
+    /// A pair of lit meters in a look, with the given colors by part (see <see cref="VuPart"/>), as a picture for the
+    /// color wheel's sample. <paramref name="album"/> stands in for the album cover's color.
+    /// </summary>
+    internal static ImageSource SampleMeters(string themeKey, IReadOnlyList<string?> specs, Color album, double width, double height)
+    {
+        var (theme, face, dome) = Look(themeKey, specs, album);
+        var picture = new DrawingGroup();
+        using (var dc = picture.Open())
+        {
+            dc.DrawRectangle(Brush(Hex(0x1D1D20)), null, new Rect(0, 0, width, height));
+            double gap = 6, w = (width - gap) / 2;
+            for (int i = 0; i < 2; i++)
+            {
+                var window = new Rect(i * (w + gap), 0, w, height);
+                dc.DrawRoundedRectangle(Vertical(Hex(0x2C2C2F), Hex(0x0C0C0E)), Pen(Color.FromArgb(0xB0, 0, 0, 0), 1), window, 6, 6);
+                var f = new Rect(window.X + 4, window.Y + 4, window.Width - 8, window.Height - 8);
+                dc.PushClip(Frozen(new RectangleGeometry(f, 3, 3)));
+                DrawMiniMeter(dc, f, face, theme.Glow, dome, i == 0 ? -6 : 16);
+                dc.Pop();
+            }
+        }
+        picture.Freeze();
+        return Frozen(new DrawingImage(picture));
+    }
+
+    /// <summary>
+    /// A small meter filling <paramref name="r"/>: the face lit from below by its lamp, the scale with its red end, the
+    /// needle at <paramref name="needle"/> degrees, and the dome over the needle's pivot, larger when it's the point.
+    /// </summary>
+    private static void DrawMiniMeter(DrawingContext dc, Rect r, FaceColors face, Color glow, Color dome, double needle, bool bigDome = false)
+    {
+        dc.PushClip(Frozen(new RectangleGeometry(r)));
+        dc.DrawRectangle(face.Background, null, r);
+        double cx = r.X + r.Width / 2;
+        dc.DrawEllipse(Frozen(new RadialGradientBrush
+        {
+            GradientStops =
+            {
+                new GradientStop(WithAlpha(glow, (byte)(255 * face.GlowAlpha)), 0),
+                new GradientStop(WithAlpha(glow, (byte)(255 * face.GlowAlpha * 0.4)), 0.5),
+                new GradientStop(WithAlpha(glow, 0), 1),
+            },
+        }), null, new Point(cx, r.Bottom), r.Width * 0.62, r.Height * 0.9);
+
+        double radius = Math.Min(r.Height * 0.8, r.Width * 0.62);
+        var pivot = new Point(cx, r.Bottom + r.Height * 0.1);
+        double line = Math.Max(0.8, radius / 55);
+        dc.DrawGeometry(null, Pen(face.Scale, line), Arc(pivot, radius, -42, 20));
+        dc.DrawGeometry(null, Pen(face.Red, line * 2.6), Arc(pivot, radius + line * 1.3, 20, 42));
+        if (radius > 30)
+        {
+            foreach (double a in new[] { -42.0, -30, -19, -10, -2, 6, 13, 20, 31, 42 })
+                dc.DrawLine(Pen(a > 20 ? face.Red : face.Scale, line), OnArc(pivot, radius, a), OnArc(pivot, radius + radius * 0.09, a));
+        }
+        if (face.NeedleShadow > 0)
+            dc.DrawLine(Pen(Color.FromArgb((byte)(255 * face.NeedleShadow), 0, 0, 0), line * 1.1), pivot + new Vector(line, line * 0.5),
+                OnArc(pivot, radius * 1.04, needle) + new Vector(line, line * 0.5));
+        dc.DrawLine(Pen(face.Needle, line * 1.1), pivot, OnArc(pivot, radius * 1.04, needle));
+        double domeX = radius * (bigDome ? 0.42 : 0.27), domeY = radius * (bigDome ? 0.32 : 0.2);
+        dc.DrawEllipse(Frozen(new RadialGradientBrush
+        {
+            GradientOrigin = new Point(0.5, 0.2), Center = new Point(0.5, 0.35), RadiusX = 0.62, RadiusY = 0.75,
+            GradientStops =
+            {
+                new GradientStop(Mix(dome, Colors.White, 0.78), 0), new GradientStop(dome, 0.55),
+                new GradientStop(Mix(dome, Colors.Black, 0.35), 1),
+            },
+        }), Pen(Mix(dome, Colors.Black, 0.45), line * 0.7), new Point(cx, r.Bottom + r.Height * 0.03), domeX, domeY);
+        dc.Pop();
     }
 
     // ------------------------------------------------------------------ running
@@ -390,7 +841,6 @@ public sealed class VuMeterDeck : FrameworkElement
             }
             else if (_peak[i].Opacity > 0) Update(_peak[i], Math.Max(0, _peak[i].Opacity - dt * 5));
         }
-        Update(_powerLight, _lamp);
     }
 
     /// <summary>Changes only what visibly moved, so a still meter costs nothing to draw.</summary>
@@ -494,12 +944,26 @@ public sealed class VuMeterDeck : FrameworkElement
             Hex(0xEDEDED), Hex(0xFF4D4D), Hex(0x9C9C9C), Hex(0xF4F4F4), 0.55, 0),
     };
 
+    /// <summary>
+    /// Faces in a chosen color, shading a little toward the bottom. A light face takes dark markings and a needle with
+    /// a shadow, like the white faces; a dark one takes light markings, like the dark faces.
+    /// </summary>
+    private static FaceColors FaceFrom(Color c)
+    {
+        double luminance = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
+        if (luminance > 0.5)
+            return new(Vertical(Mix(c, Colors.White, 0.3), Mix(c, Colors.Black, 0.1)),
+                Mix(c, Hex(0x141416), 0.92), Hex(0xD3202E), Mix(c, Hex(0x2A2A2E), 0.7), Hex(0x141414), 0.42, 0.25);
+        return new(Vertical(Mix(c, Colors.White, 0.09), Mix(c, Colors.Black, 0.6)),
+            Hex(0xEDEDED), Hex(0xFF4D4D), Hex(0x9C9C9C), Hex(0xF4F4F4), 0.55, 0);
+    }
+
     private void RenderAll()
     {
         _pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        var theme = Theme;
+        foreach (var part in VuColors.Parts) _painted[(int)part] = Shown(part);
+        var (theme, face, dome) = Look(_themeKey, _painted, _albumColor);
         var plate = PlateFor(theme.Plate);
-        var face = FaceFor(theme);
 
         using (var dc = _background.RenderOpen()) DrawBackground(dc, plate, face);
         for (int i = 0; i < 2; i++)
@@ -507,29 +971,26 @@ public sealed class VuMeterDeck : FrameworkElement
             using (var dc = _glow[i].RenderOpen()) DrawGlow(dc, i, theme.Glow, face.GlowAlpha);
             using (var dc = _shade[i].RenderOpen()) dc.DrawRoundedRectangle(Brushes.Black, null, Face(i), 4, 4);
             using (var dc = _needle[i].RenderOpen()) DrawNeedle(dc, face);
-            using (var dc = _domeLit[i].RenderOpen()) DrawDome(dc, i, theme.Glow, lit: true);
+            using (var dc = _domeLit[i].RenderOpen()) DrawDome(dc, i, dome, lit: true);
             using (var dc = _peak[i].RenderOpen()) DrawLight(dc, PeakLed(i), Hex(0xFF3B30), 3.2);
         }
         using (var dc = _domes.RenderOpen())
         {
-            for (int i = 0; i < 2; i++) DrawDome(dc, i, theme.Glow, lit: false);
+            for (int i = 0; i < 2; i++) DrawDome(dc, i, dome, lit: false);
         }
         using (var dc = _front.RenderOpen()) DrawFront(dc, theme);
-        using (var dc = _powerLight.RenderOpen()) DrawLight(dc, PowerLed, theme.Lcd, 3.2);
         Apply(0, _clock.Elapsed.TotalSeconds);
     }
 
-    private static Point PowerLed => new(Center(PowerButton).X, Center(PowerButton).Y);
-
     private void DrawBackground(DrawingContext dc, PlateColors plate, FaceColors face)
     {
+        // The metal between the meters counts as the meters too, so the Colors key stays while the pointer crosses it
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, DeckWidth, DeckHeight));
         for (int i = 0; i < 2; i++) DrawMeter(dc, i, face);
 
-        // Power and mode buttons, each with its name engraved underneath
-        DrawButton(dc, PowerButton);
+        // The mode button, with its name engraved underneath
         DrawButton(dc, ModeButton);
         var label = Brush(plate.Label);
-        DrawCentered(dc, Text("POWER", 7.5, label, FontWeights.Bold), new Point(Center(PowerButton).X, PowerButton.Bottom + 9));
         DrawCentered(dc, Text("MODE", 7.5, label, FontWeights.Bold), new Point(Center(ModeButton).X, ModeButton.Bottom + 9));
         DrawCentered(dc, Text(_toneMode ? "B / T" : "L / R", 7.5, Brush(KeyInk), FontWeights.Bold), Center(ModeButton));
     }
@@ -616,7 +1077,7 @@ public sealed class VuMeterDeck : FrameworkElement
 
     private static void DrawDome(DrawingContext dc, int i, Color glow, bool lit)
     {
-        // The lamp housing over the needle's pivot.
+        // The lamp housing over the needle's pivot, in the lamps' color or one chosen for it.
         var f = Face(i);
         var c = new Point(f.X + f.Width / 2, f.Bottom + 5);
         dc.PushClip(Frozen(new RectangleGeometry(f, 4, 4)));
@@ -675,8 +1136,6 @@ public sealed class VuMeterDeck : FrameworkElement
             dc.Pop();
             DrawLens(dc, PeakLed(i), Hex(0xFF3B30));
         }
-
-        DrawLens(dc, PowerLed, theme.Lcd);
     }
 
     private static void DrawLens(DrawingContext dc, Point at, Color color, double radius = 3.4)
@@ -809,10 +1268,28 @@ public sealed class BrushedPlate : FrameworkElement
     /// <summary>True when the plate is light, so whatever sits on it needs dark text.</summary>
     public bool IsLight => VuMeterDeck.PlateFor(VuTheme.Find(_themeKey).Plate).Light;
 
-    public double CornerRadius { get; set; } = VuMeterDeck.WindowRadius;
+    private double _cornerRadius = VuMeterDeck.WindowRadius;
+
+    public double CornerRadius
+    {
+        get => _cornerRadius;
+        set { if (_cornerRadius != value) { _cornerRadius = value; InvalidateVisual(); } }
+    }
 
     /// <summary>Put a screw in each corner.</summary>
     public bool Screws { get; set; }
+
+    private double _below;
+
+    /// <summary>
+    /// How far the plate goes on below its bottom edge, out of sight, with square bottom corners: the top of a taller
+    /// plate, as the vintage radio's title bar is the top of the piece it lies on, shaded as that piece is.
+    /// </summary>
+    public double Below
+    {
+        get => _below;
+        set { if (_below != value) { _below = value; InvalidateVisual(); } }
+    }
 
     private bool _grooves;
     private Rect[] _units = Array.Empty<Rect>();
@@ -852,7 +1329,14 @@ public sealed class BrushedPlate : FrameworkElement
         if (size.Width < 1 || size.Height < 1) return;
         var theme = VuTheme.Find(_themeKey);
         var all = new Rect(size);
-        Draw(dc, all, theme, CornerRadius, Screws);
+        if (_below > 0)
+        {
+            // Drawn taller than it is and cut to its own size, so what goes on below it stays out of sight
+            dc.PushClip(new RectangleGeometry(all));
+            Draw(dc, new Rect(0, 0, size.Width, size.Height + _below), theme, CornerRadius, false);
+            dc.Pop();
+        }
+        else Draw(dc, all, theme, CornerRadius, Screws);
         if (_grooves && _units.Length > 1) DrawGrooves(dc, all, VuMeterDeck.PlateFor(theme.Plate));
     }
 

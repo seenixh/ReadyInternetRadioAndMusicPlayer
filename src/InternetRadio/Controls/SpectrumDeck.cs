@@ -1,6 +1,10 @@
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using InternetRadio.Services.Visualizer;
@@ -15,13 +19,16 @@ public sealed record SpectrumOption(string Key, string Name);
 /// A spectrum analyzer that sits on the radio's panel like the VU meters: a display window as wide as the panel,
 /// showing what the radio is playing split into frequency bands. Click its right half for the next look (LED
 /// segments, glowing lines, a waterfall...) and its left half for the next pattern (bass on the left, bass in the
-/// middle, or the two stereo channels side by side or one above the other). Everything that doesn't move is drawn
-/// once and kept as a bitmap; for most looks each frame only changes a clip that reveals the lit bars.
+/// middle, or the two stereo channels side by side or one above the other). Pointing at it shows keys for those, and
+/// one for the colors of the bars and the background. Everything that doesn't move is drawn once and kept as a bitmap; for most looks each
+/// frame only changes a clip that reveals the lit bars.
 /// </summary>
 public sealed class SpectrumDeck : FrameworkElement
 {
     public const double DeckWidth = 600;
+    /// <summary>Its usual height; the grab bar along its top makes it up to <see cref="MaxStretch"/> times that.</summary>
     public const double DeckHeight = 128;
+    public const double MaxStretch = 2;
     public const string AlbumKey = "Album";
 
     public static IReadOnlyList<SpectrumOption> Looks { get; } = new SpectrumOption[]
@@ -32,6 +39,8 @@ public sealed class SpectrumDeck : FrameworkElement
         new("Lines", "Fine lines"),
         new("Mountain", "Mountain"),
         new("Acrylic", "Acrylic"),
+        new("Crystal", "Crystal stacks"),
+        new("Matrix", "LED matrix"),
         new("Vfd", "Fluorescent display"),
         new("Waterfall", "Waterfall"),
         new("Neon", "Neon skyline"),
@@ -50,9 +59,12 @@ public sealed class SpectrumDeck : FrameworkElement
     public static SpectrumOption FindPattern(string? key) => Patterns.FirstOrDefault(p => p.Key == key) ?? Patterns[0];
 
     // Layout, in the deck's own units: the display window fills the deck
-    private static readonly Rect WindowRect = new(0, 0, DeckWidth, DeckHeight);
+    private double _height = DeckHeight;
+    private Rect WindowRect => new(0, 0, DeckWidth, _height);
     private const double BezelWidth = 6;
-    private static readonly Rect FaceRect = new(BezelWidth, BezelWidth, DeckWidth - 2 * BezelWidth, DeckHeight - 2 * BezelWidth);
+    private Rect FaceRect => new(BezelWidth, BezelWidth, DeckWidth - 2 * BezelWidth, _height - 2 * BezelWidth);
+    /// <summary>The display's face at the usual height: taller, the segmented looks get more segments of the same size.</summary>
+    internal const double UsualFaceHeight = DeckHeight - 2 * BezelWidth;
 
     // How long the name of a new look or pattern shows, then how long it takes to fade
     private static readonly TimeSpan CaptionHold = TimeSpan.FromSeconds(1.1);
@@ -71,7 +83,89 @@ public sealed class SpectrumDeck : FrameworkElement
     private readonly DrawingVisual _frame = new();
     private readonly DrawingVisual _front = new();
     private readonly DrawingVisual _caption = new();
-    private readonly Geometry _faceClip = Frozen(new RectangleGeometry(FaceRect, 4, 4));
+    private Geometry _faceClip = Frozen(new RectangleGeometry(new Rect(BezelWidth, BezelWidth, DeckWidth - 2 * BezelWidth, DeckHeight - 2 * BezelWidth), 4, 4));
+
+    // The grab bar at the middle of the top edge, shown with the keys: drag it up to make the display taller
+    private readonly Border _grab, _grabPill;
+    private bool _stretching;
+    private double _pressY, _pressHeight, _pixelsPerUnit;
+
+    // The Pattern, Colors and Look buttons, shown while the pointer is over the display, and the strip of colors for
+    // the bars or the background
+    private readonly Grid _keys = new() { Opacity = 0, IsHitTestVisible = false };
+    private readonly Button _patternButton, _colorsButton, _lookButton;
+    private readonly StackPanel _rightKeys = new()
+    {
+        Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+        Margin = new Thickness(0, BezelWidth + 6, BezelWidth + 7, 0),
+    };
+    private readonly Border _colorsPanel;
+    private readonly StackPanel _swatches = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _colorsName = new()
+    {
+        FontFamily = new FontFamily("Segoe UI"), FontSize = 11.5, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+    };
+    private Button _barsTab = null!, _backgroundTab = null!;
+    private bool _colorsOpen, _showingBackground;
+    internal static readonly TimeSpan KeyFade = TimeSpan.FromMilliseconds(160);
+    internal static readonly ControlTemplate KeyTemplate = (ControlTemplate)XamlReader.Parse("""
+        <ControlTemplate TargetType="Button" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+          <Border x:Name="Bg" CornerRadius="9" Background="#D0101014" BorderBrush="#4CFFFFFF" BorderThickness="1" Padding="8,2,6,3">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="#F42A2A31" />
+              <Setter TargetName="Bg" Property="BorderBrush" Value="#99FFFFFF" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bg" Property="Background" Value="#FF000000" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+    // A swatch in the strip of bar colors: a ring that brightens under the pointer, and is white around the one in use
+    internal static readonly ControlTemplate SwatchTemplate = (ControlTemplate)XamlReader.Parse("""
+        <ControlTemplate TargetType="Button" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+          <Border x:Name="Ring" CornerRadius="5" Background="#FF000000" BorderBrush="#40FFFFFF" BorderThickness="1.5" Padding="1.5">
+            <ContentPresenter />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Ring" Property="BorderBrush" Value="#B8FFFFFF" />
+            </Trigger>
+            <Trigger Property="Tag" Value="On">
+              <Setter TargetName="Ring" Property="BorderBrush" Value="#FFFFFFFF" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+    // The strip's Bars and Background tabs: underlined when showing (their text brightens in code: see TabInk)
+    internal static readonly ControlTemplate TabTemplate = (ControlTemplate)XamlReader.Parse("""
+        <ControlTemplate TargetType="Button" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+          <Border x:Name="Line" Background="Transparent" BorderBrush="Transparent" BorderThickness="0,0,0,1.5" Padding="0,0,0,1">
+            <ContentPresenter />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="Tag" Value="On">
+              <Setter TargetName="Line" Property="BorderBrush" Value="#B0FFFFFF" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+
+    // The bar colors and background colors: what's saved for each look, what has been painted, and a swatch under
+    // the pointer
+    private Dictionary<string, string> _colors = new(), _backgrounds = new();
+    private string? _colorsSpec, _previewSpec, _paintedSpec;
+    private string? _backSpec, _previewBack, _paintedBack;
+    // Colors being picked on the color wheel, for one look, shown on every analyzer showing that look
+    private static (string Look, string Spec)? s_wheel, s_wheelBack;
+    private static event Action? WheelChanged;
 
     private readonly SpectrumAnalysis _analysis = new();
     private readonly double[] _monoPower = new double[SpectrumAnalysis.Bins];
@@ -96,6 +190,7 @@ public sealed class SpectrumDeck : FrameworkElement
 
     private string _lookKey = Looks[0].Key;
     private string _patternKey = Patterns[0].Key;
+    private string _pattern = Patterns[0].Key; // the pattern the look shows: one that can't go up and down shows side by side
     private bool _isActive;
     private Color _albumColor = Color.FromRgb(0xFF, 0x7A, 0x45);
 
@@ -111,12 +206,38 @@ public sealed class SpectrumDeck : FrameworkElement
         foreach (var still in new[] { _background, _lit, _front })
             still.CacheMode = new BitmapCache { SnapsToDevicePixels = true };
 
+        _patternButton = MakeKey("Pattern", Chevron, 8, "Next pattern", () => PatternClicked?.Invoke(this, EventArgs.Empty));
+        _patternButton.HorizontalAlignment = HorizontalAlignment.Left;
+        _patternButton.VerticalAlignment = VerticalAlignment.Top;
+        _patternButton.Margin = new Thickness(BezelWidth + 7, BezelWidth + 6, 0, 0);
+        _colorsButton = MakeKey("Colors", PaletteGlyph, 10, "Analyzer colors", () => ShowColors(!_colorsOpen));
+        _colorsButton.Margin = new Thickness(0, 0, 6, 0);
+        _lookButton = MakeKey("Look", Chevron, 8, "Next look", () => LookClicked?.Invoke(this, EventArgs.Empty));
+        _rightKeys.Children.Add(_colorsButton);
+        _rightKeys.Children.Add(_lookButton);
+        _colorsPanel = MakeColorsPanel();
+        AutomationProperties.SetAcceleratorKey(_lookButton, "A");
+        AutomationProperties.SetAcceleratorKey(_patternButton, "P");
+        _grab = MakeGrab(out _grabPill);
+        _keys.Children.Add(_patternButton);
+        _keys.Children.Add(_rightKeys);
+        _keys.Children.Add(_grab);
+        _keys.Children.Add(_colorsPanel);
+        _children.Add(_keys);
+        UpdateKeyTips();
+
         Loaded += (_, _) =>
         {
+            WheelChanged -= OnWheelChanged;
+            WheelChanged += OnWheelChanged;
             RenderAll();
             UpdateRunning();
         };
-        Unloaded += (_, _) => UpdateRunning();
+        Unloaded += (_, _) =>
+        {
+            WheelChanged -= OnWheelChanged;
+            UpdateRunning();
+        };
         IsVisibleChanged += (_, _) => UpdateRunning();
         RenderAll();
     }
@@ -124,8 +245,51 @@ public sealed class SpectrumDeck : FrameworkElement
     /// <summary>Someone clicked the right half of the display: they want the next look.</summary>
     public event EventHandler? LookClicked;
 
+    /// <summary>
+    /// The grab bar is being dragged: the height it asks for, from 1 (the usual height) to <see cref="MaxStretch"/>.
+    /// Whoever handles it sets <see cref="Stretch"/> (keeping the display's bottom edge still, say); with no handler,
+    /// the deck takes the height itself.
+    /// </summary>
+    public event EventHandler<double>? StretchDragged;
+
+    /// <summary>The grab bar was let go (or double-clicked): <see cref="Stretch"/> is the height to keep.</summary>
+    public event EventHandler? StretchPicked;
+
+    /// <summary>How tall the display is, from 1 (its usual height) to <see cref="MaxStretch"/> (twice that).</summary>
+    public double Stretch
+    {
+        get => _height / DeckHeight;
+        set
+        {
+            double height = DeckHeight * Math.Clamp(double.IsFinite(value) ? value : 1, 1, MaxStretch);
+            if (Math.Abs(height - _height) < 0.01) return;
+            _height = height;
+            _faceClip = Frozen(new RectangleGeometry(FaceRect, 4, 4));
+            InvalidateMeasure();
+            if (_design != null) Paint();
+        }
+    }
+
     /// <summary>Someone clicked the left half of the display: they want the next pattern.</summary>
     public event EventHandler? PatternClicked;
+
+    /// <summary>
+    /// Someone picked colors for the bars of the look showing now: a preset's key, "Album", "Own" for the look's own
+    /// colors, or three colors (see <see cref="SpectrumPalette"/>). The display already shows them; the radio keeps them.
+    /// </summary>
+    public event EventHandler<string>? ColorsChosen;
+
+    /// <summary>Someone wants to pick their own colors for the bars of the look showing now, on the color wheel.</summary>
+    public event EventHandler? CustomColorsRequested;
+
+    /// <summary>
+    /// Someone picked a background for the look showing now: a preset's key, "Album", "Own" for the look's own, or
+    /// "#RRGGBB" (see <see cref="SpectrumBackground"/>). The display already shows it; the radio keeps it.
+    /// </summary>
+    public event EventHandler<string>? BackgroundChosen;
+
+    /// <summary>Someone wants to pick their own background for the look showing now, on the color wheel.</summary>
+    public event EventHandler? CustomBackgroundRequested;
 
     /// <summary>How much the volume setting has scaled the sound being measured; the analyzer divides it back out.</summary>
     public Func<double>? GainSource { get; set; }
@@ -138,7 +302,12 @@ public sealed class SpectrumDeck : FrameworkElement
             value = FindLook(value).Key;
             if (value == _lookKey) return;
             _lookKey = value;
+            _colorsSpec = SavedColors(value);
+            _backSpec = SavedBackground(value);
+            _previewSpec = _previewBack = null;
             RenderAll();
+            UpdateKeyTips();
+            if (_colorsOpen) FillSwatches();
             ShowCaption("LOOK", FindLook(value).Name);
         }
     }
@@ -152,6 +321,7 @@ public sealed class SpectrumDeck : FrameworkElement
             if (value == _patternKey) return;
             _patternKey = value;
             RenderAll();
+            UpdateKeyTips();
             ShowCaption("PATTERN", FindPattern(value).Name);
         }
     }
@@ -168,7 +338,64 @@ public sealed class SpectrumDeck : FrameworkElement
         }
     }
 
-    /// <summary>The album cover's color, used by the "Album colors" look.</summary>
+    /// <summary>
+    /// The bar colors chosen for each look, by look: a preset's key, "Album" or three colors. A look that isn't in it
+    /// keeps its own colors.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ColorsByLook
+    {
+        get => _colors;
+        set
+        {
+            _colors = new Dictionary<string, string>(value ?? new Dictionary<string, string>());
+            var spec = SavedColors(_lookKey);
+            if (spec == _colorsSpec) return;
+            _colorsSpec = spec;
+            Paint();
+            UpdateKeyTips();
+            if (_colorsOpen) FillSwatches();
+            ShowCaption("COLORS", SpectrumPalette.NameOf(spec));
+        }
+    }
+
+    /// <summary>
+    /// The background chosen for each look, by look: a preset's key, "Album" or "#RRGGBB". A look that isn't in it
+    /// keeps its own background.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> BackgroundsByLook
+    {
+        get => _backgrounds;
+        set
+        {
+            _backgrounds = new Dictionary<string, string>(value ?? new Dictionary<string, string>());
+            var spec = SavedBackground(_lookKey);
+            if (spec == _backSpec) return;
+            _backSpec = spec;
+            Paint();
+            UpdateKeyTips();
+            if (_colorsOpen) FillSwatches();
+            ShowCaption("BACKGROUND", SpectrumBackground.NameOf(spec));
+        }
+    }
+
+    /// <summary>
+    /// Shows colors being picked on the color wheel on every analyzer showing <paramref name="look"/>, before they're
+    /// chosen. Null puts back the colors each one had.
+    /// </summary>
+    public static void PreviewColors(string? look, string? spec)
+    {
+        s_wheel = look != null && spec != null ? (look, spec) : null;
+        WheelChanged?.Invoke();
+    }
+
+    /// <summary>Like <see cref="PreviewColors"/>, for a background being picked on the color wheel.</summary>
+    public static void PreviewBackground(string? look, string? spec)
+    {
+        s_wheelBack = look != null && spec != null ? (look, spec) : null;
+        WheelChanged?.Invoke();
+    }
+
+    /// <summary>The album cover's color, used by the "Album colors" look and the "Album" bar colors.</summary>
     public Color AlbumColor
     {
         get => _albumColor;
@@ -177,15 +404,448 @@ public sealed class SpectrumDeck : FrameworkElement
             if (value == _albumColor) return;
             _albumColor = value;
             if (_lookKey == AlbumKey) RenderAll();
+            else if (ShownColors == SpectrumPalette.AlbumKey || ShownBackground == SpectrumBackground.AlbumKey) Paint();
+            if (_colorsOpen) FillSwatches();
         }
+    }
+
+    private string? SavedColors(string look) =>
+        _colors.TryGetValue(look, out var spec) && !string.IsNullOrWhiteSpace(spec) && spec != SpectrumPalette.OwnKey ? spec : null;
+
+    /// <summary>The colors the bars show: a swatch under the pointer, colors being picked on the wheel, or the saved ones.</summary>
+    private string? ShownColors => _lookKey == AlbumKey ? null
+        : _previewSpec ?? (s_wheel is { } w && w.Look == _lookKey ? w.Spec : null) ?? _colorsSpec;
+
+    private string? SavedBackground(string look) =>
+        _backgrounds.TryGetValue(look, out var spec) && !string.IsNullOrWhiteSpace(spec) && spec != SpectrumBackground.OwnKey ? spec : null;
+
+    /// <summary>The background the display shows: a swatch under the pointer, one being picked on the wheel, or the saved one.</summary>
+    private string? ShownBackground =>
+        _previewBack ?? (s_wheelBack is { } w && w.Look == _lookKey ? w.Spec : null) ?? _backSpec;
+
+    private void OnWheelChanged() => RepaintIfChanged();
+
+    /// <summary>Paints the display again if the colors it should show aren't the ones it shows.</summary>
+    private void RepaintIfChanged()
+    {
+        if (ShownColors != _paintedSpec || ShownBackground != _paintedBack) Paint();
     }
 
     // ------------------------------------------------------------------ element plumbing
 
     protected override int VisualChildrenCount => _children.Count;
     protected override Visual GetVisualChild(int index) => _children[index];
-    protected override Size MeasureOverride(Size availableSize) => new(DeckWidth, DeckHeight);
-    protected override Size ArrangeOverride(Size finalSize) => new(DeckWidth, DeckHeight);
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new DeckAccess.GroupPeer(this, "Spectrum analyzer");
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _keys.Measure(new Size(DeckWidth, _height));
+        return new(DeckWidth, _height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        _keys.Arrange(new Rect(0, 0, DeckWidth, _height));
+        return new(DeckWidth, _height);
+    }
+
+    // ------------------------------------------------------------------ the grab bar
+
+    private static readonly Brush GrabFill = Frozen(new SolidColorBrush(Color.FromArgb(0xCC, 0x10, 0x10, 0x13)));
+    private static readonly Brush GrabEdge = Frozen(new SolidColorBrush(Color.FromArgb(0x48, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush GrabEdgeLit = Frozen(new SolidColorBrush(Color.FromArgb(0xA0, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush GrabLine = Frozen(new SolidColorBrush(Color.FromArgb(0x90, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush GrabLineLit = Frozen(new SolidColorBrush(Colors.White));
+
+    /// <summary>
+    /// A small pill with two ridges, on the middle of the display's top edge, in a wider strip that's easy to catch.
+    /// Drag it up to make the display taller, down to make it shorter; double-click it for the usual height.
+    /// </summary>
+    private Border MakeGrab(out Border pill)
+    {
+        var ridges = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
+        for (int i = 0; i < 2; i++)
+            ridges.Children.Add(new Border { Width = 24, Height = 1.2, Background = GrabLine, Margin = new Thickness(0, i == 0 ? 0 : 2, 0, 0) });
+        pill = new Border
+        {
+            Width = 56, Height = 10, CornerRadius = new CornerRadius(5), Background = GrabFill, BorderBrush = GrabEdge,
+            BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 0, 0), Child = ridges,
+        };
+        var grab = new Border
+        {
+            Width = 90, Height = 20, Background = Brushes.Transparent, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top, Cursor = Cursors.SizeNS, Child = pill,
+            ToolTip = "Drag up to make the analyzer taller, down to make it shorter. Double-click for its usual height.",
+        };
+        AutomationProperties.SetName(grab, "Analyzer height");
+        var lit = pill;
+        void Ink()
+        {
+            bool on = grab.IsMouseOver || _stretching;
+            lit.BorderBrush = on ? GrabEdgeLit : GrabEdge;
+            foreach (var ridge in ((Panel)lit.Child).Children.OfType<Border>()) ridge.Background = on ? GrabLineLit : GrabLine;
+        }
+        grab.MouseEnter += (_, _) => Ink();
+        grab.MouseLeave += (_, _) => Ink();
+        grab.MouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            if (e.ClickCount == 2)
+            {
+                PickStretch(1);
+                StretchPicked?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+            var top = PointToScreen(new Point(0, 0));
+            var down = PointToScreen(new Point(0, 100));
+            _pixelsPerUnit = Math.Max(0.01, (down.Y - top.Y) / 100);
+            _pressY = PointToScreen(e.GetPosition(this)).Y;
+            _pressHeight = _height;
+            _stretching = true;
+            grab.CaptureMouse();
+            Ink();
+        };
+        grab.MouseMove += (_, e) =>
+        {
+            if (!_stretching || !grab.IsMouseCaptured) return;
+            // On screen, so it doesn't matter that the radio moves up as the display grows
+            double y = PointToScreen(e.GetPosition(this)).Y;
+            double height = Math.Clamp(_pressHeight + (_pressY - y) / _pixelsPerUnit, DeckHeight, DeckHeight * MaxStretch);
+            if (Math.Abs(height - _height) >= 0.5) PickStretch(height / DeckHeight);
+        };
+        grab.MouseLeftButtonUp += (_, e) =>
+        {
+            if (grab.IsMouseCaptured) grab.ReleaseMouseCapture();
+            e.Handled = true;
+        };
+        grab.LostMouseCapture += (_, _) =>
+        {
+            if (!_stretching) return;
+            _stretching = false;
+            Ink();
+            StretchPicked?.Invoke(this, EventArgs.Empty);
+            if (!IsMouseOver) ShowKeys(false);
+        };
+        return grab;
+    }
+
+    private void PickStretch(double stretch)
+    {
+        if (StretchDragged != null) StretchDragged.Invoke(this, stretch);
+        else Stretch = stretch;
+    }
+
+    internal const string Chevron = "\uE76C", PaletteGlyph = "\uE790";
+
+    /// <summary>A small key for the top of the display: its name and a symbol (an arrow for "next").</summary>
+    internal static Button MakeKey(string name, string glyph, double glyphSize, string automationName, Action click)
+    {
+        var label = new StackPanel { Orientation = Orientation.Horizontal };
+        label.Children.Add(new TextBlock
+        {
+            Text = name, FontFamily = new FontFamily("Segoe UI"), FontSize = 10.5, FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Color.FromArgb(0xEE, 0xFF, 0xFF, 0xFF)), VerticalAlignment = VerticalAlignment.Center,
+        });
+        label.Children.Add(new TextBlock
+        {
+            Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = glyphSize,
+            Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(5, 1, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        var key = new Button { Template = KeyTemplate, Content = label, Focusable = false, Cursor = Cursors.Hand };
+        AutomationProperties.SetName(key, automationName);
+        key.Click += (_, _) => click();
+        return key;
+    }
+
+    private void UpdateKeyTips()
+    {
+        _lookButton.ToolTip = $"Next look (now {FindLook(_lookKey).Name})";
+        _patternButton.ToolTip = $"Next pattern (now {FindPattern(_patternKey).Name.ToLowerInvariant()})";
+        // Clicking the display itself does the same: its right half the look, its left half the pattern
+        AutomationProperties.SetItemStatus(_lookButton, $"Look: {FindLook(_lookKey).Name}");
+        AutomationProperties.SetItemStatus(_patternButton, $"Pattern: {FindPattern(_patternKey).Name}");
+        string background = SpectrumBackground.NameOf(_backSpec).ToLowerInvariant();
+        // The album colors look takes its bars' colors from the cover: only its background can change
+        _colorsButton.ToolTip = _lookKey == AlbumKey
+            ? $"Background color (now {background})"
+            : $"Colors for the bars and background (bars: {SpectrumPalette.NameOf(_colorsSpec).ToLowerInvariant()}, background: {background})";
+    }
+
+    /// <summary>The keys fade in while the pointer is over the display, and out when it leaves.</summary>
+    private void ShowKeys(bool show)
+    {
+        _keys.IsHitTestVisible = show;
+        _keys.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 1 : 0, KeyFade));
+        if (!show) ShowColors(false);
+    }
+
+    // ------------------------------------------------------------------ bar and background colors
+
+    /// <summary>
+    /// The strip of colors along the bottom of the display, for the bars or (on its other tab) the background: the
+    /// look's own, the album cover's, the presets, and one to pick on a color wheel. Pointing at a swatch shows it on
+    /// the display above; clicking one chooses it.
+    /// </summary>
+    private Border MakeColorsPanel()
+    {
+        _barsTab = MakeTab("BARS", "Bar colors", background: false);
+        _backgroundTab = MakeTab("BACKGROUND", "Background colors", background: true);
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 1) };
+        tabs.Children.Add(_barsTab);
+        tabs.Children.Add(_backgroundTab);
+        var label = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Width = 98, Margin = new Thickness(0, 0, 8, 0) };
+        label.Children.Add(tabs);
+        label.Children.Add(_colorsName);
+
+        var close = new Button
+        {
+            Template = KeyTemplate, Focusable = false, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0), ToolTip = "Close",
+            Content = new TextBlock
+            {
+                Text = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 9,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xD0, 0xFF, 0xFF, 0xFF)), Margin = new Thickness(-2, 2, 0, 1),
+            },
+        };
+        AutomationProperties.SetName(close, "Close analyzer colors");
+        close.Click += (_, _) => ShowColors(false);
+
+        var row = new DockPanel();
+        DockPanel.SetDock(label, Dock.Left);
+        DockPanel.SetDock(close, Dock.Right);
+        row.Children.Add(label);
+        row.Children.Add(close);
+        row.Children.Add(_swatches);
+
+        var panel = new Border
+        {
+            Child = row, Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(Color.FromArgb(0xE8, 0x0E, 0x0E, 0x11)), BorderBrush = new SolidColorBrush(Color.FromArgb(0x4C, 0xFF, 0xFF, 0xFF)),
+            Padding = new Thickness(10, 5, 6, 5), VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(BezelWidth + 4, 0, BezelWidth + 4, BezelWidth + 4),
+        };
+        AutomationProperties.SetName(panel, "Analyzer colors");
+        // A click between the swatches stays here, rather than changing the look or pattern underneath
+        panel.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        // Off the swatches, the display goes back to the colors in use
+        panel.MouseLeave += (_, _) => ClearPreview();
+        return panel;
+    }
+
+    private Button MakeTab(string text, string name, bool background)
+    {
+        var tab = new Button
+        {
+            Template = TabTemplate, Focusable = false, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 9, 0),
+            Content = new TextBlock { Text = text, FontFamily = new FontFamily("Segoe UI"), FontSize = 8, FontWeight = FontWeights.Bold },
+        };
+        AutomationProperties.SetName(tab, name);
+        tab.Click += (_, _) =>
+        {
+            ClearPreview();
+            _showingBackground = background;
+            FillSwatches();
+        };
+        tab.MouseEnter += (_, _) => TabInk(tab);
+        tab.MouseLeave += (_, _) => TabInk(tab);
+        return tab;
+    }
+
+    /// <summary>A tab's text: white while it shows, brighter under the pointer, dim otherwise.</summary>
+    internal static void TabInk(Button tab)
+    {
+        byte alpha = Equals(tab.Tag, "On") ? (byte)0xFF : tab.IsMouseOver ? (byte)0xD8 : (byte)0x80;
+        ((TextBlock)tab.Content).Foreground = new SolidColorBrush(Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF));
+    }
+
+    /// <summary>Opens or closes the strip of colors. Closing it puts back the colors in use.</summary>
+    private void ShowColors(bool open)
+    {
+        if (open == _colorsOpen) return;
+        _colorsOpen = open;
+        if (open) FillSwatches();
+        _colorsPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        // The keys make room, so more of the display shows above the strip
+        _patternButton.Visibility = _rightKeys.Visibility = open ? Visibility.Hidden : Visibility.Visible;
+        if (!open) ClearPreview();
+    }
+
+    private void FillSwatches()
+    {
+        // The album colors look takes its bars' colors from the cover: it only has a background to choose
+        if (_lookKey == AlbumKey) _showingBackground = true;
+        _barsTab.Visibility = _lookKey == AlbumKey ? Visibility.Collapsed : Visibility.Visible;
+        _barsTab.Tag = _showingBackground ? null : "On";
+        _backgroundTab.Tag = _showingBackground ? "On" : null;
+        TabInk(_barsTab);
+        TabInk(_backgroundTab);
+        _swatches.Children.Clear();
+        if (_showingBackground)
+        {
+            // Each background with a few bars in the colors they have now, to show how they'll look on it
+            var (run, peak) = BarsNow();
+            AddSwatch(true, SpectrumBackground.OwnKey, "The look's own", "This look's own background", Swatch(run, peak, _design.OwnBackground));
+            AddSwatch(true, SpectrumBackground.AlbumKey, "Album", "A deep shade of the album cover's color, changing with each song",
+                Swatch(run, peak, SpectrumBackground.Resolve(SpectrumBackground.AlbumKey, _albumColor)));
+            foreach (var (key, name, color) in SpectrumBackground.Presets) AddSwatch(true, key, name, name, Swatch(run, peak, color));
+            AddSwatch(true, null, "Custom…", "Pick your own background color on a color wheel", WheelSwatch());
+        }
+        else
+        {
+            var own = _design.OwnColors;
+            AddSwatch(false, SpectrumPalette.OwnKey, "The look's own", "This look's own colors", Swatch(own.Run, own.Peak));
+            var album = SpectrumPalette.Resolve(SpectrumPalette.AlbumKey, _albumColor)!;
+            AddSwatch(false, SpectrumPalette.AlbumKey, "Album", "The album cover's color, changing with each song", Swatch(album.Run, album.Peak));
+            foreach (var p in SpectrumPalette.Presets) AddSwatch(false, p.Key, p.Name, p.Name, Swatch(p.Run, p.Peak));
+            AddSwatch(false, null, "Custom…", "Pick your own colors on a color wheel", WheelSwatch());
+        }
+        _colorsName.Text = ChosenName;
+    }
+
+    /// <summary>The name of the colors in use, on the tab showing.</summary>
+    private string ChosenName => _showingBackground ? SpectrumBackground.NameOf(_backSpec) : SpectrumPalette.NameOf(_colorsSpec);
+
+    /// <summary>The bars' colors as they are now.</summary>
+    private (Color[] Run, Color Peak) BarsNow()
+    {
+        var palette = SpectrumPalette.Resolve(_lookKey == AlbumKey ? SpectrumPalette.AlbumKey : _colorsSpec, _albumColor);
+        return palette != null ? (palette.Run, palette.Peak) : _design.OwnColors;
+    }
+
+    /// <summary>
+    /// A swatch for the strip, for the bars' colors or the background; a null <paramref name="spec"/> is the one that
+    /// opens the color wheel.
+    /// </summary>
+    private void AddSwatch(bool background, string? spec, string name, string tip, ImageSource picture)
+    {
+        string? current = background ? _backSpec : _colorsSpec;
+        bool chosen = spec == null
+            ? (background ? SpectrumBackground.IsCustom(current) : SpectrumPalette.IsCustom(current))
+            : spec == SpectrumPalette.OwnKey ? current == null : spec == current;
+        var swatch = new Button
+        {
+            Template = SwatchTemplate, Focusable = false, Cursor = Cursors.Hand, Width = 30, Height = 25, ToolTip = tip,
+            Margin = new Thickness(0, 0, 4, 0), Tag = chosen ? "On" : null,
+            Content = new Image { Source = picture, Stretch = System.Windows.Media.Stretch.Fill },
+        };
+        AutomationProperties.SetName(swatch, spec == null
+            ? (background ? "Custom background" : "Custom colors")
+            : (background ? $"{name} background" : name));
+        swatch.MouseEnter += (_, _) =>
+        {
+            _colorsName.Text = name;
+            if (spec != null) Preview(background, spec);
+        };
+        swatch.Click += (_, _) =>
+        {
+            if (spec == null)
+            {
+                ShowColors(false);
+                (background ? CustomBackgroundRequested : CustomColorsRequested)?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+            // Shown at once; the radio saves it, and passes it to its other analyzer
+            var saved = spec == SpectrumPalette.OwnKey ? null : spec;
+            var kept = background ? _backgrounds : _colors;
+            bool changed = saved != (background ? _backSpec : _colorsSpec);
+            if (background) _backSpec = saved;
+            else _colorsSpec = saved;
+            if (saved == null) kept.Remove(_lookKey);
+            else kept[_lookKey] = saved;
+            ShowColors(false);
+            RepaintIfChanged();
+            if (changed)
+            {
+                UpdateKeyTips();
+                ShowCaption(background ? "BACKGROUND" : "COLORS", name);
+            }
+            (background ? BackgroundChosen : ColorsChosen)?.Invoke(this, spec);
+        };
+        _swatches.Children.Add(swatch);
+    }
+
+    /// <summary>Shows a swatch's colors on the display while the pointer is on it.</summary>
+    private void Preview(bool background, string spec)
+    {
+        if (spec == SpectrumPalette.OwnKey) spec = "";
+        if (background) _previewBack = spec;
+        else _previewSpec = spec;
+        RepaintIfChanged();
+    }
+
+    /// <summary>Puts back the colors in use, once the pointer is off the swatches.</summary>
+    private void ClearPreview()
+    {
+        _previewSpec = _previewBack = null;
+        _colorsName.Text = ChosenName;
+        RepaintIfChanged();
+    }
+
+    /// <summary>
+    /// A little analyzer in a palette's colors: five bars of different heights, each with its peak, on black or on
+    /// a background color.
+    /// </summary>
+    private static ImageSource Swatch(Color[] run, Color peak, Color? back = null)
+    {
+        const double W = 26, H = 20, Foot = 19, Tall = 15;
+        var picture = new DrawingGroup();
+        using (var dc = picture.Open())
+        {
+            dc.DrawRectangle(back is { } b ? Vertical(b, Mix(b, Colors.Black, 0.35)) : Brushes.Black, null, new Rect(0, 0, W, H));
+            var fill = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, Foot), EndPoint = new Point(0, Foot - Tall) };
+            for (int k = 0; k < run.Length; k++) fill.GradientStops.Add(new GradientStop(run[k], k / (double)Math.Max(1, run.Length - 1)));
+            fill.Freeze();
+            var tip = Frozen(new SolidColorBrush(peak));
+            double[] levels = { 0.55, 0.92, 0.72, 0.4, 0.8 };
+            for (int i = 0; i < levels.Length; i++)
+            {
+                double x = 1.6 + i * 4.8, h = levels[i] * Tall;
+                dc.DrawRectangle(fill, null, new Rect(x, Foot - h, 3.6, h));
+                dc.DrawRectangle(tip, null, new Rect(x, Foot - Math.Min(Tall, h + 2.4) - 1.2, 3.6, 1.2));
+            }
+        }
+        picture.Freeze();
+        return Frozen(new DrawingImage(picture));
+    }
+
+    /// <summary>A small color wheel, for the swatch that opens the big one.</summary>
+    internal static ImageSource WheelSwatch()
+    {
+        const double W = 26, H = 20, R = 8.2;
+        var center = new Point(W / 2, H / 2);
+        var picture = new DrawingGroup();
+        using (var dc = picture.Open())
+        {
+            dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, W, H));
+            const int Slices = 24;
+            for (int k = 0; k < Slices; k++)
+            {
+                double a0 = (k - 0.5) * 2 * Math.PI / Slices, a1 = (k + 0.55) * 2 * Math.PI / Slices;
+                var slice = new StreamGeometry();
+                using (var ctx = slice.Open())
+                {
+                    ctx.BeginFigure(center, true, true);
+                    ctx.LineTo(new Point(center.X + R * Math.Sin(a0), center.Y - R * Math.Cos(a0)), false, false);
+                    ctx.ArcTo(new Point(center.X + R * Math.Sin(a1), center.Y - R * Math.Cos(a1)), new Size(R, R), 0, false, SweepDirection.Clockwise, false, false);
+                }
+                slice.Freeze();
+                dc.DrawGeometry(Frozen(new SolidColorBrush(RadioText.FromHsv(k * 360.0 / Slices, 0.9, 1))), null, slice);
+            }
+            var middle = new RadialGradientBrush(Colors.White, Color.FromArgb(0, 255, 255, 255));
+            middle.Freeze();
+            dc.DrawEllipse(middle, null, center, R * 0.75, R * 0.75);
+        }
+        picture.Freeze();
+        return Frozen(new DrawingImage(picture));
+    }
+
+    protected override void OnMouseEnter(MouseEventArgs e)
+    {
+        base.OnMouseEnter(e);
+        ShowKeys(true);
+    }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
@@ -199,7 +859,7 @@ public sealed class SpectrumDeck : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         var p = e.GetPosition(this);
-        if (WindowRect.Contains(p))
+        if (!e.Handled && !_stretching && WindowRect.Contains(p))
         {
             (IsLookSide(p) ? LookClicked : PatternClicked)?.Invoke(this, EventArgs.Empty);
             e.Handled = true; // a click here changes the display rather than dragging the radio
@@ -210,18 +870,16 @@ public sealed class SpectrumDeck : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        var p = e.GetPosition(this);
-        string? tip = !WindowRect.Contains(p) ? null
-            : IsLookSide(p) ? $"Click for the next look (now {FindLook(_lookKey).Name})"
-            : $"Click for the next pattern (now {FindPattern(_patternKey).Name.ToLowerInvariant()})";
-        Cursor = tip != null ? Cursors.Hand : null;
-        if (!Equals(ToolTip, tip)) ToolTip = tip;
+        // Clicking either half still works, as a shortcut; the keys say what each does
+        Cursor = WindowRect.Contains(e.GetPosition(this)) ? Cursors.Hand : null;
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
         Cursor = null;
+        // The grab bar keeps the pointer while it's dragged past the edge
+        if (!_stretching) ShowKeys(false);
     }
 
     // ------------------------------------------------------------------ running
@@ -273,11 +931,13 @@ public sealed class SpectrumDeck : FrameworkElement
             _lastAudio = now;
             SetTargets();
         }
-        if (!_isActive || gain <= 1e-6 || now - _lastAudio > 0.25)
+        bool hearing = _isActive && gain > 1e-6 && now - _lastAudio <= 0.25;
+        if (!hearing)
         {
             Array.Clear(_targetUp);
             Array.Clear(_targetDown);
         }
+        if (_design.Restyle(dt, hearing)) DrawStill();
 
         Move(_values.Up, _targetUp, _values.PeakUp, _holdUp, _fallUp, dt);
         if (_layout.Split) Move(_values.Down, _targetDown, _values.PeakDown, _holdDown, _fallDown, dt);
@@ -382,9 +1042,34 @@ public sealed class SpectrumDeck : FrameworkElement
             Array.Clear(_values.PeakDown);
         }
 
-        _layout = new SpectrumLayout(_design, pattern, FaceRect, _bands.Centers, _albumColor, _pixelsPerDip);
+        _pattern = pattern;
+        Paint();
+    }
+
+    /// <summary>Lays out and draws the look as it is now, in the colors its bars should show.</summary>
+    private void Paint()
+    {
+        _paintedSpec = ShownColors;
+        _paintedBack = ShownBackground;
+        var palette = SpectrumPalette.Resolve(_paintedSpec, _albumColor);
+        var background = SpectrumBackground.Resolve(_paintedBack, _albumColor);
+        _layout = new SpectrumLayout(_design, _pattern, FaceRect, _bands.Centers, _albumColor, palette, background, _pixelsPerDip);
         _design.Prepare(_layout);
 
+        DrawStill();
+        using (var dc = _front.RenderOpen())
+        {
+            dc.PushClip(_faceClip);
+            _design.DrawGlass(dc, _layout);
+            dc.Pop();
+        }
+        DrawNow(advance: false);
+        if (IsLoaded && IsVisible && !_rendering) UpdateRunning();
+    }
+
+    /// <summary>Draws the display's background and its fully lit bars, which only change with the look's colors.</summary>
+    private void DrawStill()
+    {
         using (var dc = _background.RenderOpen())
         {
             DrawWindow(dc);
@@ -401,14 +1086,6 @@ public sealed class SpectrumDeck : FrameworkElement
                 dc.Pop();
             }
         }
-        using (var dc = _front.RenderOpen())
-        {
-            dc.PushClip(_faceClip);
-            _design.DrawGlass(dc, _layout);
-            dc.Pop();
-        }
-        DrawNow(advance: false);
-        if (IsLoaded && IsVisible && !_rendering) UpdateRunning();
     }
 
     /// <summary>Shows the current levels: moves the clip over the lit bars and draws whatever moves.</summary>
@@ -452,7 +1129,7 @@ public sealed class SpectrumDeck : FrameworkElement
         ctx.LineTo(new Point(x0, y1), false, false);
     }
 
-    private static void DrawWindow(DrawingContext dc)
+    private void DrawWindow(DrawingContext dc)
     {
         // The same dark frame as a VU meter window
         dc.DrawRoundedRectangle(Vertical(Hex(0x2C2C2F), Hex(0x0C0C0E)), Pen(Color.FromArgb(0xB0, 0, 0, 0), 1), WindowRect, WindowRadius, WindowRadius);
@@ -511,15 +1188,21 @@ internal sealed class SpectrumLayout
 {
     private readonly double[] _centers;
 
-    public SpectrumLayout(SpectrumDesign design, string pattern, Rect face, double[] centers, Color accent, double pixelsPerDip)
+    public SpectrumLayout(SpectrumDesign design, string pattern, Rect face, double[] centers, Color accent, SpectrumPalette? palette,
+        Color? background, double pixelsPerDip)
     {
         _centers = centers;
         Pattern = pattern;
         Face = face;
         Accent = accent;
+        Palette = palette;
+        Background = background;
         PixelsPerDip = pixelsPerDip;
         var pad = design.PaddingFor(pattern);
         Area = new Rect(face.X + pad.Left, face.Y + pad.Top, face.Width - pad.Left - pad.Right, face.Height - pad.Top - pad.Bottom);
+        // A taller display gets more segments, the same size as at its usual height
+        double tall = Math.Max(1, face.Height / SpectrumDeck.UsualFaceHeight);
+        int segments = (int)Math.Round(design.Segments * tall);
         Columns = design.Columns;
         Pitch = Area.Width / Columns;
         Bar = Math.Max(1, Pitch * design.BarFill);
@@ -530,7 +1213,7 @@ internal sealed class SpectrumLayout
             UpBase = mid - 1;
             DownBase = mid + 1;
             Up = Down = UpBase - Area.Top;
-            Segments = design.Segments / 2;
+            Segments = (int)Math.Round(design.Segments / 2 * tall);
         }
         else if (design.Reflection > 0)
         {
@@ -539,13 +1222,13 @@ internal sealed class SpectrumLayout
             DownBase = UpBase + 2;
             Up = UpBase - Area.Top;
             Down = Up * Reflect;
-            Segments = design.Segments;
+            Segments = segments;
         }
         else
         {
             UpBase = DownBase = Area.Bottom;
             Up = Area.Height;
-            Segments = design.Segments;
+            Segments = segments;
         }
     }
 
@@ -570,6 +1253,10 @@ internal sealed class SpectrumLayout
     public int Segments { get; }
     public double SegmentPitch => Segments > 0 ? Up / Segments : 0;
     public Color Accent { get; }
+    /// <summary>Bar colors someone chose for this look, or null for the look's own.</summary>
+    public SpectrumPalette? Palette { get; }
+    /// <summary>A background color someone chose for this look, or null for the look's own.</summary>
+    public Color? Background { get; }
     public double PixelsPerDip { get; }
 
     public double Left(int i) => Area.X + i * Pitch + (Pitch - Bar) / 2;
