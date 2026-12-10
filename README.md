@@ -1,10 +1,14 @@
+
+
+
+
 # Ready Radio
 
 Called Ready Internet Radio and Music Player before version 1.1.0. Installing 1.1.0 or later over it updates it in place, under the new name; your stations, settings and recordings carry over.
 
 A Windows desktop app for finding, collecting and playing internet radio stations, and the music on your PC. The app is a radio, in two styles: a modern one that shows the song's album art or a projectM music visualizer, and a vintage table radio. Behind it is a library for finding and organizing stations. In **Widget mode** the radio sits on the desktop as a widget instead.
 
-https://github.com/user-attachments/assets/5207bc59-7729-44a7-9b0f-1ebea2b4085f
+https://github.com/user-attachments/assets/db1c575f-2e01-4e6c-a35d-f75d1dc888a7
 
 ## Screenshots
 
